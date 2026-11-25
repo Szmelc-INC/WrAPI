@@ -1,4 +1,5 @@
-# WRAPI — Wrapper API for Google AI Mode
+# WRAPI — Wrapper API for Various things 
+> "Various things" like `AI Agent from google.com AI Mode` or `Meta-AI from web.whatsapp.com`
 
 Localhost API that queries **Google AI Mode** (`udm=50`) through a real
 Chromium driven by Playwright and speaks both a native JSON API and the
