@@ -194,7 +194,7 @@ func (r *run) ask(mode string) (*Answer, error) {
 		}
 	} else {
 		if mode == Fresh {
-			if err := r.openChat(); err != nil {
+			if err := r.openChat(r.spec.Start.Reload); err != nil {
 				return nil, err
 			}
 		}
@@ -222,22 +222,31 @@ func (r *run) openWithPrompt() error {
 }
 
 // openChat brings a chat-style site to its AI conversation. The page is
-// only loaded when it is not there yet.
-func (r *run) openChat() error {
+// loaded when it is not there yet, or when reload is set.
+func (r *run) openChat(reload bool) error {
 	spec := r.spec
-	if !strings.HasPrefix(r.page.URL(), spec.Start.URL) {
+	if reload || !strings.HasPrefix(r.page.URL(), spec.Start.URL) {
 		if err := r.open(spec.Start.URL); err != nil {
 			return err
 		}
 	}
 	clicked := time.Time{}
 	for r.ctx.Err() == nil {
-		if spec.LoggedOutSelector != "" && r.visible(spec.LoggedOutSelector) {
-			return fmt.Errorf("%s: %w; run `wrapi login %s`", spec.Label, ErrLoggedOut, spec.ID)
+		if err := r.loggedOut(); err != nil {
+			return err
 		}
 		r.dismissConsent()
 		if r.inChat() && r.visible(spec.Start.WaitSelector) {
-			return nil
+			if !reload {
+				return nil
+			}
+			// A page that was just loaded may still put a dialog over the
+			// composer.
+			r.sleep(1500 * time.Millisecond)
+			if !r.dismissConsent() {
+				return r.loggedOut()
+			}
+			continue
 		}
 		if spec.Start.OpenSelector != "" && time.Since(clicked) > 5*time.Second && r.visible(spec.Start.OpenSelector) {
 			clicked = time.Now()
@@ -252,13 +261,14 @@ func (r *run) openChat() error {
 
 // resume makes sure the session's conversation is on screen.
 func (r *run) resume() error {
-	if r.spec.Start.Strategy == "input" {
-		return r.openChat()
+	if r.spec.Start.Strategy == "input" && !r.spec.Start.Reload {
+		return r.openChat(false)
 	}
 	r.s.mu.Lock()
 	last := r.s.url
 	r.s.mu.Unlock()
-	if last != "" && r.page.URL() == "about:blank" {
+	restored := last != "" && r.page.URL() == "about:blank"
+	if restored {
 		// Restored after a restart: load the conversation again.
 		if err := r.open(last); err != nil {
 			return err
@@ -268,7 +278,24 @@ func (r *run) resume() error {
 	if err := r.waitVisible(r.spec.Followup.InputSelector, 10*time.Second); err != nil {
 		return fmt.Errorf("no conversation to continue (run a fresh ask first): %w", err)
 	}
+	if restored && r.spec.Start.Strategy == "input" {
+		// Guest chats often live in their tab only: make sure this is the
+		// conversation and not an empty one.
+		for deadline := time.Now().Add(min(10*time.Second, r.remaining()/3)); r.state().turn == ""; r.sleep(pollEvery) {
+			if r.ctx.Err() != nil || time.Now().After(deadline) {
+				return fmt.Errorf("%s: the site did not keep the conversation", r.spec.ID)
+			}
+		}
+	}
 	return nil
+}
+
+// loggedOut returns an error while the site wants a human first.
+func (r *run) loggedOut() error {
+	if !r.visible(r.spec.LoggedOutSelector) {
+		return nil
+	}
+	return fmt.Errorf("%s: %w; run `wrapi login %s`", r.spec.Label, ErrLoggedOut, r.spec.ID)
 }
 
 // sendPrompt types the prompt into the composer, submits it and waits
@@ -287,6 +314,9 @@ func (r *run) sendPrompt() error {
 		return err
 	}
 	if !r.waitSubmitted(r.remaining() / 3) {
+		if err := r.loggedOut(); err != nil {
+			return err
+		}
 		return fmt.Errorf("%s: %w (no new turn appeared)", r.spec.ID, ErrNotSubmitted)
 	}
 	return nil
@@ -385,21 +415,34 @@ func (r *run) submit() error {
 		return err
 	}
 	r.sleep(600 * time.Millisecond)
-	if sel := r.spec.Followup.SendButton; sel != "" && !r.composerEmpty() && r.inChat() && r.visible(sel) {
-		// Best effort: Enter may have worked after all and the button is just
-		// animating away. waitSubmitted has the final say.
-		if err := r.page.Locator(sel).First().Click(pw.LocatorClickOptions{Timeout: pw.Float(1500)}); err != nil {
-			log.Printf("%s: the send button was not clickable", r.spec.ID)
-		}
-	}
+	r.clickSend()
 	return nil
+}
+
+// clickSend clicks the Send button while the composer still holds the text.
+// Best effort: Enter may have worked after all and the button is just
+// animating away. waitSubmitted has the final say.
+func (r *run) clickSend() {
+	sel := r.spec.Followup.SendButton
+	if sel == "" || r.composerEmpty() || !r.inChat() || !r.visible(sel) {
+		return
+	}
+	if err := r.page.Locator(sel).First().Click(pw.LocatorClickOptions{Timeout: pw.Float(1500)}); err != nil {
+		log.Printf("%s: the send button was not clickable", r.spec.ID)
+	}
 }
 
 // waitSubmitted polls until the conversation shows the new turn.
 func (r *run) waitSubmitted(wait time.Duration) bool {
-	for deadline := time.Now().Add(wait); time.Now().Before(deadline) && r.ctx.Err() == nil; r.sleep(300 * time.Millisecond) {
+	clicked := time.Now()
+	for deadline := clicked.Add(wait); time.Now().Before(deadline) && r.ctx.Err() == nil; r.sleep(300 * time.Millisecond) {
 		if r.newTurn() {
 			return true
+		}
+		// Sites ignore sending while they still finish the previous answer.
+		if time.Since(clicked) > 3*time.Second {
+			r.clickSend()
+			clicked = time.Now()
 		}
 		// Drivers with turn ids know exactly; the rest need heuristics.
 		if r.before.turn != "" || r.state().turn != "" || r.spec.PaneTextJS == "" {
@@ -435,6 +478,10 @@ func (r *run) stream() error {
 		r.sleep(pollEvery)
 		if b := r.spec.BlockedOnURL; b != "" && strings.Contains(r.page.URL(), b) {
 			return ErrBlocked
+		}
+		// Some sites ask only after the first message.
+		if err := r.loggedOut(); err != nil {
+			return err
 		}
 		st := r.state()
 		if !st.ok || !st.ready {
@@ -708,17 +755,18 @@ func (r *run) evalString(js string) string {
 }
 
 // dismissConsent best-effort clicks through popups/consent dialogs that
-// cover the page (spec-provided JS).
-func (r *run) dismissConsent() {
+// cover the page (spec-provided JS) and reports whether there was one.
+func (r *run) dismissConsent() bool {
 	v := r.evalString(r.spec.ConsentJS)
 	if v == "" {
-		return
+		return false
 	}
 	log.Printf("%s: dismissed dialog (%s)", r.spec.ID, v)
 	_ = r.page.WaitForLoadState(pw.PageWaitForLoadStateOptions{
 		State: pw.LoadStateDomcontentloaded, Timeout: pw.Float(10000),
 	})
 	r.sleep(1200 * time.Millisecond)
+	return true
 }
 
 func (r *run) sleep(d time.Duration) {

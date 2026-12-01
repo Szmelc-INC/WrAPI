@@ -106,6 +106,9 @@ func Parse(b []byte) (*Spec, error) {
 	if s.Start.Strategy == "input" && s.Followup.InputSelector == "" {
 		return nil, errors.New("followup.input_selector is required with the input strategy")
 	}
+	if s.Start.Reload && s.Start.Strategy != "input" {
+		return nil, errors.New("start.reload needs the input strategy")
+	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50
 	}

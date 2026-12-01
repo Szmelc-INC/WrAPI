@@ -21,6 +21,10 @@ type StartSpec struct {
 	OpenSelector string `json:"open_selector,omitempty"`
 	// WaitSelector must become visible before the engine proceeds.
 	WaitSelector string `json:"wait_selector"`
+	// Reload (input strategy) loads URL for every fresh conversation, for
+	// sites that start a new one there. Without it the chat that is open is
+	// used as it is.
+	Reload bool `json:"reload,omitempty"`
 }
 
 // FollowupSpec describes the conversation composer.
@@ -59,7 +63,8 @@ type Spec struct {
 	BlockedOnURL string       `json:"blocked_on_url,omitempty"` // /sorry/ style wall marker
 	LoginURL     string       `json:"login_url,omitempty"`      // where a human logs in once
 	LoginHint    string       `json:"login_hint,omitempty"`     // shown by `wrapi login`
-	// LoggedOutSelector is visible only while a login is required.
+	// LoggedOutSelector is visible only while a human has to do something
+	// first: log in, or accept the site's terms.
 	LoggedOutSelector string `json:"logged_out_selector,omitempty"`
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.

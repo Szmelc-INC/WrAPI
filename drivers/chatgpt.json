@@ -1,0 +1,20 @@
+{
+  "id": "chatgpt",
+  "label": "ChatGPT (guest)",
+  "start": {
+    "strategy": "input",
+    "url": "https://chatgpt.com/",
+    "wait_selector": "#prompt-textarea, textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#prompt-textarea, textarea",
+    "input_mode": "insert",
+    "send_button": "button[aria-label=\"Send message\"]",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-message-role=\\\"user\\\"]\", \"ai\": \"[data-message-role=\\\"assistant\\\"] [data-assistant-markdown-root]\", \"done\": \"[data-message-role=\\\"assistant\\\"][data-message-complete]\", \"sources\": \"[data-message-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-message-role=\\\"user\\\"]\", \"ai\": \"[data-message-role=\\\"assistant\\\"] [data-assistant-markdown-root]\", \"done\": \"[data-message-role=\\\"assistant\\\"][data-message-complete]\", \"sources\": \"[data-message-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

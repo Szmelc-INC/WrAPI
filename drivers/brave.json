@@ -1,0 +1,19 @@
+{
+  "id": "brave",
+  "label": "Brave Ask",
+  "start": {
+    "strategy": "input",
+    "url": "https://search.brave.com/ask",
+    "wait_selector": "#tap-input-field",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#tap-input-field",
+    "input_mode": "fill",
+    "focus_click": false
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \".message.user\", \"ai\": \".message.assistant.llm-output\", \"done\": \".tap-round.is-complete .message.assistant.llm-output\", \"sources\": \".message.assistant.llm-output a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \".message.user\", \"ai\": \".message.assistant.llm-output\", \"done\": \".tap-round.is-complete .message.assistant.llm-output\", \"sources\": \".message.assistant.llm-output a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

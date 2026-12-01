@@ -5,8 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-105c5c)](LICENSE)
 
 Localhost API that queries AI chats on real web pages — **Google AI Mode**
-(`udm=50`) and **Meta AI on WhatsApp Web** — through a real Chromium driven
-by Playwright. It speaks both a native JSON API and the **OpenAI
+(`udm=50`), **ChatGPT**, **Brave Ask**, **Proton Lumo**, **DeepAI** and
+**BSC ALIA** without an account, **Meta AI on WhatsApp Web** with one —
+through a real Chromium driven by Playwright. It speaks both a native JSON API and the **OpenAI
 `/v1/chat/completions` format** (SSE streaming included), so any harness, TUI
 or script that talks to OpenAI-style endpoints can use it as an extra "local
 model". Answers come back as Markdown.
@@ -24,6 +25,7 @@ wrapi daemon start                             # background service; or: wrapi s
 wrapi daemon enable                            # also start it on every login
 
 wrapi say "hello"                              # Google AI Mode, no login
+wrapi say -driver chatgpt "hello"              # ChatGPT as a guest, no login
 wrapi login meta-ai                            # once: scan the WhatsApp QR code
 wrapi say -driver meta-ai "hello"
 ```
@@ -111,7 +113,7 @@ text it reads, so:
   limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off;
 - `-net` gives commands the network **including services on this machine**,
   the WRAPI API among them: set a `token` first;
-- **everything the model reads is sent to Google or Meta.** Do not point it
+- **everything the model reads is sent to the site of the driver.** Do not point it
   at code or data that must not leave the machine;
 - what it wrote runs with your rights once *you* run it: review it first.
 
@@ -306,11 +308,12 @@ How the pieces map to behaviour:
 | Field | What it does |
 |-------|--------------|
 | `start.strategy` | `url` = search-style site (prompt in URL); `input` = open page, click `open_selector`, type the prompt (chat sites like WhatsApp) |
+| `start.reload` | load `url` for every fresh conversation (sites that start a new one there); without it the open chat is used as it is |
 | `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
 | `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
 | `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
 | `single_tab` | all conversations share one tab (sites that allow only one) |
-| `logged_out_selector` | visible while a login is needed → immediate, clear error |
+| `logged_out_selector` | visible while a human has to log in or accept something → immediate, clear error, also after sending |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |
 | `followup.*` | where and how to type + submit follow-ups (Enter, Send-button fallback) |
 | `state_js` | polled every 500 ms: `{ready, text, complete, busy, turn}` — `text` growth streams to clients, `turn` is the id of the last user message (tells new answers from old ones) |
@@ -324,7 +327,11 @@ How the pieces map to behaviour:
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
 
 `state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
-an answer element as Markdown.
+an answer element as Markdown. Ordinary chat pages need no more than
+`() => chat({user, ai, skip, busy, done, sources})` for both: selectors of the
+user's messages, of the answers, of what to leave out of them, of what is
+visible while the site works, of what appears with a complete answer, and of
+source links.
 
 Tuning workflow: run a query, dump the live DOM with
 `GET /v1/page.html?session=…`, adjust selectors in the JSON, restart the
@@ -342,6 +349,30 @@ Bundled drivers:
   turns; Meta AI keeps a single running chat, so even a "fresh" query sees
   earlier messages. One-time login: `wrapi login meta-ai` and scan the QR code
   (`--qr qr.png` saves it, `wrapi window visible` shows it).
+
+Without an account, as a guest (checked live in December 2026, from Germany):
+
+| Driver | Site | |
+|--------|------|-|
+| `brave` | [Brave Ask](https://search.brave.com/ask) | searches the web, with sources; conversations survive a restart for a day |
+| `chatgpt` | [ChatGPT](https://chatgpt.com) | guest conversations |
+| `deepai` | [DeepAI](https://deepai.org/chat) | basic chat model |
+| `lumo` | [Proton Lumo](https://lumo.proton.me/guest) | reasoning is left out of the answer |
+| `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one answers that it is starting, ask again after some minutes |
+
+Every fresh question starts a new conversation there. Guest conversations may
+end with their tab (browser restart, `idle_tab`): `say` then starts over, a
+follow-up reports it. Using a site means accepting its terms, and guest limits
+are the site's own: WRAPI does not solve captchas, click through age checks or
+accept terms dialogs. Cookie dialogs are answered with the refusing choice.
+
+Looked at and left out: Gemini (guest follow-ups lose the conversation),
+Perplexity (asks for an account after a few questions), Duck.ai and meta.ai
+(terms dialog), T3 Chat and Olabiba (captcha), Arena (cookie consent), Andi (search
+results, no conversation), Rewind.ai (2,500 tokens a day), Tucano (Space quota),
+GLM-4.5 and CALM3 Spaces (broken), SurfSense, You.com, Reka and pi.ai (no web chat any
+more, or down), Kerdos (documents only), FastRTC (voice only), Brave Leo and
+Opera Aria (inside their browsers), zalt.me (a model in your own browser), role-play sites.
 
 Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`, `"driver"` in
 native API requests, `"model": "wrapi/my-ai"` in `/v1/chat/completions`, the
