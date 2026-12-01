@@ -20,6 +20,7 @@ import (
 // answers stream in, a stale answer is on screen, Enter sends.
 const chatPage = `<!doctype html><meta charset=utf-8><style>.ai{white-space:pre-wrap}</style>
 <button id=open onclick="openChat('AI')">AI</button>
+<dialog id=pop style="position:fixed;inset:0;width:100%;height:100%"><button onclick="pop.close()">OK</button></dialog>
 <div id=login style="display:none">scan me</div>
 <div id=main hidden><h1 id=title></h1><div id=log></div>
 <div id=box contenteditable style="white-space:pre-wrap;min-height:20px"></div></div>
@@ -27,7 +28,7 @@ const chatPage = `<!doctype html><meta charset=utf-8><style>.ai{white-space:pre-
 const q = new URLSearchParams(location.search);
 if (q.has('out')) { login.style.display = 'block'; open.remove(); }
 window.sent = [];
-function openChat(t) { main.hidden = false; title.textContent = window.chat = window.wrong ? 'Mum' : t; }
+function openChat(t) { if (!window.popped) { window.popped = true; setTimeout(() => pop.show(), 0); } main.hidden = false; title.textContent = window.chat = window.wrong ? 'Mum' : t; }
 function add(cls, html) { const d = document.createElement('div'); d.className = cls; d.dataset.id = cls + log.children.length; d.innerHTML = html; log.append(d); return d; }
 add('me', 'old'); add('ai', 'ALPHA');
 if (q.has('wrong')) window.wrong = true;
@@ -40,7 +41,7 @@ box.addEventListener('keydown', e => {
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
-      ? '<p>Hi <strong>bold</strong> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      ? '<p>Hi  <strong> bold</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
       : text.includes('alpha') ? 'ALPHA' : text, 300);
   }, 800);
 });
@@ -51,6 +52,7 @@ const chatSpec = `{
  "start": {"strategy": "input", "url": "URL", "open_selector": "#open", "wait_selector": "#box"},
  "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true},
  "guard_js": "() => !document.querySelector('#main').hidden && document.querySelector('#title').textContent === 'AI'",
+ "consent_js": "() => { if (!window.late) { window.late = true; return null; } const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
  "state_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); const ai = all.slice(at + 1); return { ready: ai.length > 0, text: ai.map(a => md(a)).join('\\n'), turn: all[at].dataset.id }; }",
  "extract_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); return { answer: all.slice(at + 1).map(a => md(a)).join('\\n'), sources: [], turns: at }; }"
 }`
@@ -118,7 +120,7 @@ func TestChatSite(t *testing.T) {
 	want(a, err, "first\nsecond")
 	var streamed strings.Builder
 	a, err = ask("fake", Auto, "rich", func(d string) { streamed.WriteString(d) })
-	want(a, err, "Hi **bold** [link](https://example.com/)\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
+	want(a, err, "Hi **bold** $O(n)$ [link](https://example.com/)\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
 	// The site replaced "Al" while streaming; nothing of the final text may
 	// be missing.
 	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {

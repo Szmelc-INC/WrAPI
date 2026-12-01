@@ -296,8 +296,13 @@ func (r *run) typePrompt() error {
 	}
 	comp := r.page.Locator(r.spec.Followup.InputSelector).First()
 	if r.spec.Followup.FocusClick {
-		if err := comp.Click(pw.LocatorClickOptions{Timeout: pw.Float(10000)}); err != nil {
-			return err
+		// Popups may open at any moment and cover the composer.
+		click := pw.LocatorClickOptions{Timeout: pw.Float(4000)}
+		if err := comp.Click(click); err != nil {
+			r.dismissConsent()
+			if err := comp.Click(click); err != nil {
+				return err
+			}
 		}
 	}
 	mode := r.spec.Followup.InputMode
@@ -376,7 +381,11 @@ func (r *run) submit() error {
 	}
 	r.sleep(600 * time.Millisecond)
 	if sel := r.spec.Followup.SendButton; sel != "" && !r.composerEmpty() && r.inChat() && r.visible(sel) {
-		return r.page.Locator(sel).First().Click(pw.LocatorClickOptions{Timeout: pw.Float(5000)})
+		// Best effort: Enter may have worked after all and the button is just
+		// animating away. waitSubmitted has the final say.
+		if err := r.page.Locator(sel).First().Click(pw.LocatorClickOptions{Timeout: pw.Float(1500)}); err != nil {
+			log.Printf("%s: the send button was not clickable", r.spec.ID)
+		}
 	}
 	return nil
 }

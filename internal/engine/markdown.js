@@ -53,6 +53,8 @@ const md = (root, skip) => {
     }
     if (n.nodeType !== Node.ELEMENT_NODE || hidden(n)) return '';
     const tag = n.tagName.toUpperCase();
+    const tex = n.getAttribute('data-xpm-latex');
+    if (tex) return n.getAttribute('data-xpm-math-type') === 'block' ? block('$$' + tex.trim() + '$$') : '$' + tex.trim() + '$';
     const cap = caption(n);
     if (cap !== null) { lang = cap; return ''; }
     switch (tag) {
@@ -75,7 +77,8 @@ const md = (root, skip) => {
         return /^https?:/.test(href) && core && !href.startsWith(core) && !core.includes('\n') ? '[' + core + '](' + href + ')' : t;
       }
     }
-    if (/^H[1-6]$/.test(tag)) return block('#'.repeat(+tag[1]) + ' ' + tidy(inline(n)).replace(/\s*\n\s*/g, ' '));
+    const level = /^H[1-6]$/.test(tag) ? +tag[1] : n.getAttribute('role') === 'heading' ? Math.min(6, +n.getAttribute('aria-level') || 2) : 0;
+    if (level) return block('#'.repeat(level) + ' ' + tidy(inline(n)).replace(/\s*\n\s*/g, ' '));
     return BLOCK.has(tag) && getComputedStyle(n).display !== 'inline' ? block(inline(n)) : inline(n);
   };
   // Collapse blank lines outside code fences.
@@ -88,7 +91,7 @@ const md = (root, skip) => {
       if (!code && !line.trim()) { blank = out.length > 0; continue; }
       if (blank && !code) out.push('');
       blank = false;
-      out.push(code || fence ? line : line.replace(/^ (?=\S)/, ''));
+      out.push(code || fence ? line : line.replace(/^ (?=\S)/, '').replace(/(\S) {2,}/g, '$1 '));
       if (fence) code = !code;
     }
     return out.join('\n').trim();
