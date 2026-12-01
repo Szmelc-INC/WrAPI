@@ -230,6 +230,17 @@ func (j *Journal) StopRequested(id string) bool {
 	return err == nil
 }
 
+// MarkBackground notes that a run belongs to the background; Background
+// tells.
+func (j *Journal) MarkBackground(id string) error {
+	return os.WriteFile(j.path(id, "background"), nil, 0o600)
+}
+
+func (j *Journal) Background(id string) bool {
+	_, err := os.Stat(j.path(id, "background"))
+	return err == nil
+}
+
 // Remove deletes a run that is not in progress.
 func (j *Journal) Remove(id string) error {
 	if _, _, err := j.Load(id); err != nil {

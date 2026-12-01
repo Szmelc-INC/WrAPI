@@ -5,7 +5,7 @@
 pkgname=wrapi
 pkgver=0.8.0
 pkgrel=1
-pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness'
+pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness, operation chains, MCP server'
 arch=('x86_64')
 url='https://github.com/Szmelc-INC/WrAPI'
 license=('MIT')

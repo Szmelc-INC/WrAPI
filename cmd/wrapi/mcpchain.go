@@ -31,10 +31,7 @@ func (x *cli) mcpChains(dir string, write bool) []mcp.Tool {
 		if err := json.Unmarshal(c.Args, &a); err != nil {
 			return chain.Record{}, fmt.Errorf("invalid arguments: %w", err)
 		}
-		f := chainFlags{driver: a.Driver, dir: dir, write: write, rounds: a.Rounds, asks: a.Asks, patience: 10 * time.Minute}
-		if background {
-			f.patience = 0
-		}
+		f := chainFlags{driver: a.Driver, dir: dir, write: write, rounds: a.Rounds, asks: a.Asks, patience: 10 * time.Minute, patienceSet: !background, background: background}
 		for k, v := range a.Inputs {
 			_ = f.inputs.Set(k + "=" + "")
 			f.inputs[chain.Slug(k)] = v // as it is: "@file" is for the command line

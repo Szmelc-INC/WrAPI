@@ -230,10 +230,11 @@ list, put a line of text before it.
 **Runs** are kept in `~/.local/state/wrapi/runs/` and saved after every step and
 item, together with the templates they began with: `resume` goes on exactly
 there. `start` runs them as a transient systemd service that comes back after
-a crash; `wrapi chain resume --all` brings back what a reboot interrupted.
+a crash, and the daemon resumes after a reboot (`wrapi chain resume --all`; enable
+it with `wrapi daemon enable`).
 
 When a site refuses, a step moves to its next driver, and when none is left it
-waits: as long as `-patience` says (2h; `0` is forever), for limits to expire,
+waits: as long as `-patience` says (2h; forever with `start` and endless chains), for limits to expire,
 the server to return, a busy chat to become free. Limits of a run: `-rounds`,
 `-asks` (messages), `-time`. `-notify COMMAND` runs at the end with `WRAPI_RUN`,
 `WRAPI_CHAIN`, `WRAPI_STATUS` and `WRAPI_TEXT` set. Exit status: `0` done, `1`

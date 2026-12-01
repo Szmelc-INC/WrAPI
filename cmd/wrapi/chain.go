@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -36,7 +37,7 @@ func chainHelp(w io.Writer) {
 		{"ps", "runs and how they stand"},
 		{"log ID", "what happened in a run (-n lines, -f follows)"},
 		{"stop ID", "stop a run; it can be resumed"},
-		{"resume ID|--all", "go on where a run ended (--all: those that were interrupted); --bg: in the background"},
+		{"resume ID|--all", "go on where a run ended (--all: background runs that were interrupted); --bg: in the background"},
 		{"rm ID", "forget a run"},
 	} {
 		rows = append(rows, []string{"  " + paint(cAcc, r[0]), r[1]})
@@ -54,13 +55,15 @@ type chainFlags struct {
 	rounds   int
 	asks     int
 	patience time.Duration
-	limit    time.Duration
-	notify   string
-	quiet    bool
-	lines    int
-	follow   bool
-	all      bool
-	bg       bool
+	// patienceSet: asked for explicitly; background: the run has no terminal.
+	patienceSet, background bool
+	limit                   time.Duration
+	notify                  string
+	quiet                   bool
+	lines                   int
+	follow                  bool
+	all                     bool
+	bg                      bool
 }
 
 // pairs collects -i name=value.
@@ -96,13 +99,13 @@ func chainCmd(x *cli) error {
 	x.fs.Var(&f.ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	x.fs.IntVar(&f.rounds, "rounds", 0, "stop after this many rounds")
 	x.fs.IntVar(&f.asks, "asks", 0, "stop after this many messages to web AIs")
-	x.fs.DurationVar(&f.patience, "patience", 2*time.Hour, "how long to wait for sites that refuse or are down (0: forever)")
+	x.fs.DurationVar(&f.patience, "patience", 2*time.Hour, "how long to wait for sites that refuse or are down (0: forever, the default of `start` and of endless chains)")
 	x.fs.DurationVar(&f.limit, "time", 0, "stop after this time (0: no limit)")
 	x.fs.StringVar(&f.notify, "notify", "", "`command` to run at the end (WRAPI_RUN, WRAPI_CHAIN, WRAPI_STATUS and WRAPI_TEXT are set)")
 	x.fs.BoolVar(&f.quiet, "q", false, "print only the result")
 	x.fs.IntVar(&f.lines, "n", 40, "log: number of lines")
 	x.fs.BoolVar(&f.follow, "f", false, "log: keep following")
-	x.fs.BoolVar(&f.all, "all", false, "resume: every interrupted run")
+	x.fs.BoolVar(&f.all, "all", false, "resume: every interrupted background run")
 	x.fs.BoolVar(&f.bg, "bg", false, "resume: in the background")
 	if err := x.parse(); err != nil {
 		return err
@@ -171,6 +174,8 @@ func chainCmd(x *cli) error {
 	if err != nil {
 		return err
 	}
+	f.background = verb == "start"
+	x.fs.Visit(func(fl *flag.Flag) { f.patienceSet = f.patienceSet || fl.Name == "patience" })
 	rec, err := x.chainCreate(rest[0], input, f)
 	if err != nil {
 		return err
@@ -385,6 +390,9 @@ func (x *cli) chainCreate(name, input string, f chainFlags) (chain.Record, error
 		return rec, err
 	}
 	rec.Chain = c.Name
+	if _, _, forever := l.Needs(c); !f.patienceSet && (f.background || forever && rec.Rounds == 0) {
+		rec.Patience = 0
+	}
 	if err := chain.Verify(l, c, rec); err != nil {
 		return rec, err
 	}
@@ -554,6 +562,9 @@ func (x *cli) chainBackground(id string) error {
 	if _, _, err := journal().Load(id); err != nil {
 		return err
 	}
+	if err := journal().MarkBackground(id); err != nil {
+		return err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -584,18 +595,21 @@ func (x *cli) chainResumeAll() error {
 		return err
 	}
 	var started []string
+	var errs []error
 	for _, s := range list {
-		if s.Status == chain.Lost {
+		// Foreground runs ended with their terminal; their user decides.
+		if s.Status == chain.Lost && journal().Background(s.ID) {
 			if err := (&cli{cmd: x.cmd, fs: x.fs, addr: x.addr, token: x.token, json: x.json}).chainBackground(s.ID); err != nil {
-				return err
+				errs = append(errs, err)
+				continue
 			}
 			started = append(started, s.ID)
 		}
 	}
-	if len(started) == 0 {
+	if len(started)+len(errs) == 0 {
 		return x.done([]string{}, "no interrupted runs")
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (x *cli) chainPS() error {

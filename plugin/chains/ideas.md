@@ -26,6 +26,7 @@ with its name in bold.
 
 ## score
 
+- optional: yes
 - expect: matches ^\W*SCORE:?\W*\d+
 
 Rate this idea about {{topic}} from 1 to 10 for novelty and use. Be harsh.

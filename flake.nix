@@ -1,5 +1,5 @@
 {
-  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness";
+  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness, operation chains and an MCP server";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -40,7 +40,7 @@
           # One smoke check that the binary runs.
           doCheck = false;
           meta = with pkgs.lib; {
-            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness";
+            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness, operation chains and an MCP server";
             homepage = "https://github.com/Szmelc-INC/WrAPI";
             license = licenses.mit;
             mainProgram = "wrapi";
