@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Format
+        run: test -z "$(gofmt -l cmd internal drivers)" || { gofmt -d cmd internal drivers; exit 1; }
+      - run: go vet ./...
+      - run: go build -mod=vendor -o wrapi ./cmd/wrapi
+      - name: Test (drives a real Chromium)
+        run: go test -race ./...
+        env:
+          WRAPI_E2E: "1"
+      - name: Completions
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -yqq zsh fish
+          ./wrapi completion bash | bash -n
+          ./wrapi completion zsh > _wrapi && zsh -n _wrapi
+          ./wrapi completion fish > wrapi.fish && fish --no-execute wrapi.fish
+      - name: Packaging
+        run: bash -n PKGBUILD

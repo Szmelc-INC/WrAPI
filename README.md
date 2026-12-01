@@ -1,11 +1,15 @@
-# WRAPI — Wrapper API for Various things 
+# WRAPI — Wrapper API for Various things
 > "Various things" like `AI Agent from google.com AI Mode` or `Meta-AI from web.whatsapp.com`
 
-Localhost API that queries **Google AI Mode** (`udm=50`) through a real
-Chromium driven by Playwright and speaks both a native JSON API and the
-**OpenAI `/v1/chat/completions` format** (SSE streaming included) — so any
-harness, TUI or script that talks to OpenAI-style endpoints can use it as an
-extra "local model".
+[![CI](https://github.com/Szmelc-INC/WrAPI/actions/workflows/ci.yml/badge.svg)](https://github.com/Szmelc-INC/WrAPI/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-105c5c)](LICENSE)
+
+Localhost API that queries AI chats on real web pages — **Google AI Mode**
+(`udm=50`) and **Meta AI on WhatsApp Web** — through a real Chromium driven
+by Playwright. It speaks both a native JSON API and the **OpenAI
+`/v1/chat/completions` format** (SSE streaming included), so any harness, TUI
+or script that talks to OpenAI-style endpoints can use it as an extra "local
+model". Answers come back as Markdown.
 
 ```
 prompt → WRAPI (127.0.0.1:8787) → Playwright → google.com/search?q=…&udm=50&csuir=1 → JSON/SSE
@@ -15,51 +19,128 @@ prompt → WRAPI (127.0.0.1:8787) → Playwright → google.com/search?q=…&udm
 
 ```sh
 go build -o wrapi ./cmd/wrapi
-cp wrapi ~/.local/bin/                 # one-time install
+install -Dm755 wrapi ~/.local/bin/wrapi
+install -Dm644 packaging/wrapi.service ~/.config/systemd/user/wrapi.service
+sed -i 's|/usr/bin/wrapi|%h/.local/bin/wrapi|' ~/.config/systemd/user/wrapi.service
+systemctl --user daemon-reload
 systemctl --user enable --now wrapi.service   # or: wrapi serve
+
+wrapi say "hello"                              # Google AI Mode, no login
+wrapi login meta-ai                            # once: scan the WhatsApp QR code
+wrapi say -driver meta-ai "hello"
 ```
 
-The systemd user unit (`~/.config/systemd/user/wrapi.service`) starts the
-server on login, parks the browser silently on workspace 8 and restarts it
-on failure.
+## Commands
 
-## Subcommands
+`wrapi help` lists everything, `wrapi help COMMAND` shows its flags. Most
+commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 
 | Command            | Description |
 |--------------------|-------------|
-| `wrapi say "…"`    | ask in the **current session** (remembers it between calls, auto-continues the conversation) |
-| `wrapi ask "…"`    | one-shot query in a fresh session (`-sources` adds URLs) |
-| `wrapi chat`       | colorful interactive TUI over one conversation (`-driver X`, `-new`, `-no-color`) |
+| `wrapi say "…"`    | ask in the **current conversation** (`-driver X` keeps one running conversation per site; `-` reads stdin) |
+| `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
+| `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`) |
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out |
-| `wrapi new`        | start a new session, make it current, print its id |
-| `wrapi clear`      | reset the current (or `-session`) conversation |
-| `wrapi sessions`   | list sessions (`*` marks the current one) |
-| `wrapi rm ID`      | delete a session |
-| `wrapi window`     | show where the browser window lives |
-| `wrapi window MODE`| re-place it: `workspace` \| `mini` \| `visible` |
-| `wrapi status`     | service + engine + window + sessions overview |
-| `wrapi logs [-n N]`| service journal |
+| `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
+| `wrapi profile …`  | browser profiles and caches, see below |
+| `wrapi drivers`    | list site drivers |
+| `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
+| `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
+| `wrapi window [MODE]` | show or re-place the window: `workspace` \| `mini` \| `visible` |
+| `wrapi status` / `logs` | overview / service journal |
 | `wrapi start/stop/restart/enable/disable/is-active` | systemd control |
-| `wrapi serve`      | run the HTTP server in the foreground (default without args) |
+| `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
+| `wrapi config`     | print the settings in effect |
+| `wrapi completion bash\|zsh\|fish` | shell completion script |
 
-`say` keeps its current session in `~/.local/state/wrapi/session`; pass
-`-session NAME` to target any session explicitly.
+`say` keeps its current conversation in `~/.local/state/wrapi/session`; pass
+`-session NAME` to target any conversation explicitly. Flags of `say` and
+`ask` go before the prompt.
+
+## Profiles and cache
+
+A profile is a Chromium user-data directory: cookies, logins (WhatsApp
+included), site databases, the HTTP cache and WRAPI's list of conversations.
+Everything in it survives restarts; the server closes Chromium cleanly on
+shutdown so nothing is lost. Each profile has its own logins and
+conversations.
+
+```sh
+wrapi profile list                       # size, cache, state; * is the current one
+wrapi profile new work --use             # create and switch (a running server switches live)
+wrapi profile use default                # switch back
+wrapi profile link ext /mnt/usb/profile  # use any directory in place, without copying
+wrapi profile export work -o work.tar.gz # everything needed to move it elsewhere
+wrapi profile import laptop work.tar.gz  # …and back, under any name
+wrapi profile import chrome ~/.config/chromium  # or copy a Chromium user-data directory
+wrapi profile clean work                 # drop regenerable caches, keep logins
+wrapi profile rename|rm|path|current …
+```
+
+- Profiles live in `~/.local/share/wrapi/profiles/` (`WRAPI_PROFILES_DIR`).
+  An older `data/profile` or `~/.local/share/wrapi/profile` is linked as
+  `default` automatically, in place.
+- `export` leaves caches out unless `--cache` is given. When the profile is in
+  use by the running server, its browser is closed for the duration and
+  started again.
+- `import --force` replaces a profile but keeps the old one as
+  `NAME.bak-<time>`. Archives are unpacked defensively: no links, no paths
+  outside the profile, bounded size.
+- **An export contains live logins — treat it like a password.** Files are
+  created with mode 0600.
+- Do not run the same WhatsApp login from two copies of a profile: their
+  encryption state diverges and WhatsApp may unlink the device. Move it, or
+  log in separately.
+- Cookies of a desktop Chromium/Chrome are encrypted with the system keyring,
+  which WRAPI's browser does not use: sites may ask for a login again after
+  importing such a directory.
+- `serve -profile NAME|DIR` overrides the selection for one run; `-cache-dir
+  DIR` keeps the HTTP cache elsewhere and `-cache-mb N` limits its size.
+
+## Configuration
+
+`~/.config/wrapi/config.json` (or `WRAPI_CONFIG`), every key optional:
+
+```json
+{
+  "addr": "127.0.0.1:8787",
+  "mode": "workspace",
+  "workspace": 8,
+  "driver": "google-ai",
+  "cache_mb": 512,
+  "timeout": "90s"
+}
+```
+
+Further keys: `browser`, `cache_dir`, `drivers_dir`, `hl`, `mini_width`,
+`mini_height`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
+`token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
+over the environment, the environment over the file.
+
+`browser` is a Chromium executable to use instead of the one Playwright
+downloads. A profile that a newer Chromium has used may not open in an older
+one.
 
 ## HTTP API
+
+The API controls logged-in browser sessions, so requests from other web
+origins, cross-site requests and unknown `Host` names are refused. With
+`token` set, clients send `Authorization: Bearer TOKEN`.
 
 ### OpenAI-compatible
 
 | Endpoint                  | Description |
 |---------------------------|-------------|
-| `GET  /v1/models`         | model list (`wrapi-google-ai`) |
-| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`); WRAPI extras: `session` — conversation id. Without a session each request flattens the transcript into one fresh query; with a session the conversation lives on Google's side via follow-ups (auto-detected). |
+| `GET  /v1/models`         | one model per driver |
+| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`; text content parts are accepted); WRAPI extra: `session` — conversation id. Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
-Streaming: OpenAI SSE chunks with content deltas, final chunk carries a
+`model` is `wrapi` (the default driver), `wrapi/<driver>` or a bare driver id.
+Streaming: OpenAI SSE chunks with content deltas, the final chunk carries a
 `wrapi` field (sources, session, mode), then `data: [DONE]`.
 
 ```sh
 curl -s http://127.0.0.1:8787/v1/chat/completions -d '{
-  "model": "wrapi-google-ai",
+  "model": "wrapi/meta-ai",
   "messages": [{"role":"user","content":"What is the capital of Poland?"}]
 }'
 ```
@@ -68,11 +149,14 @@ curl -s http://127.0.0.1:8787/v1/chat/completions -d '{
 
 | Endpoint | Description |
 |----------|-------------|
-| `POST /v1/ask`          | `{"prompt", "session", "stream", "timeout_s"}` — fresh query |
+| `POST /v1/ask`          | `{"prompt", "session", "driver", "stream", "timeout_s", "ephemeral"}` — fresh query |
 | `POST /v1/say`          | smart routing: fresh query on an empty session, follow-up otherwise |
 | `POST /v1/followup`     | follow-up in the session's conversation |
 | `GET/POST/DELETE /v1/sessions` | list / create / delete conversation sessions |
 | `POST /v1/reset?session=ID` | clear a session page |
+| `POST /v1/login` | `{"driver"}` — open the login page, report `logged_in` |
+| `GET/POST /v1/browser` | state / `{"action": "start\|stop\|restart"}` |
+| `POST /v1/profile` | `{"name"}` — switch to a registered profile |
 | `GET  /v1/window`, `POST /v1/window` | inspect / re-place the browser window (`{"mode": "mini"}`) |
 | `GET  /v1/screenshot?session=ID`, `GET /v1/page.html?session=ID` | debug |
 
@@ -94,13 +178,17 @@ Answer shape (native):
 }
 ```
 
-Errors: `403` + `{"error": "… /sorry/ wall …"}` when Google bot-walls the
-request, `4xx/5xx` otherwise.
+`partial` is true when the timeout cut a growing answer short.
+
+Errors are `{"error": "…"}`: `401` the site needs a login (or the token is
+wrong), `403` bot wall or refused origin, `404` unknown session or driver,
+`409` conflict (conversation belongs to another driver, requests still
+running, profile in use), `503` browser stopped, `504` timeout.
 
 ## The chat TUI
 
 `wrapi chat [-driver ID]` renders the conversation with a teal-on-dark
-palette (accent `#105c5c`), box-drawing chrome, a braille spinner with
+palette, box-drawing chrome, a braille spinner with
 elapsed time while the AI thinks, markdown-lite answer formatting
 (headers, `**bold**`, bullets, code fences, quotes), a numbered sources
 block with underlined URLs and a per-turn meta line (session · mode ·
@@ -116,22 +204,21 @@ time). In-REPL commands:
 
 ## Packaging
 
-- **Arch**: `makepkg -f` with the provided `PKGBUILD` (builds from the
-  GitHub repo, Go modules vendored in-tree; installs the binary, driver
-  JSONs to `/usr/share/wrapi/drivers` and a systemd user unit with
-  system paths; profile lands in `~/.local/share/wrapi/profile`).
-- **Nix**: `nix build` with the provided `flake.nix`
-  (`buildGoModule`, `vendorHash = null` thanks to the vendored modules;
-  `nix run` starts the server). Not build-verified on a nix machine yet —
-  if `go` version constraints complain, adjust the `nixpkgs` input pin.
+- **Arch**: `makepkg -f` with the provided `PKGBUILD` (builds from the GitHub
+  repo, Go modules vendored in-tree; installs the binary, driver JSONs, shell
+  completions and a systemd user unit).
+- **Nix**: `nix build` with the provided `flake.nix` (`vendorHash = null`
+  thanks to the vendored modules; `nix run` starts the server). Not
+  build-verified on a Nix machine yet.
 
 ## Drivers: adding any site/AI
 
-Every site the engine can talk to is a declarative JSON spec in `drivers/`.
-Adding a new AI is dropping in a new file — no recompilation, no code:
+Every site the engine can talk to is a declarative JSON spec. The bundled
+ones (`drivers/`) are compiled in; adding or overriding one is dropping a file
+into `~/.config/wrapi/drivers/` (or `-drivers DIR`) — no recompilation:
 
 ```jsonc
-// drivers/my-ai.json — the required skeleton
+// ~/.config/wrapi/drivers/my-ai.json — the required skeleton
 {
   "id": "my-ai",                              // used as model/driver id
   "label": "My AI",
@@ -142,11 +229,11 @@ Adding a new AI is dropping in a new file — no recompilation, no code:
   },
   "followup": {                               // the composer
     "input_selector": "footer textarea",      // or div[contenteditable]
-    "input_mode": "fill",                     // or "type" for picky editors
+    "input_mode": "fill",                     // "insert" or "type" for rich editors
     "send_button": "footer [aria-label=Send]",// Enter fallback
     "focus_click": true
   },
-  "state_js":   "() => ({...})",              // {ready, text, complete} probe
+  "state_js":   "() => ({...})",              // {ready, text, …} probe
   "extract_js": "() => ({...})",              // {answer, sources[], turns}
   "cleanup": { "strip_suffix_contains": "..." }
 }
@@ -157,9 +244,13 @@ How the pieces map to behaviour:
 | Field | What it does |
 |-------|--------------|
 | `start.strategy` | `url` = search-style site (prompt in URL); `input` = open page, click `open_selector`, type the prompt (chat sites like WhatsApp) |
+| `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
+| `single_tab` | all conversations share one tab (sites that allow only one) |
+| `logged_out_selector` | visible while a login is needed → immediate, clear error |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |
 | `followup.*` | where and how to type + submit follow-ups (Enter, Send-button fallback) |
-| `state_js` | polled every 700 ms: `{ready, text, complete}` — `text` growth streams to clients |
+| `state_js` | polled every 500 ms: `{ready, text, complete, busy, turn}` — `text` growth streams to clients, `turn` is the id of the last user message (tells new answers from old ones) |
+| `stable_polls` | polls without growth that end an answer (default 3) |
 | `extract_js` | final parse: `{answer, sources: [{site,title,snippet,href}], turns}` |
 | `turn_count_js`, `pane_text_js` | submit-detection signals (turn growth / pane text change) |
 | `consent_js` | click-through for popups/cookie walls |
@@ -167,6 +258,9 @@ How the pieces map to behaviour:
 | `cleanup` | strip prompt echo / disclaimers from the answer |
 | `resolve_goto_links` | decrypt `/goto?url=`-style redirects (Google) |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
+
+`state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
+an answer element as Markdown.
 
 Tuning workflow: run a query, dump the live DOM with
 `GET /v1/page.html?session=…`, adjust selectors in the JSON, restart the
@@ -177,16 +271,17 @@ Bundled drivers:
 - **google-ai** *(default)* — Google AI Mode (`udm=50`): URL strategy,
   multi-pane/turn extraction, encrypted-source resolution, consent
   dismissal, `/sorry/` wall detection.
-- **meta-ai** — Meta AI in WhatsApp Web (verified end-to-end): `input`
-  strategy, opens the Meta AI chat, streams the last AI bubble (bubble
-  timestamps and system disclaimers stripped; user messages identified by
-  their status ticks). One-time login: `wrapi login meta-ai`, switch to
-  workspace 8, scan the QR — the browser profile keeps the session.
+- **meta-ai** — Meta AI in WhatsApp Web: opens the Meta AI chat and streams its
+  answer. Before typing and again before sending it verifies that the Meta AI
+  chat is the open one, so a prompt never lands in a private conversation.
+  WhatsApp allows one tab, so all conversations share it and requests take
+  turns; Meta AI keeps a single running chat, so even a "fresh" query sees
+  earlier messages. One-time login: `wrapi login meta-ai` and scan the QR code
+  (workspace 8, or `--qr qr.png`).
 
-Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`,
-`"driver"` field in native API requests, `"model": "wrapi/my-ai"` (or bare
-`"my-ai"`) in `/v1/chat/completions`, `WRAPI_DRIVER` env for the default.
-`wrapi drivers` lists what is installed.
+Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`, `"driver"` in
+native API requests, `"model": "wrapi/my-ai"` in `/v1/chat/completions`, the
+`driver` setting for the default. `wrapi drivers` lists what is installed.
 
 ## Window modes (Hyprland)
 
@@ -202,13 +297,12 @@ opens normally.
 | `headless` | no window at all — **experimental, Google bot-walls headless** |
 
 Env equivalents: `WRAPI_MODE`, `WRAPI_WORKSPACE`, `WRAPI_MINI_WIDTH`,
-`WRAPI_MINI_HEIGHT`. Other settings: `WRAPI_ADDR`, `WRAPI_PROFILE_DIR`,
-`WRAPI_TIMEOUT`, `WRAPI_HL`.
+`WRAPI_MINI_HEIGHT`; see [Configuration](#configuration) for the rest.
 
 ## Anti-bot notes
 
 - Headed Chromium with `--disable-blink-features=AutomationControlled`
-  (no `navigator.webdriver`); the profile at `data/profile` keeps cookies
+  (no `navigator.webdriver`); the profile keeps cookies
   and clearance across restarts.
 - Google cookie-consent dialog ("Before you continue to Google") is
   auto-dismissed on fresh profiles (prefers *Reject all*).
@@ -232,17 +326,22 @@ Probed against the live DOM (see `tools/probe*.mjs`):
   browser's request context (redirect-following)
 
 If Google changes the DOM, dump the live page with `/v1/page.html` and
-adjust the selectors in `internal/engine/engine.go`.
+adjust the selectors in `drivers/google-ai-mode.json`.
 
 ## Layout
 
 ```
-cmd/wrapi/          entry point: serve / ask / chat / pipe
-internal/engine/    Playwright lifecycle, Hyprland placement, sessions, extraction
+cmd/wrapi/          CLI: server, client, profile manager, completions
+drivers/            bundled site drivers (JSON, compiled in)
+internal/driver/    driver specs and registry
+internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
+internal/profile/   profile store, export/import
 internal/server/    native + OpenAI-compatible HTTP handlers
 tools/              DOM / Hyprland probe scripts (dev-only)
-data/profile/       browser profile (gitignored)
 ```
+
+`go test ./...` runs the tests; `WRAPI_E2E=1 go test ./...` also drives a real
+headless Chromium against a fake chat site.
 
 ## License
 

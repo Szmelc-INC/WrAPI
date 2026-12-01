@@ -3,7 +3,7 @@
 # Go modules (no network needed beyond the source fetch).
 
 pkgname=wrapi
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Google AI Mode / Meta AI wrapper API — OpenAI-compatible localhost server with Hyprland window management'
 arch=('x86_64')
@@ -20,7 +20,7 @@ sha256sums=('SKIP')
 pkgver() {
   cd "$pkgname"
   # No tags yet: version as revisions-since-import.
-  printf "0.4.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf "0.5.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 prepare() {
@@ -32,12 +32,13 @@ prepare() {
 build() {
   cd "$pkgname"
   export CGO_ENABLED=0
-  go build -trimpath -mod=vendor -ldflags="-s -w" -o wrapi ./cmd/wrapi
+  go build -trimpath -mod=vendor -ldflags="-s -w -X main.version=$pkgver" -o wrapi ./cmd/wrapi
 }
 
 check() {
   cd "$pkgname"
   go vet ./...
+  go test ./...
 }
 
 package() {
@@ -51,27 +52,9 @@ package() {
   install -dm755 "$pkgdir/usr/share/wrapi/drivers"
   install -Dm644 drivers/*.json "$pkgdir/usr/share/wrapi/drivers/"
 
-  # systemd user unit with system paths (profile under ~/.local/share).
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/wrapi.service" <<'UNIT'
-[Unit]
-Description=WRAPI - AI chat wrapper API (localhost)
-After=graphical-session.target
-PartOf=graphical-session.target
+  install -Dm644 packaging/wrapi.service "$pkgdir/usr/lib/systemd/user/wrapi.service"
 
-[Service]
-Type=simple
-WorkingDirectory=%h/.local/share/wrapi
-ExecStart=/usr/bin/wrapi serve
-Environment=WRAPI_MODE=workspace
-Environment=WRAPI_ADDR=127.0.0.1:8787
-Environment=WRAPI_DRIVERS_DIR=/usr/share/wrapi/drivers
-Environment=WRAPI_PROFILE_DIR=%h/.local/share/wrapi/profile
-Environment=HOME=%h
-Restart=on-failure
-RestartSec=3
-NoNewPrivileges=true
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
+  ./wrapi completion bash | install -Dm644 /dev/stdin "$pkgdir/usr/share/bash-completion/completions/wrapi"
+  ./wrapi completion zsh | install -Dm644 /dev/stdin "$pkgdir/usr/share/zsh/site-functions/_wrapi"
+  ./wrapi completion fish | install -Dm644 /dev/stdin "$pkgdir/usr/share/fish/vendor_completions.d/wrapi.fish"
 }

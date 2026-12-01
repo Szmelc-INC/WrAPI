@@ -5,13 +5,11 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/.local/share/wrapi
 ExecStart=/usr/bin/wrapi serve
-Environment=WRAPI_MODE=workspace
-Environment=WRAPI_ADDR=127.0.0.1:8787
-Environment=WRAPI_DRIVERS_DIR=/usr/share/wrapi/drivers
-Environment=WRAPI_PROFILE_DIR=%h/.local/share/wrapi/profile
-Environment=HOME=%h
+# Settings: ~/.config/wrapi/config.json. Only the server gets SIGTERM; it
+# closes Chromium itself so logins and caches are flushed to the profile.
+KillMode=mixed
+TimeoutStopSec=40
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
