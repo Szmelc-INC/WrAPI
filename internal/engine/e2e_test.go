@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -62,6 +63,17 @@ func TestChatSite(t *testing.T) {
 	if os.Getenv("WRAPI_E2E") == "" {
 		t.Skip("WRAPI_E2E is not set")
 	}
+	for _, mode := range []string{ModeHeadless, ModeVirtual} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == ModeVirtual && !VirtualAvailable() {
+				t.Skip("Xvfb is not installed")
+			}
+			testChatSite(t, mode)
+		})
+	}
+}
+
+func testChatSite(t *testing.T, mode string) {
 	var mu sync.Mutex
 	var sent []struct{ Chat, Text string }
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +101,7 @@ func TestChatSite(t *testing.T) {
 	spec("out", "?out")
 	spec("wrong", "?wrong")
 	root := t.TempDir()
-	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: ModeHeadless})
+	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: mode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +213,26 @@ func TestChatSite(t *testing.T) {
 	_ = ctx.Close()
 	a, err = ask("fake", Auto, "again", nil)
 	want(a, err, "again")
+
+	// The virtual display comes and goes with its browser, and is private.
+	if d := e.display; mode == ModeVirtual {
+		if err := exec.Command("xdpyinfo", "-display", d.name).Run(); err == nil {
+			t.Fatal("the display accepts clients without its cookie")
+		}
+		if err := e.StopBrowser(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-d.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Xvfb outlived its browser")
+		}
+		if err := e.StartBrowser(); err != nil {
+			t.Fatal(err)
+		}
+	} else if d != nil {
+		t.Fatal("a display without virtual mode")
+	}
 
 	// Cancelling returns promptly and frees the tab.
 	cctx, cancel := context.WithCancel(context.Background())

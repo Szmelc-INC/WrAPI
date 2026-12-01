@@ -406,6 +406,7 @@ type windowState struct {
 	Present   bool   `json:"present"`
 	Error     string `json:"error,omitempty"`
 	Mode      string `json:"mode,omitempty"`
+	Display   string `json:"display,omitempty"`
 	Workspace int    `json:"workspace,omitempty"`
 	Floating  bool   `json:"floating,omitempty"`
 	At        []int  `json:"at,omitempty"`
@@ -413,6 +414,12 @@ type windowState struct {
 }
 
 func (w windowState) String() string {
+	if w.Mode == engine.ModeVirtual {
+		return strings.TrimSpace("none (virtual display " + w.Display + ")")
+	}
+	if w.Mode == engine.ModeHeadless {
+		return "none (headless)"
+	}
 	if !w.Present {
 		return "not found (" + w.Error + ")"
 	}
@@ -446,13 +453,15 @@ func statusCmd(x *cli) error {
 	if err := x.client().parse(); err != nil {
 		return err
 	}
-	unit, _ := exec.Command("systemctl", "--user", "is-active", "wrapi.service").Output()
-	service := strings.TrimSpace(string(unit))
+	service := unitState()
 	var health struct {
 		Status  string `json:"status"`
 		Browser string `json:"browser"`
 		Profile string `json:"profile"`
 		Model   string `json:"model"`
+		Mode    string `json:"mode"`
+		PID     int    `json:"pid"`
+		Uptime  int64  `json:"uptime_s"`
 	}
 	herr := x.get("/health", &health)
 	var win windowState
@@ -476,6 +485,7 @@ func statusCmd(x *cli) error {
 	} else {
 		rows = append(rows,
 			[]string{paint(cDim, "server"), fmt.Sprintf("%s (%s)", health.Status, health.Model)},
+			[]string{paint(cDim, "uptime"), fmt.Sprintf("%s (pid %d)", time.Duration(health.Uptime)*time.Second, health.PID)},
 			[]string{paint(cDim, "browser"), health.Browser},
 			[]string{paint(cDim, "profile"), health.Profile},
 			[]string{paint(cDim, "window"), win.String()},
@@ -496,13 +506,6 @@ func logsCmd(x *cli) error {
 		args = append(args, "-f")
 	}
 	return passthrough("journalctl", args...)
-}
-
-func systemdCmd(x *cli) error {
-	if err := x.parse(); err != nil {
-		return err
-	}
-	return passthrough("systemctl", "--user", x.cmd.name, "wrapi.service")
 }
 
 func passthrough(name string, args ...string) error {

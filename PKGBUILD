@@ -3,7 +3,7 @@
 # Go modules (no network needed beyond the source fetch).
 
 pkgname=wrapi
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc='Google AI Mode / Meta AI wrapper API — OpenAI-compatible localhost server with Hyprland window management'
 arch=('x86_64')
@@ -12,6 +12,7 @@ license=('MIT')
 depends=('glibc')
 makedepends=('git' 'go')
 optdepends=(
+  'xorg-server-xvfb: virtual mode, a browser without any window (recommended)'
   'hyprland: invisible window placement on a dedicated workspace'
 )
 source=("$pkgname::git+$url.git#branch=main")
@@ -20,7 +21,7 @@ sha256sums=('SKIP')
 pkgver() {
   cd "$pkgname"
   # No tags yet: version as revisions-since-import.
-  printf "0.5.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf "0.6.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 prepare() {

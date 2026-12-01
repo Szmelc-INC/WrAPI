@@ -39,15 +39,18 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict marks requests that contradict the current state.
 	ErrConflict = errors.New("conflict")
+	// ErrBadMode marks unknown window modes.
+	ErrBadMode = errors.New("invalid mode")
 	// ErrStopped is returned while the browser was stopped on purpose.
 	ErrStopped = errors.New("the browser is stopped (run `wrapi browser start`)")
 )
 
 // Window modes.
 const (
-	ModeWorkspace = "workspace" // silent park on a dedicated workspace (default)
+	ModeWorkspace = "workspace" // silent park on a dedicated workspace
 	ModeMini      = "mini"      // floated tiny bar in the corner of the focused monitor
 	ModeVisible   = "visible"   // focused on the dedicated workspace
+	ModeVirtual   = "virtual"   // headed browser on a private Xvfb display, no window
 	ModeHeadless  = "headless"  // no window at all (experimental: gets bot-walled)
 )
 
@@ -85,14 +88,15 @@ type Config struct {
 	ProfileDir    string
 	DriverDirs    []string // extra driver directories, later ones win
 	DefaultDriver string
-	WindowMode    string // workspace | mini | visible | headless
+	WindowMode    string // virtual | workspace | mini | visible | headless
 	Workspace     int    // dedicated workspace number
 	MiniWidth     int
 	MiniHeight    int
-	HL            string // hl= URL parameter (UI language)
-	Browser       string // Chromium executable (empty: Playwright's own)
-	CacheDir      string // HTTP cache location (empty: inside the profile)
-	CacheMB       int    // HTTP cache size limit (0: Chromium default)
+	HL            string        // hl= URL parameter (UI language)
+	Browser       string        // Chromium executable (empty: Playwright's own)
+	CacheDir      string        // HTTP cache location (empty: inside the profile)
+	CacheMB       int           // HTTP cache size limit (0: Chromium default)
+	IdleTab       time.Duration // close unused conversation tabs after this time (0: never)
 }
 
 // Engine owns the browser process, the driver registry and the session
@@ -108,8 +112,9 @@ type Engine struct {
 	mu       sync.Mutex // guards everything below
 	pw       *pw.Playwright
 	ctx      pw.BrowserContext
-	alive    bool // ctx is usable
-	stopped  bool // stopped on purpose: do not relaunch on demand
+	alive    bool     // ctx is usable
+	stopped  bool     // stopped on purpose: do not relaunch on demand
+	display  *display // the private display in virtual mode
 	profile  string
 	dir      string
 	sessions map[string]*Session
@@ -117,13 +122,16 @@ type Engine struct {
 
 	placeMu    sync.Mutex // serializes window placement, guards windowMode
 	windowMode string
+
+	quit chan struct{} // closed by Close
 }
 
 // tab is one browser page. Its semaphore serializes use and, unlike a
 // mutex, can be waited for with a context.
 type tab struct {
 	sem  chan struct{}
-	page pw.Page // guarded by sem
+	page pw.Page   // guarded by sem
+	used time.Time // guarded by sem
 }
 
 func newTab() *tab { return &tab{sem: make(chan struct{}, 1)} }
@@ -180,11 +188,15 @@ func Start(cfg Config) (*Engine, error) {
 		cfg: cfg, drivers: registry, windowMode: cfg.WindowMode,
 		profile: cfg.Profile, dir: cfg.ProfileDir,
 		sessions: map[string]*Session{}, shared: map[string]*tab{},
+		quit: make(chan struct{}),
 	}
 	e.loadSessions()
 	if err := e.launch(); err != nil {
 		_ = e.Close()
 		return nil, err
+	}
+	if cfg.IdleTab > 0 {
+		go e.reapTabs(cfg.IdleTab)
 	}
 	return e, nil
 }
@@ -224,9 +236,9 @@ func (e *Engine) launch() error {
 	if e.cfg.CacheMB > 0 {
 		args = append(args, fmt.Sprintf("--disk-cache-size=%d", e.cfg.CacheMB<<20))
 	}
-	headless := e.cfg.WindowMode == ModeHeadless
+	on := surface(e.Mode())
 	opts := pw.BrowserTypeLaunchPersistentContextOptions{
-		Headless:          pw.Bool(headless),
+		Headless:          pw.Bool(on == onNothing),
 		Locale:            pw.String("en-US"),
 		Args:              args,
 		IgnoreDefaultArgs: []string{"--enable-automation"},
@@ -236,16 +248,28 @@ func (e *Engine) launch() error {
 	if e.cfg.Browser != "" {
 		opts.ExecutablePath = pw.String(e.cfg.Browser)
 	}
+	var d *display
+	if on == onVirtual {
+		var err error
+		if d, err = startDisplay(); err != nil {
+			return err
+		}
+		opts.Env = d.env()
+		opts.Args = append(opts.Args, "--ozone-platform=x11")
+	}
 	ctx, err := e.pw.Chromium.LaunchPersistentContext(dir, opts)
 	if err != nil {
+		d.stop()
 		// The driver process may be what died: use a new one next time.
 		_ = e.pw.Stop()
 		e.pw = nil
 		return fmt.Errorf("launching chromium: %w", err)
 	}
 	e.mu.Lock()
-	e.ctx, e.alive, e.stopped = ctx, true, false
+	old := e.display
+	e.ctx, e.alive, e.stopped, e.display = ctx, true, false, d
 	e.mu.Unlock()
+	old.stop()
 	ctx.OnClose(func(pw.BrowserContext) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -254,7 +278,7 @@ func (e *Engine) launch() error {
 			log.Printf("browser closed; it restarts with the next request")
 		}
 	})
-	if !headless {
+	if on == onDesktop {
 		e.placeMu.Lock()
 		e.placeWindow()
 		e.placeMu.Unlock()
@@ -265,10 +289,11 @@ func (e *Engine) launch() error {
 // closeBrowser ends Chromium, letting it flush its databases.
 func (e *Engine) closeBrowser() {
 	e.mu.Lock()
-	ctx := e.ctx
+	ctx, d := e.ctx, e.display
 	open := e.alive
-	e.alive, e.ctx = false, nil
+	e.alive, e.ctx, e.display = false, nil, nil
 	e.mu.Unlock()
+	defer d.stop()
 	if ctx != nil && open {
 		if err := ctx.Close(); err != nil {
 			log.Printf("closing browser: %v", err)
@@ -411,6 +436,7 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	e.stopped = true
 	e.mu.Unlock()
+	close(e.quit)
 	e.closeBrowser()
 	if e.pw != nil {
 		return e.pw.Stop()
@@ -554,6 +580,45 @@ func (e *Engine) Reset(id string) error {
 	s.mu.Unlock()
 	e.saveSessions()
 	return nil
+}
+
+// reapTabs closes conversation tabs nobody used for a while, so a server
+// that runs for weeks does not collect them. They reopen at their saved URL
+// with the next prompt; sites without such a URL keep their tab.
+func (e *Engine) reapTabs(idle time.Duration) {
+	tick := time.NewTicker(max(idle/4, time.Second))
+	defer tick.Stop()
+	for {
+		select {
+		case <-e.quit:
+			return
+		case <-tick.C:
+		}
+		if !e.life.TryRLock() {
+			continue
+		}
+		e.mu.Lock()
+		var tabs []*tab
+		for _, s := range e.sessions {
+			if !s.spec.SingleTab && s.spec.Start.Strategy != "input" {
+				tabs = append(tabs, s.tab)
+			}
+		}
+		e.mu.Unlock()
+		for _, t := range tabs {
+			select {
+			case t.sem <- struct{}{}:
+			default:
+				continue // in use
+			}
+			if t.page != nil && time.Since(t.used) > idle {
+				_ = t.page.Close()
+				t.page = nil
+			}
+			t.unlock()
+		}
+		e.life.RUnlock()
+	}
 }
 
 // closeTab closes a session's own tab. Shared tabs stay open.

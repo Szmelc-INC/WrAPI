@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -37,12 +38,14 @@ type Server struct {
 	eng *engine.Engine
 	opt Options
 	mux *http.ServeMux
+
+	started time.Time
 }
 
 // New builds the handler set. All endpoints speak JSON (except the debug
 // screenshot/HTML ones, which return raw bytes).
 func New(e *engine.Engine, opt Options) *Server {
-	s := &Server{eng: e, opt: opt, mux: http.NewServeMux()}
+	s := &Server{eng: e, opt: opt, mux: http.NewServeMux(), started: time.Now()}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	// OpenAI-compatible surface.
 	s.mux.HandleFunc("GET /v1/models", s.handleModels)
@@ -461,7 +464,7 @@ func (s *Server) handleWindowPlace(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := s.eng.Place(req.Mode)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respondErr(w, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, state)
@@ -539,7 +542,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	b := s.eng.BrowserState()
 	respondJSON(w, http.StatusOK, map[string]any{
 		"status": "ok", "browser": b["state"], "profile": b["profile"],
-		"model": "wrapi/" + s.eng.Drivers().Default().ID,
+		"model": "wrapi/" + s.eng.Drivers().Default().ID, "mode": s.eng.Mode(), "pid": os.Getpid(),
+		"uptime_s": int(time.Since(s.started).Seconds()),
 	})
 }
 
@@ -622,6 +626,8 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, engine.ErrConflict), errors.Is(err, profile.ErrInUse):
 		status = http.StatusConflict
+	case errors.Is(err, engine.ErrBadMode):
+		status = http.StatusBadRequest
 	case errors.Is(err, engine.ErrStopped):
 		status = http.StatusServiceUnavailable
 	case errors.Is(err, context.DeadlineExceeded):

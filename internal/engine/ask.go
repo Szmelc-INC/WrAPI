@@ -52,6 +52,7 @@ func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) err
 		}
 		s.tab.page = page
 	}
+	defer func() { s.tab.used = time.Now() }()
 	return fn(&run{e: e, s: s, ctx: ctx, page: s.tab.page, spec: s.spec})
 }
 

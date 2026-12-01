@@ -2,7 +2,7 @@
   "id": "meta-ai",
   "label": "Meta AI (WhatsApp Web)",
   "login_url": "https://web.whatsapp.com/",
-  "login_hint": "Scan the QR code in the browser window (workspace 8 by default; `wrapi window visible` shows it, `wrapi login meta-ai --qr FILE` saves it) with your phone: WhatsApp → Settings → Linked devices. The profile keeps the login.",
+  "login_hint": "Scan the QR code (`wrapi login meta-ai --qr FILE` saves it as a picture, `wrapi window visible` shows the browser) with your phone: WhatsApp → Settings → Linked devices. The profile keeps the login.",
   "logged_out_selector": "[data-testid=\"link-device-qr-code\"], [data-testid=\"link_device_qr_phone_number_link\"]",
   "single_tab": true,
   "stable_polls": 5,
