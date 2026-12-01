@@ -354,13 +354,13 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 
 | Driver | Site | |
 |--------|------|-|
-| `brave` | [Brave Ask](https://search.brave.com/ask) | searches the web, with sources; conversations survive a restart for a day |
+| `brave` | [Brave Ask](https://search.brave.com/ask) | searches the web, with sources; conversations survive a restart |
 | `chatgpt` | [ChatGPT](https://chatgpt.com) | guest conversations |
-| `deepai` | [DeepAI](https://deepai.org/chat) | basic chat model |
+| `deepai` | [DeepAI](https://deepai.org/chat) | basic chat model; conversations survive a restart |
 | `lumo` | [Proton Lumo](https://lumo.proton.me/guest) | reasoning is left out of the answer |
 | `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one answers that it is starting, ask again after some minutes |
 
-Every fresh question starts a new conversation there. Guest conversations may
+Every fresh question starts a new conversation there. The other conversations
 end with their tab (browser restart, `idle_tab`): `say` then starts over, a
 follow-up reports it. Using a site means accepting its terms, and guest limits
 are the site's own: WRAPI does not solve captchas, click through age checks or
