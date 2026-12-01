@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -81,6 +82,7 @@ func serveCmd(x *cli) error {
 	timeout := fs.Duration("timeout", envDur("WRAPI_TIMEOUT", 90*time.Second), "default request timeout")
 	driversDir := fs.String("drivers", os.Getenv("WRAPI_DRIVERS_DIR"), "extra driver specs `directory`")
 	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id (default google-ai)")
+	pool := fs.String("pool", envStr("WRAPI_POOL", server.DefaultPool), "`drivers` that the name \"pool\" stands for, in order of preference")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -137,9 +139,20 @@ func serveCmd(x *cli) error {
 	}
 	fmt.Fprintf(os.Stderr, "wrapi: serving on %s (window=%s, profile=%s at %s)\n", ln.Addr(), *mode, name, dir)
 
+	var members []string
+	for _, id := range strings.Split(*pool, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			members = append(members, id)
+		}
+	}
+	api, err := server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store, Pool: members})
+	if err != nil {
+		_ = e.Close()
+		return err
+	}
 	base, cancelRequests := context.WithCancel(context.Background())
 	srv := &http.Server{
-		Handler:           server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store}),
+		Handler:           api,
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}

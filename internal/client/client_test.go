@@ -1,0 +1,103 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPick(t *testing.T) {
+	all := []Driver{{ID: "a", Default: true}, {ID: "b", Status: "cooling"}, {ID: "c"}, {ID: "pool", Members: []string{"b", "c"}}}
+	for spec, want := range map[string][]string{"": {"a"}, "b,a": {"a", "b"}, "pool,a": {"c", "a", "b"}, "c,c": {"c"}} {
+		got, err := pick(all, spec)
+		var ids []string
+		for _, d := range got {
+			ids = append(ids, d.ID)
+		}
+		if err != nil || !reflect.DeepEqual(ids, want) {
+			t.Errorf("%q: %q %v", spec, ids, err)
+		}
+	}
+	if _, err := pick(all, "nope"); err == nil {
+		t.Error("unknown driver accepted")
+	}
+}
+
+// fake is a server with two sites; the reply of a request is chosen by
+// answer.
+func fake(t *testing.T, answer func(path, driver, prompt string) (int, string)) (*Client, *[]string) {
+	var log []string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/models":
+			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true,"opener":"hi","max_prompt":900}},{"wrapi":{"id":"b","single_tab":true,"max_prompt":500}}]}`)
+			return
+		case r.Method == "DELETE":
+			log = append(log, "DELETE")
+			return
+		}
+		var in struct{ Prompt, Driver string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		log = append(log, fmt.Sprintf("%s %s %s", strings.TrimPrefix(r.URL.Path, "/v1/"), in.Driver, in.Prompt))
+		code, text := answer(r.URL.Path, in.Driver, in.Prompt)
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(map[string]string{map[bool]string{true: "answer", false: "error"}[code == 200]: text})
+	}))
+	t.Cleanup(s.Close)
+	return &Client{Addr: strings.TrimPrefix(s.URL, "http://")}, &log
+}
+
+func TestConversation(t *testing.T) {
+	ctx := context.Background()
+	lateOnce := true
+	c, log := fake(t, func(path, driver, prompt string) (int, string) {
+		switch {
+		case driver == "a" && prompt == "two":
+			return 429, "limit"
+		case prompt == "late" && lateOnce:
+			lateOnce = false
+			return 504, "timeout"
+		}
+		return 200, "re " + prompt
+	})
+	dir := t.TempDir()
+	m, err := c.Converse(ctx, "a,b", dir, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.MaxPrompt() != 500 {
+		t.Fatalf("max prompt %d", m.MaxPrompt())
+	}
+	if r, err := m.Send(ctx, "one"); err != nil || r.Text != "re one" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	_, err = m.Send(ctx, "two")
+	if !Unusable(err) || !m.Switch(ctx, err) || m.Driver() != "b" {
+		t.Fatalf("no switch after %v", err)
+	}
+	// A first message that timed out is sent again, not asked about.
+	if r, err := m.Send(ctx, "late"); err != nil || r.Text != "re late" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	// The only chat of b is taken now.
+	if _, err := c.Converse(ctx, "b", dir, time.Minute); err == nil {
+		t.Fatal("two conversations in one chat")
+	}
+	if m.Switch(ctx, err) {
+		t.Fatal("switched without a further driver")
+	}
+	m.Close(false)
+	want := []string{"ask a hi", "followup a one", "followup a two", "DELETE", "ask b late", "ask b late"}
+	if got := (*log)[:len(want)]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%q", *log)
+	}
+	if _, err := c.Converse(ctx, "b", dir, time.Minute); err != nil {
+		t.Fatalf("the lock outlived its conversation: %v", err)
+	}
+}
