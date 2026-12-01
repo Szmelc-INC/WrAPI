@@ -1,0 +1,211 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"wrapi/internal/profile"
+)
+
+// chatPage imitates a chat site with one AI chat next to a private one:
+// answers stream in, a stale answer is on screen, Enter sends.
+const chatPage = `<!doctype html><meta charset=utf-8><style>.ai{white-space:pre-wrap}</style>
+<button id=open onclick="openChat('AI')">AI</button>
+<div id=login style="display:none">scan me</div>
+<div id=main hidden><h1 id=title></h1><div id=log></div>
+<div id=box contenteditable style="white-space:pre-wrap;min-height:20px"></div></div>
+<script>
+const q = new URLSearchParams(location.search);
+if (q.has('out')) { login.style.display = 'block'; open.remove(); }
+window.sent = [];
+function openChat(t) { main.hidden = false; title.textContent = window.chat = window.wrong ? 'Mum' : t; }
+function add(cls, html) { const d = document.createElement('div'); d.className = cls; d.dataset.id = cls + log.children.length; d.innerHTML = html; log.append(d); return d; }
+add('me', 'old'); add('ai', 'ALPHA');
+if (q.has('wrong')) window.wrong = true;
+box.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.shiftKey) return;
+  e.preventDefault();
+  const text = box.innerText.trim(); box.textContent = '';
+  fetch('/sent', { method: 'POST', body: JSON.stringify({ chat: window.chat, text }) });
+  add('me', '');
+  setTimeout(() => {
+    const d = add('ai', 'Al');
+    setTimeout(() => d.innerHTML = text.includes('rich')
+      ? '<p>Hi <strong>bold</strong> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      : text.includes('alpha') ? 'ALPHA' : text, 300);
+  }, 800);
+});
+</script>`
+
+const chatSpec = `{
+ "id": "fake", "label": "Fake", "single_tab": true, "login_url": "URL/", "logged_out_selector": "#login",
+ "start": {"strategy": "input", "url": "URL", "open_selector": "#open", "wait_selector": "#box"},
+ "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true},
+ "guard_js": "() => !document.querySelector('#main').hidden && document.querySelector('#title').textContent === 'AI'",
+ "state_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); const ai = all.slice(at + 1); return { ready: ai.length > 0, text: ai.map(a => md(a)).join('\\n'), turn: all[at].dataset.id }; }",
+ "extract_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); return { answer: all.slice(at + 1).map(a => md(a)).join('\\n'), sources: [], turns: at }; }"
+}`
+
+// TestChatSite drives a real Chromium; set WRAPI_E2E=1 to run it.
+func TestChatSite(t *testing.T) {
+	if os.Getenv("WRAPI_E2E") == "" {
+		t.Skip("WRAPI_E2E is not set")
+	}
+	var mu sync.Mutex
+	var sent []struct{ Chat, Text string }
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sent" {
+			var m struct{ Chat, Text string }
+			_ = json.NewDecoder(r.Body).Decode(&m)
+			mu.Lock()
+			sent = append(sent, m)
+			mu.Unlock()
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(chatPage))
+	}))
+	defer site.Close()
+
+	drivers := t.TempDir()
+	spec := func(id, query string) {
+		s := strings.ReplaceAll(strings.Replace(chatSpec, `"fake"`, `"`+id+`"`, 1), "URL", site.URL+"/"+query)
+		if err := os.WriteFile(filepath.Join(drivers, id+".json"), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spec("fake", "")
+	spec("out", "?out")
+	spec("wrong", "?wrong")
+	root := t.TempDir()
+	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: ModeHeadless})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	ask := func(driver, mode, prompt string, onDelta func(string)) (string, error) {
+		s, err := e.Session("s-"+driver, driver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := e.Ask(context.Background(), s, mode, prompt, 12*time.Second, onDelta)
+		if err != nil {
+			return "", err
+		}
+		return a.Answer, nil
+	}
+	want := func(got string, err error, want string) {
+		t.Helper()
+		if err != nil || got != want {
+			t.Fatalf("got %q, %v; want %q", got, err, want)
+		}
+	}
+
+	// The answer equals the stale one on screen: it must still be the new one.
+	a, err := ask("fake", Fresh, "say alpha", nil)
+	want(a, err, "ALPHA")
+	// Line breaks must not split the message.
+	a, err = ask("fake", Auto, "first\nsecond", nil)
+	want(a, err, "first\nsecond")
+	var streamed strings.Builder
+	a, err = ask("fake", Auto, "rich", func(d string) { streamed.WriteString(d) })
+	want(a, err, "Hi **bold** [link](https://example.com/)\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
+	// The site replaced "Al" while streaming; nothing of the final text may
+	// be missing.
+	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {
+		t.Fatalf("streamed %q", s)
+	}
+	// Concurrent requests share the tab one after another.
+	var wg sync.WaitGroup
+	for _, p := range []string{"one", "two", "three"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if a, err := ask("fake", Fresh, p, nil); err != nil || a != p {
+				t.Errorf("%s: %q %v", p, a, err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if _, err := ask("out", Fresh, "x", nil); !errors.Is(err, ErrLoggedOut) {
+		t.Fatalf("logged out: %v", err)
+	}
+	if _, err := ask("wrong", Fresh, "secret", nil); err == nil {
+		t.Fatal("typed into a chat that is not the AI one")
+	}
+	mu.Lock()
+	if len(sent) != 6 || sent[1].Text != "first\nsecond" {
+		t.Fatalf("sent %v", sent)
+	}
+	for _, m := range sent {
+		if m.Chat != "AI" {
+			t.Fatalf("sent to %q", m.Chat)
+		}
+	}
+	mu.Unlock()
+
+	// A conversation does not move to another site.
+	if _, err := e.Session("s-fake", "google-ai"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("driver switch: %v", err)
+	}
+
+	// Stop releases the profile and holds requests off until the start.
+	if err := e.StopBrowser(); err != nil {
+		t.Fatal(err)
+	}
+	if profile.InUse(filepath.Join(root, "a")) {
+		t.Fatal("profile still held after stop")
+	}
+	if _, err := ask("fake", Fresh, "x", nil); !errors.Is(err, ErrStopped) {
+		t.Fatalf("while stopped: %v", err)
+	}
+	if err := e.StartBrowser(); err != nil {
+		t.Fatal(err)
+	}
+	a, err = ask("fake", Auto, "back", nil)
+	want(a, err, "back")
+
+	// Each profile has its own conversations.
+	if err := e.SwitchProfile("b", filepath.Join(root, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.Sessions()); n != 0 {
+		t.Fatalf("%d sessions in the new profile", n)
+	}
+	a, err = ask("fake", Fresh, "in b", nil)
+	want(a, err, "in b")
+	if err := e.SwitchProfile("a", filepath.Join(root, "a")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := e.Find("s-fake")
+	if err != nil || s.Turns() == 0 {
+		t.Fatalf("conversation lost: %v", err)
+	}
+
+	// A vanished browser comes back with the next request.
+	e.mu.Lock()
+	ctx := e.ctx
+	e.mu.Unlock()
+	_ = ctx.Close()
+	a, err = ask("fake", Auto, "again", nil)
+	want(a, err, "again")
+
+	// Cancelling returns promptly and frees the tab.
+	cctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	if _, err := e.Ask(cctx, s, Fresh, "cancelled", 12*time.Second, nil); err == nil {
+		t.Fatal("cancelled request succeeded")
+	}
+	a, err = ask("fake", Fresh, "after cancel", nil)
+	want(a, err, "after cancel")
+}

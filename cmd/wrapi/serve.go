@@ -1,0 +1,158 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"wrapi/internal/engine"
+	"wrapi/internal/profile"
+	"wrapi/internal/server"
+)
+
+func envStr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if v := os.Getenv(key); v != "" {
+		var n int
+		if _, err := fmt.Sscanf(v, "%d", &n); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func envDur(key string, def time.Duration) time.Duration {
+	if v := os.Getenv(key); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+	}
+	return def
+}
+
+// legacyProfiles are where older versions kept the browser profile.
+func legacyProfiles() []string {
+	return []string{filepath.Join(profile.DataDir(), "profile"), filepath.Join("data", "profile")}
+}
+
+// defaultProfileSpec is the profile setting: a name (or path), or the
+// older WRAPI_PROFILE_DIR path.
+func defaultProfileSpec() string {
+	if v := os.Getenv("WRAPI_PROFILE"); v != "" {
+		return v
+	}
+	if v := os.Getenv("WRAPI_PROFILE_DIR"); v != "" {
+		if abs, err := filepath.Abs(v); err == nil {
+			return abs
+		}
+	}
+	return ""
+}
+
+func serveCmd(x *cli) error {
+	fs := x.fs
+	mode := fs.String("mode", envStr("WRAPI_MODE", engine.ModeWorkspace), "window `mode`: workspace|mini|visible|headless")
+	workspace := fs.Int("workspace", envInt("WRAPI_WORKSPACE", 8), "workspace `number` for workspace/visible modes")
+	addr := fs.String("addr", envStr("WRAPI_ADDR", defaultAddr), "listen `address`")
+	prof := fs.String("profile", defaultProfileSpec(), "browser profile: a `name`, or a directory containing a slash (default: the selected one)")
+	cacheDir := fs.String("cache-dir", os.Getenv("WRAPI_CACHE_DIR"), "keep the HTTP cache in this `directory` instead of the profile")
+	cacheMB := fs.Int("cache-mb", envInt("WRAPI_CACHE_MB", 0), "HTTP cache size limit in `MiB` (0: Chromium decides)")
+	browser := fs.String("browser", os.Getenv("WRAPI_BROWSER"), "Chromium `executable` (default: the one Playwright installs)")
+	miniW := fs.Int("mini-width", envInt("WRAPI_MINI_WIDTH", 500), "mini window width")
+	miniH := fs.Int("mini-height", envInt("WRAPI_MINI_HEIGHT", 120), "mini window height")
+	hl := fs.String("hl", envStr("WRAPI_HL", "en"), "site UI `language`")
+	timeout := fs.Duration("timeout", envDur("WRAPI_TIMEOUT", 90*time.Second), "default request timeout")
+	driversDir := fs.String("drivers", os.Getenv("WRAPI_DRIVERS_DIR"), "extra driver specs `directory`")
+	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id (default google-ai)")
+	if err := x.parse(); err != nil {
+		return err
+	}
+	if len(x.args) > 0 {
+		return usageError("serve takes no arguments")
+	}
+	switch *mode {
+	case engine.ModeWorkspace, engine.ModeMini, engine.ModeVisible, engine.ModeHeadless:
+	default:
+		return usageError(fmt.Sprintf("invalid mode %q (want workspace|mini|visible|headless)", *mode))
+	}
+	store, err := profile.Open("")
+	if err != nil {
+		return err
+	}
+	name, dir, err := store.Resolve(*prof, legacyProfiles()...)
+	if err != nil {
+		return err
+	}
+	if *cacheDir != "" {
+		if *cacheDir, err = filepath.Abs(*cacheDir); err != nil {
+			return err
+		}
+	}
+	token := os.Getenv("WRAPI_TOKEN")
+
+	// Bind first: a second instance must fail before it starts a browser.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	if host, _, _ := net.SplitHostPort(*addr); token == "" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		fmt.Fprintln(os.Stderr, "wrapi: WARNING listening beyond localhost without WRAPI_TOKEN: anyone who can connect controls your logged-in browser")
+	}
+	if *mode == engine.ModeHeadless {
+		fmt.Fprintln(os.Stderr, "wrapi: WARNING headless mode is frequently bot-walled by Google")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	e, err := engine.Start(engine.Config{
+		Profile: name, ProfileDir: dir, WindowMode: *mode, Workspace: *workspace,
+		MiniWidth: *miniW, MiniHeight: *miniH, HL: *hl,
+		DriverDirs: []string{filepath.Join(configDir(), "drivers"), *driversDir}, DefaultDriver: *defaultDriver,
+		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB,
+	})
+	if err != nil {
+		return fmt.Errorf("engine start: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "wrapi: serving on %s (window=%s, profile=%s at %s)\n", ln.Addr(), *mode, name, dir)
+
+	base, cancelRequests := context.WithCancel(context.Background())
+	srv := &http.Server{
+		Handler:           server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store}),
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return base },
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		fmt.Fprintln(os.Stderr, "wrapi: shutting down")
+	}
+	// Cancel running requests, then close Chromium properly so it flushes
+	// logins and caches to the profile.
+	cancelRequests()
+	grace, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(grace)
+	if cerr := e.Close(); cerr != nil && err == nil {
+		fmt.Fprintf(os.Stderr, "wrapi: closing the browser: %v\n", cerr)
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		err = nil
+	}
+	return err
+}

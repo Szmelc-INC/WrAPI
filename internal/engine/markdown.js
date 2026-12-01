@@ -1,0 +1,97 @@
+// md(root, skip): renders an answer element as Markdown. `skip` is an
+// optional selector of elements to leave out. Available to every driver
+// script.
+const md = (root, skip) => {
+  const FENCE = '```';
+  const BLOCK = new Set(['DIV', 'P', 'SECTION', 'ARTICLE', 'UL', 'OL', 'LI', 'PRE', 'TABLE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'FIGURE']);
+  const DROP = new Set(['SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'TEMPLATE', 'NOSCRIPT', 'VIDEO', 'AUDIO', 'INPUT', 'TEXTAREA']);
+  const hidden = el => {
+    if (DROP.has(el.tagName.toUpperCase())) return true;
+    if (el.getAttribute('aria-hidden') === 'true' || ['button', 'status', 'alert', 'progressbar', 'tooltip'].includes(el.getAttribute('role'))) return true;
+    if (skip && el.matches(skip)) return true;
+    const cs = getComputedStyle(el);
+    return cs.display === 'none' || cs.visibility === 'hidden';
+  };
+  // A one-word caption right before a code block names its language.
+  const caption = el => {
+    const next = el.nextElementSibling;
+    if (!next || !['DIV', 'SPAN'].includes(el.tagName) || el.querySelector('ul, ol, p, pre, table')) return null;
+    const first = next.firstElementChild;
+    if (next.tagName !== 'PRE' && !(next.tagName === 'DIV' && first && first.tagName === 'PRE')) return null;
+    const t = (el.textContent || '').trim();
+    return /^[A-Za-z][\w+#.-]{0,15}$/.test(t) || t === '' ? t.toLowerCase() : null;
+  };
+  const inline = el => [...el.childNodes].map(node).join('');
+  const wrap = (el, mark) => {
+    const t = inline(el);
+    const core = t.trim();
+    if (!core) return t;
+    if (core.includes('\n')) return t;
+    return t.replace(core, () => mark + core + mark);
+  };
+  const block = t => '\n\n' + t.replace(/^\n+|\s+$/g, '') + '\n\n';
+  let lang = '';
+  const list = el => {
+    let n = parseInt(el.getAttribute('start') || '1', 10);
+    const items = [...el.children].filter(c => !hidden(c)).map(li => {
+      const mark = el.tagName === 'OL' ? (n++) + '. ' : '- ';
+      const body = tidy(inline(li)).replace(/\n{2,}(?=\s*(?:- |\d+\. ))/g, '\n');
+      return body ? mark + body.split('\n').map((l, i) => i && l ? ' '.repeat(mark.length) + l : l).join('\n') : '';
+    });
+    return block(items.filter(Boolean).join('\n'));
+  };
+  const table = el => {
+    const rows = [...el.querySelectorAll('tr')].map(tr => [...tr.children].map(c => tidy(inline(c)).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')));
+    if (!rows.length) return '';
+    const line = r => '| ' + r.join(' | ') + ' |';
+    return block([line(rows[0]), line(rows[0].map(() => '---')), ...rows.slice(1).map(line)].join('\n'));
+  };
+  const node = n => {
+    if (n.nodeType === Node.TEXT_NODE) {
+      const keep = n.parentElement && getComputedStyle(n.parentElement).whiteSpace.startsWith('pre');
+      return keep ? n.data.replace(/ /g, ' ') : n.data.replace(/[\s ]+/g, ' ');
+    }
+    if (n.nodeType !== Node.ELEMENT_NODE || hidden(n)) return '';
+    const tag = n.tagName.toUpperCase();
+    const cap = caption(n);
+    if (cap !== null) { lang = cap; return ''; }
+    switch (tag) {
+      case 'BR': return '\n';
+      case 'HR': return block('---');
+      case 'B': case 'STRONG': return wrap(n, '**');
+      case 'I': case 'EM': return wrap(n, '*');
+      case 'CODE': case 'KBD': return n.closest('pre') ? n.textContent : (n.textContent.trim() ? '`' + n.textContent.trim() + '`' : '');
+      case 'PRE': {
+        const l = lang || ((n.querySelector('code') || n).className.match(/language-([\w+#-]+)/) || [])[1] || '';
+        lang = '';
+        return block(FENCE + l + '\n' + n.textContent.replace(/\s+$/, '') + '\n' + FENCE);
+      }
+      case 'UL': case 'OL': return list(n);
+      case 'TABLE': return table(n);
+      case 'BLOCKQUOTE': return block(tidy(inline(n)).split('\n').map(l => '> ' + l).join('\n'));
+      case 'IMG': return n.matches('.emoji, [data-emoji]') ? n.alt || '' : '';
+      case 'A': {
+        const t = inline(n), href = n.getAttribute('href') || '', core = t.trim();
+        return /^https?:/.test(href) && core && !href.startsWith(core) && !core.includes('\n') ? '[' + core + '](' + href + ')' : t;
+      }
+    }
+    if (/^H[1-6]$/.test(tag)) return block('#'.repeat(+tag[1]) + ' ' + tidy(inline(n)).replace(/\s*\n\s*/g, ' '));
+    return BLOCK.has(tag) && getComputedStyle(n).display !== 'inline' ? block(inline(n)) : inline(n);
+  };
+  // Collapse blank lines outside code fences.
+  const tidy = t => {
+    let code = false, blank = false;
+    const out = [];
+    for (const raw of t.split('\n')) {
+      const fence = raw.trimStart().startsWith(FENCE);
+      const line = code && !fence ? raw : raw.replace(/\s+$/, '');
+      if (!code && !line.trim()) { blank = out.length > 0; continue; }
+      if (blank && !code) out.push('');
+      blank = false;
+      out.push(code || fence ? line : line.replace(/^ (?=\S)/, ''));
+      if (fence) code = !code;
+    }
+    return out.join('\n').trim();
+  };
+  return root ? tidy(node(root) || inline(root)) : '';
+};

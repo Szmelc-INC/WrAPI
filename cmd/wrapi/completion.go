@@ -1,0 +1,76 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// profileNameVerbs take an existing profile name as their next argument.
+var profileNameVerbs = []string{"use", "rename", "rm", "export", "clean", "path"}
+
+func completionCmd(x *cli) error {
+	if err := x.parse(); err != nil {
+		return err
+	}
+	script, err := completion(x.arg(0))
+	if err != nil {
+		return err
+	}
+	fmt.Print(script)
+	return nil
+}
+
+// listProfiles lists profile names without depending on JSON tooling.
+const listProfiles = `wrapi profile list --no-color 2>/dev/null | awk 'NR>1 { sub(/^[* ] +/, ""); print $1 }'`
+
+func completion(shell string) (string, error) {
+	var b strings.Builder
+	cmds := commands()
+	var names []string
+	for _, c := range cmds {
+		names = append(names, c.name)
+	}
+	switch shell {
+	case "bash":
+		fmt.Fprintf(&b, "# bash completion for wrapi\n_wrapi() {\n  local cur=${COMP_WORDS[COMP_CWORD]}\n  local words=\"\"\n")
+		fmt.Fprintf(&b, "  if [ \"$COMP_CWORD\" -eq 1 ]; then\n    words=\"%s help\"\n", strings.Join(names, " "))
+		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = profile ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(profileNameVerbs, "|"), listProfiles)
+		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 2 ]; then\n    case ${COMP_WORDS[1]} in\n      help) words=\"%s\" ;;\n", strings.Join(names, " "))
+		for _, c := range cmds {
+			if c.words != nil {
+				fmt.Fprintf(&b, "      %s) words=\"%s\" ;;\n", c.name, strings.Join(c.words, " "))
+			}
+		}
+		b.WriteString("    esac\n  fi\n  COMPREPLY=($(compgen -W \"$words\" -- \"$cur\"))\n}\ncomplete -o default -F _wrapi wrapi\n")
+	case "zsh":
+		b.WriteString("#compdef wrapi\n# zsh completion for wrapi\n_wrapi() {\n  local -a cmds\n  cmds=(\n")
+		for _, c := range cmds {
+			text := strings.ReplaceAll(c.summary, "`", "")
+			fmt.Fprintf(&b, "    '%s:%s'\n", c.name, strings.ReplaceAll(text, "'", `'\''`))
+		}
+		b.WriteString("    'help:show help'\n  )\n  if (( CURRENT == 2 )); then\n    _describe command cmds\n    return\n  fi\n")
+		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == profile && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(profileNameVerbs, "|"), listProfiles)
+		b.WriteString("  if (( CURRENT == 3 )); then\n    case $words[2] in\n")
+		fmt.Fprintf(&b, "      help) compadd %s; return ;;\n", strings.Join(names, " "))
+		for _, c := range cmds {
+			if c.words != nil {
+				fmt.Fprintf(&b, "      %s) compadd %s; return ;;\n", c.name, strings.Join(c.words, " "))
+			}
+		}
+		b.WriteString("    esac\n  fi\n  _files\n}\nif [[ $funcstack[1] == _wrapi ]]; then\n  _wrapi \"$@\"\nelse\n  compdef _wrapi wrapi\nfi\n")
+	case "fish":
+		b.WriteString("# fish completion for wrapi\n")
+		for _, c := range cmds {
+			text := strings.ReplaceAll(strings.ReplaceAll(c.summary, "`", ""), "'", `\'`)
+			fmt.Fprintf(&b, "complete -c wrapi -n __fish_use_subcommand -f -a %s -d '%s'\n", c.name, text)
+			if c.words != nil {
+				fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from %s; and test (count (commandline -opc)) -eq 2' -f -a '%s'\n", c.name, strings.Join(c.words, " "))
+			}
+		}
+		fmt.Fprintf(&b, "function __wrapi_profiles\n  %s\nend\n", listProfiles)
+		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from profile; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from %s' -f -a '(__wrapi_profiles)'\n", strings.Join(profileNameVerbs, " "))
+	default:
+		return "", usageError("usage: wrapi completion bash|zsh|fish")
+	}
+	return b.String(), nil
+}

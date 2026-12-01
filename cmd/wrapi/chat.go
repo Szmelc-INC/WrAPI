@@ -6,36 +6,23 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"wrapi/internal/engine"
 )
 
-// Palette (design accent #105c5c on neutral dark greys; never purple).
-const (
-	cAcc    = "\033[38;2;16;92;92m"  // teal — brand, user, headers
-	cAccB   = "\033[1;38;2;16;92;92m"
-	cDim    = "\033[2m"              // meta, dividers, urls' brackets
-	cURL    = "\033[4;38;2;80;140;140m"
-	cYou    = "\033[1;38;2;120;180;180m"
-	cErr    = "\033[1;31m"
-	cWarn   = "\033[33m"
-	cOK     = "\033[32m"
-	cBold   = "\033[1m"
-	cReset  = "\033[0m"
-	spinSet = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-)
+const spinSet = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 type chatTUI struct {
-	addr     string
-	driver   string
-	session  string
+	x         *cli
+	driver    string
+	session   string
 	termWidth int
-	noColor  bool
-	showSrc  bool
-	first    bool // next send is a fresh ask (session has no turns)
+	noColor   bool
+	showSrc   bool
 }
 
 func (t *chatTUI) col(s, c string) string {
@@ -61,7 +48,7 @@ func (t *chatTUI) banner() {
 	pad := strings.Repeat(" ", max(0, w+1-runeLen(tag)))
 	fmt.Println(t.col("│", cDim) + t.col(tag, cAccB) + t.col(pad+"│", cDim))
 	fmt.Println(t.col("└"+line+"┘", cDim))
-	fmt.Printf("%s /help for commands · empty line quits%s\n\n", t.col("hint:", cDim), t.col("", cReset))
+	fmt.Printf("%s /help for commands · empty line quits\n\n", t.col("hint:", cDim))
 }
 
 // renderAnswer prints the assistant text with light markdown formatting.
@@ -80,21 +67,21 @@ func (t *chatTUI) renderAnswer(text string) {
 		case strings.HasPrefix(line, "### "), strings.HasPrefix(line, "## "), strings.HasPrefix(line, "# "):
 			fmt.Println(t.col("  "+strings.TrimLeft(line, "# "), cAccB))
 		case strings.HasPrefix(line, "- "), strings.HasPrefix(line, "* "), strings.HasPrefix(line, "• "):
-			fmt.Printf("  %s %s\n", t.col("•", cAcc), inline(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(line, "- "), "* "), "• ")))
+			fmt.Printf("  %s %s\n", t.col("•", cAcc), t.inline(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(line, "- "), "* "), "• ")))
 		case isNumItem(line):
-			fmt.Println("  " + inline(line))
+			fmt.Println("  " + t.inline(line))
 		case strings.HasPrefix(line, "|"):
 			fmt.Println(t.col("  "+line, cDim))
 		case strings.HasPrefix(line, "> "):
 			fmt.Printf("  %s %s\n", t.col("▎", cDim), t.col(line[2:], cDim))
 		default:
-			fmt.Println("  " + inline(line))
+			fmt.Println("  " + t.inline(line))
 		}
 	}
 }
 
 // inline applies inline emphasis: **bold** and bare URLs.
-func inline(s string) string {
+func (t *chatTUI) inline(s string) string {
 	var b strings.Builder
 	i := 0
 	for i < len(s) {
@@ -102,7 +89,7 @@ func inline(s string) string {
 		case strings.HasPrefix(s[i:], "**"):
 			j := strings.Index(s[i+2:], "**")
 			if j >= 0 {
-				b.WriteString(cBold + s[i+2:i+2+j] + cReset)
+				b.WriteString(t.col(s[i+2:i+2+j], cBold))
 				i += 2 + j + 2
 				continue
 			}
@@ -111,7 +98,7 @@ func inline(s string) string {
 			for j < len(s) && !strings.ContainsRune(" \t)]}", rune(s[j])) {
 				j++
 			}
-			b.WriteString(cURL + s[i:j] + cReset)
+			b.WriteString(t.col(s[i:j], cURL))
 			i = j
 			continue
 		}
@@ -133,7 +120,7 @@ func isNumItem(line string) bool {
 }
 
 // renderSources prints the citations block.
-func (t *chatTUI) renderSources(sources []chatSource) {
+func (t *chatTUI) renderSources(sources []engine.Source) {
 	if len(sources) == 0 {
 		return
 	}
@@ -157,6 +144,7 @@ func (t *chatTUI) spin(stop <-chan struct{}) {
 	if t.noColor {
 		return
 	}
+	frames := []rune(spinSet)
 	start := time.Now()
 	i := 0
 	for {
@@ -166,47 +154,22 @@ func (t *chatTUI) spin(stop <-chan struct{}) {
 			return
 		case <-time.After(90 * time.Millisecond):
 			fmt.Printf("\r  %s thinking… %s",
-				t.col(string(spinSet[i%len(spinSet)]), cAcc),
+				t.col(string(frames[i%len(frames)]), cAcc),
 				t.col(fmt.Sprintf("%.0fs", time.Since(start).Seconds()), cDim))
 			i++
 		}
 	}
 }
 
-// chatSource mirrors the API source object (avoids importing engine here).
-type chatSource struct {
-	Site    string `json:"site,omitempty"`
-	Title   string `json:"title,omitempty"`
-	URL     string `json:"url"`
-	Snippet string `json:"snippet,omitempty"`
-}
-
-type apiFinal struct {
-	Answer   string         `json:"answer"`
-	Sources  []chatSource `json:"sources"`
-	Session  string         `json:"session"`
-	Mode     string         `json:"mode"`
-	Error    string         `json:"error"`
-	Elapsed  int64          `json:"elapsed_ms"`
-}
-
 // send posts the prompt to /v1/say with stream:true and renders live.
 func (t *chatTUI) send(prompt string) {
 	start := time.Now()
-	body, _ := json.Marshal(map[string]any{"prompt": prompt, "session": t.session, "driver": t.driver, "stream": true})
-	resp, err := http.Post("http://"+t.addr+"/v1/say", "application/json", strings.NewReader(string(body)))
+	resp, err := t.x.request("POST", "/v1/say", map[string]any{"prompt": prompt, "session": t.session, "driver": t.driver, "stream": true})
 	if err != nil {
 		fmt.Println(t.col("  ✗ "+err.Error(), cErr))
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		raw, _ := io.ReadAll(resp.Body)
-		var e struct{ Error string `json:"error"` }
-		_ = json.Unmarshal(raw, &e)
-		fmt.Println(t.col("  ✗ "+e.Error, cErr))
-		return
-	}
 
 	stop := make(chan struct{})
 	var done chan struct{}
@@ -216,7 +179,7 @@ func (t *chatTUI) send(prompt string) {
 	}
 
 	fmt.Printf("%s\n", t.col("  ╭─ AI", cAcc))
-	var final apiFinal
+	var final apiAnswer
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -229,16 +192,13 @@ func (t *chatTUI) send(prompt string) {
 			continue
 		}
 		// Deltas are consumed silently: the answer is rendered once, fully
-		// formatted, when the final object arrives (avoids double-printing
-		// raw vs cleaned text).
-		if d, ok := chunk["delta"]; ok {
-			var ds string
-			_ = json.Unmarshal(d, &ds)
+		// formatted, when the final object arrives.
+		if _, ok := chunk["delta"]; ok {
 			continue
 		}
 		_ = json.Unmarshal([]byte(line), &final)
 	}
-	closeOnce(&stop)
+	close(stop)
 	if done != nil {
 		<-done
 	}
@@ -258,20 +218,11 @@ func (t *chatTUI) send(prompt string) {
 	if final.Session != "" {
 		t.session = final.Session
 	}
-	t.first = false
-}
-
-func closeOnce(c *chan struct{}) {
-	select {
-	case <-*c:
-	default:
-		close(*c)
-	}
 }
 
 // runChat is the REPL loop.
-func runChat(addr, driver, session string, noColor bool) {
-	t := &chatTUI{addr: addr, driver: driver, session: session, noColor: noColor || os.Getenv("NO_COLOR") != "", first: true, showSrc: true}
+func runChat(x *cli, driver, session string) {
+	t := &chatTUI{x: x, driver: driver, session: session, noColor: !colorsFor(os.Stdout), showSrc: true}
 	if v := os.Getenv("COLUMNS"); v != "" {
 		fmt.Sscanf(v, "%d", &t.termWidth)
 	}
@@ -319,44 +270,45 @@ func (t *chatTUI) command(cmd string) bool {
 	case "/exit", "/quit":
 		return true
 	case "/new":
-		var out struct{ Session string `json:"session"` }
-		if err := apiPost(t.addr, "/v1/sessions", map[string]any{"driver": t.driver}, &out); err == nil && out.Session != "" {
+		var out struct {
+			Session string `json:"session"`
+		}
+		if err := t.x.post("/v1/sessions", map[string]any{"driver": t.driver}, &out); err == nil && out.Session != "" {
 			t.session = out.Session
 		} else {
 			t.session = fmt.Sprintf("chat-%d", time.Now().Unix())
 		}
-		t.first = true
 		saveCurrentSession(t.session)
-		fmt.Printf("  %s %s\n\n", t.col("new session:", cOK), t.col(t.session, cAcc))
+		fmt.Printf("  %s %s\n\n", t.col("new session:", cAcc), t.col(t.session, cAcc))
 	case "/clear":
-		if err := apiPostVoid(t.addr, "/v1/reset?session="+urlQueryEscape(t.session), nil); err != nil {
+		if err := t.x.post("/v1/reset?session="+url.QueryEscape(t.session), nil, nil); err != nil {
 			fmt.Println(t.col("  ✗ "+err.Error(), cErr))
 		} else {
-			t.first = true
-			fmt.Printf("  %s\n\n", t.col("conversation cleared", cOK))
+			fmt.Printf("  %s\n\n", t.col("conversation cleared", cAcc))
 		}
 	case "/driver":
 		if len(fields) < 2 {
-			fmt.Println(t.col("  usage: /driver ID  (see wrapi drivers)", cWarn))
+			fmt.Println(t.col("  usage: /driver ID  (see wrapi drivers)", cErr))
 			break
 		}
-		var out struct{ Session string `json:"session"` }
-		if err := apiPost(t.addr, "/v1/sessions", map[string]any{"driver": fields[1]}, &out); err != nil {
+		var out struct {
+			Session string `json:"session"`
+		}
+		if err := t.x.post("/v1/sessions", map[string]any{"driver": fields[1]}, &out); err != nil {
 			fmt.Println(t.col("  ✗ "+err.Error(), cErr))
 			break
 		}
 		t.driver = fields[1]
 		t.session = out.Session
-		t.first = true
 		saveCurrentSession(t.session)
-		fmt.Printf("  %s %s\n\n", t.col("switched to:", cOK), t.col(t.driver, cAccB))
+		fmt.Printf("  %s %s\n\n", t.col("switched to:", cAcc), t.col(t.driver, cAccB))
 	case "/sources":
 		t.showSrc = !t.showSrc
-		fmt.Printf("  %s %s\n\n", t.col("sources:", cOK), t.col(fmt.Sprintf("%v", t.showSrc), cAcc))
+		fmt.Printf("  %s %s\n\n", t.col("sources:", cAcc), t.col(fmt.Sprintf("%v", t.showSrc), cAcc))
 	case "/session":
 		fmt.Printf("  driver %s · session %s\n\n", t.col(t.driver, cAccB), t.col(t.session, cAcc))
 	default:
-		fmt.Println(t.col("  unknown command — /help", cWarn))
+		fmt.Println(t.col("  unknown command — /help", cErr))
 	}
 	return false
 }
@@ -370,10 +322,3 @@ func hostOf(u string) string {
 }
 
 func runeLen(s string) int { return len([]rune(s)) }
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
