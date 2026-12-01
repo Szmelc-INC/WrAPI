@@ -12,20 +12,25 @@
         pkgs = import nixpkgs { inherit system; };
         wrapi = pkgs.buildGoModule {
           pname = "wrapi";
-          version = "0.4.0";
+          version = "0.5.0";
           src = self;
           # Dependencies are vendored in-repo (go mod vendor), so no
           # separate vendor hash is needed.
           vendorHash = null;
           subPackages = [ "cmd/wrapi" ];
           CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" ];
+          ldflags = [ "-s" "-w" "-X main.version=0.5.0" ];
+          nativeBuildInputs = [ pkgs.installShellFiles ];
           postInstall = ''
             install -Dm644 -t $out/share/wrapi/drivers ${self}/drivers/*.json
             install -Dm644 ${self}/LICENSE $out/share/licenses/wrapi/LICENSE
+            install -d $out/lib/systemd/user
             substitute ${./packaging/wrapi.service} $out/lib/systemd/user/wrapi.service \
-              --replace /usr/bin/wrapi $out/bin/wrapi \
-              --replace /usr/share/wrapi/drivers $out/share/wrapi/drivers
+              --replace-fail /usr/bin/wrapi $out/bin/wrapi
+            installShellCompletion --cmd wrapi \
+              --bash <($out/bin/wrapi completion bash) \
+              --zsh <($out/bin/wrapi completion zsh) \
+              --fish <($out/bin/wrapi completion fish)
           '';
           # One smoke check that the binary runs.
           doCheck = false;
