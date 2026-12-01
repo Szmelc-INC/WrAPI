@@ -2,6 +2,7 @@
   "id": "bsc-alia",
   "label": "BSC ALIA assistants (Hugging Face)",
   "stable_polls": 8,
+  "unavailable_re": "^⏳",
   "start": {
     "strategy": "input",
     "url": "https://bsc-lt-bsc-llm-agents-demo.hf.space/",

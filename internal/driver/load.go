@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -108,6 +109,13 @@ func Parse(b []byte) (*Spec, error) {
 	}
 	if s.Start.Reload && s.Start.Strategy != "input" {
 		return nil, errors.New("start.reload needs the input strategy")
+	}
+	if s.UnavailableRE != "" {
+		re, err := regexp.Compile(s.UnavailableRE)
+		if err != nil {
+			return nil, fmt.Errorf("unavailable_re: %w", err)
+		}
+		s.Unavailable = re
 	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50

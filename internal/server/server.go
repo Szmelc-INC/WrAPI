@@ -21,6 +21,8 @@ import (
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
+
+	pw "github.com/mxschmitt/playwright-go"
 )
 
 // maxBody bounds request bodies.
@@ -634,9 +636,9 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusBadGateway
 	case errors.Is(err, engine.ErrBadMode):
 		status = http.StatusBadRequest
-	case errors.Is(err, engine.ErrStopped):
+	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrUnavailable):
 		status = http.StatusServiceUnavailable
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, engine.ErrNoAnswer), errors.Is(err, pw.ErrTimeout):
 		status = http.StatusGatewayTimeout
 	}
 	if status >= 500 && !errors.Is(err, context.Canceled) {

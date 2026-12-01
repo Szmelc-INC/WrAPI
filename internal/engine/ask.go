@@ -42,6 +42,10 @@ func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) err
 		return err
 	}
 	defer s.tab.unlock()
+	if s.tab.gone {
+		// Deleted while this request waited: a new tab would never close.
+		return fmt.Errorf("session %q: %w", s.ID, ErrNotFound)
+	}
 	e.mu.Lock()
 	bctx := e.ctx
 	e.mu.Unlock()
@@ -602,7 +606,10 @@ func (r *run) finish(mode string) (*Answer, error) {
 		URL:    r.page.URL(), Mode: mode, Partial: r.partial, Sources: []Source{},
 	}
 	if a.Answer == "" {
-		return nil, fmt.Errorf("%s: the answer is empty", r.spec.ID)
+		return nil, fmt.Errorf("%s: %w (it is empty)", r.spec.ID, ErrNoAnswer)
+	}
+	if re := r.spec.Unavailable; re != nil && re.MatchString(a.Answer) {
+		return nil, fmt.Errorf("%s: %w: %s", r.spec.Label, ErrUnavailable, a.Answer)
 	}
 	r.emit(a.Answer, true)
 

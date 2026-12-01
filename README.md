@@ -41,7 +41,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi say "…"`    | ask in the **current conversation** (`-driver X` keeps one running conversation per site; `-` reads stdin) |
 | `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
 | `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`) |
-| `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out |
+| `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi profile …`  | browser profiles and caches, see below |
@@ -66,8 +66,9 @@ or your own are left alone). It is not tied to the desktop session, and:
 
 - a crashed server restarts after 5 seconds, a crashed browser or virtual
   display with the next request; conversations continue;
-- conversation tabs unused for 30 minutes are closed and reopened on demand
-  (`idle_tab`, `0` keeps them), so memory use stays bounded;
+- tabs of search-style sites (`google-ai`) unused for 30 minutes are closed and
+  reopened on demand (`idle_tab`, `0` keeps them). Chat sites keep the
+  conversation in its tab, so that stays open until `wrapi rm ID`;
 - `wrapi daemon enable` starts it on login; `loginctl enable-linger` makes it
   start at boot and survive logouts.
 
@@ -248,7 +249,8 @@ Errors are `{"error": "…"}`: `401` the site needs a login (or the token is
 wrong), `403` bot wall or refused origin, `404` unknown session or driver,
 `413` prompt above the site's limit, `429` usage limit of the site, `502` the site did not take the prompt,
 `409` conflict (conversation belongs to another driver, requests still
-running, profile in use), `503` browser stopped, `504` timeout.
+running, profile in use), `503` browser stopped or AI not available, `504`
+timeout or no answer.
 
 ## The chat TUI
 
@@ -326,6 +328,7 @@ How the pieces map to behaviour:
 | `cleanup` | strip prompt echo / disclaimers from the answer |
 | `resolve_goto_links` | decrypt `/goto?url=`-style redirects (Google) |
 | `limit_selector` | visible while a usage limit is reached → immediate, clear error (HTTP 429) |
+| `unavailable_re` | matches answers that are a notice of the site ("the model is starting") → HTTP 503 instead of an answer |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
 
 `state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
@@ -369,11 +372,11 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 | `euria` | [Infomaniak Euria](https://euria.infomaniak.com) | hosted in Switzerland; 5 messages a day |
 | `venice` | [Venice AI](https://venice.ai/chat) | a few messages a day; conversations survive a restart |
 | `longcat` | [LongCat](https://longcat.chat) | Chinese service (Meituan); a few messages at a time |
-| `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one answers that it is starting, ask again after some minutes |
+| `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one is reported as not available, ask again after some minutes |
 
 Every fresh question starts a new conversation there. The other conversations
-end with their tab (browser restart, `idle_tab`): `say` then starts over, a
-follow-up reports it. Using a site means accepting its terms, and guest limits
+end with their tab (browser restart): `say` then starts over, a follow-up
+reports it. Using a site means accepting its terms, and guest limits
 are the site's own: WRAPI does not solve captchas, click through age checks or
 accept terms dialogs. Cookie dialogs are answered with the refusing choice. A
 reached limit is reported at once (HTTP 429) and not worked around.

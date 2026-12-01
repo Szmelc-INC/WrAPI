@@ -364,7 +364,7 @@ func loginCmd(x *cli) error {
 	if !out.LoggedIn {
 		fmt.Fprintln(os.Stderr, out.Hint)
 	}
-	for deadline := time.Now().Add(*wait); !out.LoggedIn; time.Sleep(3 * time.Second) {
+	for deadline := time.Now().Add(*wait); !out.LoggedIn; {
 		// The QR code rotates: keep the saved one fresh.
 		if *qr != "" {
 			if err := x.download("/v1/screenshot?session="+url.QueryEscape(out.Session), *qr); err != nil {
@@ -594,6 +594,7 @@ func pipeCmd(x *cli) error {
 			Driver   string `json:"driver"`
 			Fresh    *bool  `json:"fresh"`
 			Followup bool   `json:"followup"`
+			TimeoutS int    `json:"timeout_s"`
 		}
 		if err := json.Unmarshal([]byte(line), &req); err != nil {
 			fail("invalid JSONL: " + err.Error())
@@ -606,12 +607,21 @@ func pipeCmd(x *cli) error {
 		if req.Driver == "" {
 			req.Driver = *drv
 		}
+		body := map[string]any{
+			"prompt": req.Prompt, "session": req.Session, "driver": req.Driver, "timeout_s": req.TimeoutS,
+		}
 		path := "/v1/ask"
-		if req.Followup || (req.Fresh != nil && !*req.Fresh) {
+		switch {
+		case req.Followup:
 			path = "/v1/followup"
+		case req.Fresh != nil && !*req.Fresh:
+			// Continue the conversation, or begin it.
+			path = "/v1/say"
+		case req.Session == "":
+			body["ephemeral"] = true
 		}
 		var out json.RawMessage
-		if err := x.post(path, map[string]any{"prompt": req.Prompt, "session": req.Session, "driver": req.Driver}, &out); err != nil {
+		if err := x.post(path, body, &out); err != nil {
 			fail(err.Error())
 			continue
 		}
