@@ -1,5 +1,5 @@
 {
-  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness";
+  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

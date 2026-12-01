@@ -1,0 +1,19 @@
+{
+  "id": "gigachat",
+  "label": "GigaChat (guest)",
+  "start": {
+    "strategy": "input",
+    "url": "https://giga.chat/",
+    "wait_selector": "#chat-input-textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#chat-input-textarea",
+    "input_mode": "insert",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"use necessary cookies only\", \"allow essential cookies\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[class*=\\\"MessageItem-styled__UserBubble\\\"]\", \"ai\": \"[class*=\\\"MessageItem-styled__AssistantContent\\\"] [class*=\\\"MarkdownRoot-styled\\\"]\", \"sources\": \"[class*=\\\"MessageItem-styled__AssistantContent\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[class*=\\\"MessageItem-styled__UserBubble\\\"]\", \"ai\": \"[class*=\\\"MessageItem-styled__AssistantContent\\\"] [class*=\\\"MarkdownRoot-styled\\\"]\", \"sources\": \"[class*=\\\"MessageItem-styled__AssistantContent\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

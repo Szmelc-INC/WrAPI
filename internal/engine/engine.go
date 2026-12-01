@@ -35,6 +35,8 @@ var (
 	ErrBlocked = errors.New("the site blocked the request (bot wall) - wait for the rate limit to decay or solve the challenge once in visible mode")
 	// ErrLoggedOut is returned when the site wants a human to log in first.
 	ErrLoggedOut = errors.New("not logged in")
+	// ErrLimit is returned when the site's usage limit is reached.
+	ErrLimit = errors.New("the site's usage limit is reached, try again later")
 	// ErrNotFound marks unknown sessions.
 	ErrNotFound = errors.New("not found")
 	// ErrConflict marks requests that contradict the current state.

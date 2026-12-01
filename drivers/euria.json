@@ -1,0 +1,20 @@
+{
+  "id": "euria",
+  "label": "Infomaniak Euria (guest)",
+  "start": {
+    "strategy": "input",
+    "url": "https://euria.infomaniak.com/",
+    "wait_selector": "textarea:visible",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea:visible",
+    "input_mode": "insert",
+    "focus_click": true
+  },
+  "limit_selector": "#prompt-container :text(\"You have reached the limit\")",
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"use necessary cookies only\", \"allow essential cookies\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"user\\\"]\", \"ai\": \"[data-testid=\\\"assistant\\\"] .markdown\", \"done\": \"[data-testid=\\\"assistant\\\"][data-streaming=\\\"false\\\"]\", \"sources\": \"[data-testid=\\\"assistant\\\"] .markdown a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"user\\\"]\", \"ai\": \"[data-testid=\\\"assistant\\\"] .markdown\", \"done\": \"[data-testid=\\\"assistant\\\"][data-streaming=\\\"false\\\"]\", \"sources\": \"[data-testid=\\\"assistant\\\"] .markdown a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

@@ -23,6 +23,7 @@ const chatPage = `<!doctype html><meta charset=utf-8><style>.ai{white-space:pre-
 <button id=open onclick="openChat('AI')">AI</button>
 <dialog id=pop style="position:fixed;inset:0;width:100%;height:100%"><button onclick="pop.close()">OK</button></dialog>
 <div id=login style="display:none">scan me</div>
+<div id=limit style="display:none">no more messages today</div>
 <div id=main hidden><h1 id=title></h1><div id=log></div>
 <button id=send onclick="if (!window.early) { window.early = true; return; } if (box.innerText.trim()) { window.drop = false; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }">Send</button>
 <div id=box contenteditable style="white-space:pre-wrap;min-height:20px"></div></div>
@@ -42,10 +43,11 @@ box.addEventListener('keydown', e => {
   fetch('/sent', { method: 'POST', body: JSON.stringify({ chat: window.chat, text }) });
   add('me', '');
   if (text.includes('gate')) { login.style.display = 'block'; return; }
+  if (text.includes('quota')) { limit.style.display = 'block'; return; }
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
-      ? '<p>Hi  <strong> bold</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      ? '<p>Hi  <strong> bold</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
       : text.includes('alpha') ? 'ALPHA' : text, 300);
   }, 800);
 });
@@ -63,7 +65,7 @@ const chatSpec = `{
 
 // guestSpec starts every conversation by loading the page, which keeps none.
 const guestSpec = `{
- "id": "guest", "label": "Guest", "logged_out_selector": "#login",
+ "id": "guest", "label": "Guest", "logged_out_selector": "#login", "limit_selector": "#limit",
  "start": {"strategy": "input", "url": "URL", "open_selector": "#open", "wait_selector": "#box", "reload": true},
  "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true, "send_button": "#send"},
  "consent_js": "() => { const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
@@ -149,7 +151,7 @@ func testChatSite(t *testing.T, mode string) {
 	want(a, err, "first\nsecond")
 	var streamed strings.Builder
 	a, err = ask("fake", Auto, "rich", func(d string) { streamed.WriteString(d) })
-	want(a, err, "Hi **bold** $O(n)$ [link](https://example.com/)\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
+	want(a, err, "Hi **bold** $O(n)$ [link](https://example.com/)\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n```sh\na\n\nb\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
 	// The site replaced "Al" while streaming; nothing of the final text may
 	// be missing.
 	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {
@@ -250,6 +252,9 @@ func testChatSite(t *testing.T, mode string) {
 	// Asking for a login after the first message is not a timeout.
 	if _, err := ask("guest", Auto, "gate", nil); !errors.Is(err, ErrLoggedOut) {
 		t.Fatalf("gate: %v", err)
+	}
+	if _, err := ask("guest", Fresh, "quota", nil); !errors.Is(err, ErrLimit) {
+		t.Fatalf("quota: %v", err)
 	}
 	a, err = ask("guest", Fresh, "four", nil)
 	want(a, err, "four")
