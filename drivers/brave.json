@@ -10,6 +10,7 @@
   "followup": {
     "input_selector": "#tap-input-field",
     "input_mode": "fill",
+    "send_button": "button.tap-input-primary-button:not([disabled])",
     "focus_click": false
   },
   "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",

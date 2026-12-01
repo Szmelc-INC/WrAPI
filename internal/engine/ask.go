@@ -174,7 +174,7 @@ func (r *run) ask(mode string) (*Answer, error) {
 		if r.s.Turns() > 0 {
 			mode = Followup
 			if err := r.resume(); err != nil {
-				if r.ctx.Err() != nil || errors.Is(err, ErrBlocked) || errors.Is(err, ErrLoggedOut) {
+				if r.ctx.Err() != nil || errors.Is(err, ErrBlocked) || errors.Is(err, ErrLoggedOut) || errors.Is(err, ErrLimit) {
 					return nil, err
 				}
 				log.Printf("session %s: %v; starting over", r.s.ID, err)
@@ -232,7 +232,7 @@ func (r *run) openChat(reload bool) error {
 	}
 	clicked := time.Time{}
 	for r.ctx.Err() == nil {
-		if err := r.loggedOut(); err != nil {
+		if err := r.refused(); err != nil {
 			return err
 		}
 		r.dismissConsent()
@@ -244,7 +244,7 @@ func (r *run) openChat(reload bool) error {
 			// composer.
 			r.sleep(1500 * time.Millisecond)
 			if !r.dismissConsent() {
-				return r.loggedOut()
+				return r.refused()
 			}
 			continue
 		}
@@ -290,8 +290,12 @@ func (r *run) resume() error {
 	return nil
 }
 
-// loggedOut returns an error while the site wants a human first.
-func (r *run) loggedOut() error {
+// refused returns an error while the site wants a human first, or takes no
+// more messages.
+func (r *run) refused() error {
+	if r.visible(r.spec.LimitSelector) {
+		return fmt.Errorf("%s: %w", r.spec.Label, ErrLimit)
+	}
 	if !r.visible(r.spec.LoggedOutSelector) {
 		return nil
 	}
@@ -308,13 +312,17 @@ func (r *run) sendPrompt() error {
 	r.beforePane = r.evalString(r.spec.PaneTextJS)
 	r.turns = r.countTurns()
 	if err := r.typePrompt(); err != nil {
+		// Sites lock the composer then.
+		if err := r.refused(); err != nil {
+			return err
+		}
 		return err
 	}
 	if err := r.submit(); err != nil {
 		return err
 	}
 	if !r.waitSubmitted(r.remaining() / 3) {
-		if err := r.loggedOut(); err != nil {
+		if err := r.refused(); err != nil {
 			return err
 		}
 		return fmt.Errorf("%s: %w (no new turn appeared)", r.spec.ID, ErrNotSubmitted)
@@ -339,6 +347,9 @@ func (r *run) typePrompt() error {
 				return err
 			}
 		}
+	} else {
+		// No click that would notice a popup.
+		r.dismissConsent()
 	}
 	mode := r.spec.Followup.InputMode
 	if mode == "fill" {
@@ -439,6 +450,9 @@ func (r *run) waitSubmitted(wait time.Duration) bool {
 		if r.newTurn() {
 			return true
 		}
+		if r.visible(r.spec.LimitSelector) {
+			return false
+		}
 		// Sites ignore sending while they still finish the previous answer.
 		if time.Since(clicked) > 3*time.Second {
 			r.clickSend()
@@ -480,7 +494,7 @@ func (r *run) stream() error {
 			return ErrBlocked
 		}
 		// Some sites ask only after the first message.
-		if err := r.loggedOut(); err != nil {
+		if err := r.refused(); err != nil {
 			return err
 		}
 		st := r.state()

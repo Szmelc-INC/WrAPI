@@ -5,9 +5,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-105c5c)](LICENSE)
 
 Localhost API that queries AI chats on real web pages — **Google AI Mode**
-(`udm=50`), **ChatGPT**, **Brave Ask**, **Proton Lumo**, **DeepAI** and
-**BSC ALIA** without an account, **Meta AI on WhatsApp Web** with one —
-through a real Chromium driven by Playwright. It speaks both a native JSON API and the **OpenAI
+(`udm=50`), **ChatGPT**, **Brave Ask**, **Proton Lumo**, **Mercury**,
+**Ecosia**, **iAsk**, **Alice AI**, **GigaChat** and
+[more](#drivers-adding-any-siteai) without an account, **Meta AI on WhatsApp
+Web** with one — through a real Chromium driven by Playwright. It speaks both a native JSON API and the **OpenAI
 `/v1/chat/completions` format** (SSE streaming included), so any harness, TUI
 or script that talks to OpenAI-style endpoints can use it as an extra "local
 model". Answers come back as Markdown.
@@ -245,7 +246,7 @@ Answer shape (native):
 
 Errors are `{"error": "…"}`: `401` the site needs a login (or the token is
 wrong), `403` bot wall or refused origin, `404` unknown session or driver,
-`413` prompt above the site's limit, `502` the site did not take the prompt,
+`413` prompt above the site's limit, `429` usage limit of the site, `502` the site did not take the prompt,
 `409` conflict (conversation belongs to another driver, requests still
 running, profile in use), `503` browser stopped, `504` timeout.
 
@@ -324,6 +325,7 @@ How the pieces map to behaviour:
 | `blocked_on_url` | bot-wall marker → HTTP 403 with a clear error |
 | `cleanup` | strip prompt echo / disclaimers from the answer |
 | `resolve_goto_links` | decrypt `/goto?url=`-style redirects (Google) |
+| `limit_selector` | visible while a usage limit is reached → immediate, clear error (HTTP 429) |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
 
 `state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
@@ -358,21 +360,42 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 | `chatgpt` | [ChatGPT](https://chatgpt.com) | guest conversations |
 | `deepai` | [DeepAI](https://deepai.org/chat) | basic chat model; conversations survive a restart |
 | `lumo` | [Proton Lumo](https://lumo.proton.me/guest) | reasoning is left out of the answer |
+| `mercury` | [Inception Mercury](https://chat.inceptionlabs.ai) | fast diffusion model |
+| `ecosia` | [Ecosia AI Chat](https://www.ecosia.org/ai-chat) | runs on European servers |
+| `iask` | [iAsk](https://iask.ai) | searches the web and writes its own kind of answer, with sources; conversations survive a restart |
+| `alice` | [Yandex Alice AI](https://alice.yandex.ru) | Russian service; conversations survive a restart |
+| `gigachat` | [GigaChat](https://giga.chat) | Russian service, at times slow to reach; conversations survive a restart |
+| `grammarly` | [Grammarly AI Chat](https://www.grammarly.com/ai-chat) | some 10 messages, then it asks for an account |
+| `euria` | [Infomaniak Euria](https://euria.infomaniak.com) | hosted in Switzerland; 5 messages a day |
+| `venice` | [Venice AI](https://venice.ai/chat) | a few messages a day; conversations survive a restart |
+| `longcat` | [LongCat](https://longcat.chat) | Chinese service (Meituan); a few messages at a time |
 | `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one answers that it is starting, ask again after some minutes |
 
 Every fresh question starts a new conversation there. The other conversations
 end with their tab (browser restart, `idle_tab`): `say` then starts over, a
 follow-up reports it. Using a site means accepting its terms, and guest limits
 are the site's own: WRAPI does not solve captchas, click through age checks or
-accept terms dialogs. Cookie dialogs are answered with the refusing choice.
+accept terms dialogs. Cookie dialogs are answered with the refusing choice. A
+reached limit is reported at once (HTTP 429) and not worked around.
 
-Looked at and left out: Gemini (guest follow-ups lose the conversation),
-Perplexity (asks for an account after a few questions), Duck.ai and meta.ai
-(terms dialog), T3 Chat and Olabiba (captcha), Arena (cookie consent), Andi (search
-results, no conversation), Rewind.ai (2,500 tokens a day), Tucano (Space quota),
-GLM-4.5 and CALM3 Spaces (broken), SurfSense, You.com, Reka and pi.ai (no web chat any
-more, or down), Kerdos (documents only), FastRTC (voice only), Brave Leo and
-Opera Aria (inside their browsers), zalt.me (a model in your own browser), role-play sites.
+Looked at and left out:
+
+- account or login: Grok, Kimi, HuggingChat, Komo, QuillBot, SambaNova, Groq,
+  Consensus, DeepSeek, Bielik, Public AI, Liquid, StepFun, Pollinations,
+  Copilot, Yuanbao, Perplexity (after a few questions)
+- terms or age dialog: Mistral, Duck.ai, meta.ai, Qwen, Ai2 Playground, XORTRON
+- captcha: Z.ai, Felo, DeepInfra, T3 Chat, Olabiba; cookie consent without a
+  choice: Arena
+- allowance too small: Scira (5 searches a month), AI Chatting (subscription
+  after a few messages), Rewind.ai (2,500 tokens a day), Spaces on ZeroGPU
+  (Gemma 4, gpt-oss, Apertus, Tucano)
+- no conversation: Andi, WebPilot (search results), Gemini (guest follow-ups
+  lose it)
+- broken, gone or no answer: Heck.ai, GLM-4.5, CALM3, Mistral-Chat and
+  Qwen3.8 Spaces, SurfSense, You.com, Reka, pi.ai, Doubao (region)
+- something else: Kerdos (documents only), FastRTC (voice only), Brave Leo and
+  Opera Aria (inside their browsers), zalt.me (a model in your own browser),
+  role-play sites; the Qwen3-VL Space shows other people's chats
 
 Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`, `"driver"` in
 native API requests, `"model": "wrapi/my-ai"` in `/v1/chat/completions`, the

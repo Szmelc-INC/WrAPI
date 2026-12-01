@@ -626,6 +626,8 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, engine.ErrConflict), errors.Is(err, profile.ErrInUse):
 		status = http.StatusConflict
+	case errors.Is(err, engine.ErrLimit):
+		status = http.StatusTooManyRequests
 	case errors.Is(err, engine.ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
 	case errors.Is(err, engine.ErrNotSubmitted):

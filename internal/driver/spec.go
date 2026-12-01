@@ -66,6 +66,9 @@ type Spec struct {
 	// LoggedOutSelector is visible only while a human has to do something
 	// first: log in, or accept the site's terms.
 	LoggedOutSelector string `json:"logged_out_selector,omitempty"`
+	// LimitSelector is visible only while the site refuses messages because
+	// a usage limit is reached.
+	LimitSelector string `json:"limit_selector,omitempty"`
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.
 	Opener string `json:"opener,omitempty"`

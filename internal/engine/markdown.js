@@ -17,7 +17,7 @@ const md = (root, skip) => {
     if (!next || !['DIV', 'SPAN'].includes(el.tagName) || el.querySelector('ul, ol, p, pre, table')) return null;
     const first = next.firstElementChild;
     if (next.tagName !== 'PRE' && !(next.tagName === 'DIV' && first && first.tagName === 'PRE')) return null;
-    const t = (el.textContent || '').trim();
+    const t = raw(el).trim();
     return /^[A-Za-z][\w+#.-]{0,15}$/.test(t) || t === '' ? t.toLowerCase() : null;
   };
   const inline = el => [...el.childNodes].map(node).join('');
@@ -45,6 +45,27 @@ const md = (root, skip) => {
     const line = r => '| ' + r.join(' | ') + ' |';
     return block([line(rows[0]), line(rows[0].map(() => '---')), ...rows.slice(1).map(line)].join('\n'));
   };
+  // The text of a code block: without buttons and headers, with the line
+  // breaks of highlighters that render every line as a block of its own.
+  const raw = el => {
+    let out = '', line = false;
+    for (const k of el.childNodes) {
+      if (k.nodeType === Node.TEXT_NODE) {
+        if (line && k.data && !/^[ \t]*\n/.test(k.data)) out += '\n';
+        if (k.data) line = false;
+        out += k.data;
+        continue;
+      }
+      if (k.nodeType !== Node.ELEMENT_NODE) continue;
+      if (DROP.has(k.tagName.toUpperCase()) || (skip && k.matches(skip))) continue;
+      if (k.tagName === 'BR') { out += '\n'; line = false; continue; }
+      const own = ['block', 'flex', 'grid', 'table', 'table-row'].includes(getComputedStyle(k).display);
+      if (line || (own && out && !out.endsWith('\n'))) out += '\n';
+      out += raw(k);
+      line = own;
+    }
+    return out;
+  };
   const node = n => {
     if (n.nodeType === Node.TEXT_NODE) {
       const keep = n.parentElement && getComputedStyle(n.parentElement).whiteSpace.startsWith('pre');
@@ -62,15 +83,16 @@ const md = (root, skip) => {
       case 'B': case 'STRONG': return wrap(n, '**');
       case 'I': case 'EM': return wrap(n, '*');
       case 'CODE': case 'KBD':
-        if (n.closest('pre')) return n.textContent;
+        if (n.closest('pre')) return raw(n);
         // Some highlighters build code blocks without <pre>.
         if (!/language-/.test(n.className) && !n.textContent.trim().includes('\n')) return n.textContent.trim() ? '`' + n.textContent.trim() + '`' : '';
       // falls through
       case 'PRE': {
-        const c = n.querySelector('code') || n;
-        const l = lang || c.dataset.codeLanguage || (c.className.match(/language-([\w+#-]+)/) || [])[1] || '';
+        const codes = n.querySelectorAll('code'), c = codes[0] || n;
+        const l = lang || c.dataset.codeLanguage || ((c.className + ' ' + n.className).match(/language-([\w+#-]+)/) || [])[1] || '';
         lang = '';
-        const code = n.textContent.replace(/\s+$/, '');
+        // What surrounds the only <code> is a header.
+        const code = raw(codes.length === 1 ? c : n).replace(/\s+$/, '');
         // Code that contains fences needs a longer one around it.
         const f = '`'.repeat(Math.max(2, ...(code.match(/`{3,}/g) || []).map(r => r.length)) + 1);
         return block(f + l + '\n' + code + '\n' + f);
