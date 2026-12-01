@@ -228,12 +228,13 @@ func (m *webModel) Send(ctx context.Context, prompt string) (agent.Reply, error)
 	}
 	r, err := m.post(ctx, path, prompt)
 	var api *apiError
-	if err != nil && ctx.Err() == nil && errors.As(err, &api) && api.status == http.StatusGatewayTimeout {
+	if err != nil && ctx.Err() == nil && errors.As(err, &api) && api.status == http.StatusGatewayTimeout && m.begun {
 		// The prompt may have arrived although the answer did not: ask for
 		// the answer again instead of repeating the prompt.
 		r, err = m.post(ctx, "/v1/followup", "Your last reply did not arrive. Send it again.")
-	} else if err != nil && ctx.Err() == nil && api != nil && api.status == http.StatusBadGateway {
-		r, err = m.post(ctx, path, prompt) // not submitted
+	} else if err != nil && ctx.Err() == nil && api != nil && (api.status == http.StatusBadGateway || api.status == http.StatusGatewayTimeout) {
+		// Not submitted, or a conversation that may not even have begun.
+		r, err = m.post(ctx, path, prompt)
 	}
 	if err == nil {
 		m.begun = true
