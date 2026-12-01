@@ -21,6 +21,13 @@ type Model interface {
 	Restart(ctx context.Context) error
 }
 
+// Switcher is a Model that can move to another site when one refuses.
+type Switcher interface {
+	// Switch reports whether the next prompt goes to another site because
+	// of err; that site knows nothing of the conversation.
+	Switch(ctx context.Context, err error) bool
+}
+
 // Event reports progress.
 type Event struct {
 	Type   string  `json:"type"` // action | result | note | done
@@ -79,6 +86,11 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 	for step := 1; step <= a.MaxSteps; step++ {
 		reply, err := a.Model.Send(ctx, prompt)
 		if err != nil {
+			if s, ok := a.Model.(Switcher); ok && s.Switch(ctx, err) {
+				a.event(Event{Type: "note", Step: step, Text: "moving to another site: " + err.Error()})
+				prompt = a.intro(task, clip(a.progress(), min(room, 1500)))
+				continue
+			}
 			return "", err
 		}
 		actions, cut := parse(reply.Text)

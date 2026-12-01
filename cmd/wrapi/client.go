@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,116 +15,43 @@ import (
 	"strings"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/engine"
 )
 
 // --- HTTP ---
 
-// request performs an API call; the caller closes the body. Error statuses
-// become errors carrying the server's message.
+// api is the server this invocation talks to.
+func (x *cli) api() *client.Client { return &client.Client{Addr: x.addr, Token: x.token} }
+
+// request performs an API call; the caller closes the body.
 func (x *cli) request(method, path string, body any) (*http.Response, error) {
-	return x.requestCtx(context.Background(), method, path, body)
-}
-
-// apiError is an error status of the server.
-type apiError struct {
-	status int
-	msg    string
-}
-
-func (e *apiError) Error() string { return e.msg }
-
-func (x *cli) requestCtx(ctx context.Context, method, path string, body any) (*http.Response, error) {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+x.addr+path, rd)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if x.token != "" {
-		req.Header.Set("Authorization", "Bearer "+x.token)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, fmt.Errorf("%w (is the server running? `wrapi serve` or `wrapi start`)", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		defer resp.Body.Close()
-		raw, _ := io.ReadAll(resp.Body)
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(raw, &e) != nil || e.Error == "" {
-			e.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(raw))
-		}
-		return nil, &apiError{resp.StatusCode, e.Error}
-	}
-	return resp, nil
+	return x.api().Do(context.Background(), method, path, body)
 }
 
 func (x *cli) call(method, path string, body, out any) error {
-	return x.callCtx(context.Background(), method, path, body, out)
-}
-
-func (x *cli) callCtx(ctx context.Context, method, path string, body, out any) error {
-	resp, err := x.requestCtx(ctx, method, path, body)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if out == nil {
-		_, err = io.Copy(io.Discard, resp.Body)
-		return err
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return x.api().Call(context.Background(), method, path, body, out)
 }
 
 func (x *cli) get(path string, out any) error        { return x.call("GET", path, nil, out) }
 func (x *cli) post(path string, body, out any) error { return x.call("POST", path, body, out) }
 
-// reachable reports whether a server answers at all.
-func (x *cli) reachable() bool {
-	c := http.Client{Timeout: 2 * time.Second}
-	resp, err := c.Get("http://" + x.addr + "/health")
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return true
-}
+func (x *cli) reachable() bool { return x.api().Reachable() }
 
-type apiAnswer struct {
-	Answer  string          `json:"answer"`
-	Sources []engine.Source `json:"sources"`
-	URL     string          `json:"url,omitempty"`
-	Session string          `json:"session"`
-	Driver  string          `json:"driver,omitempty"`
-	Mode    string          `json:"mode"`
-	Partial bool            `json:"partial,omitempty"`
-	Elapsed int64           `json:"elapsed_ms"`
-	Error   string          `json:"error,omitempty"`
-}
+type apiAnswer = client.Answer
 
 // --- current session ---
 
-// stateFilePath is where `wrapi say` remembers the current session id.
-func stateFilePath() string {
+func stateDir() string {
 	if v := os.Getenv("XDG_STATE_HOME"); v != "" {
-		return filepath.Join(v, "wrapi", "session")
+		return filepath.Join(v, "wrapi")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "wrapi", "session")
+	return filepath.Join(home, ".local", "state", "wrapi")
 }
+
+// stateFilePath is where `wrapi say` remembers the current session id.
+func stateFilePath() string { return filepath.Join(stateDir(), "session") }
 
 func loadCurrentSession() string {
 	b, _ := os.ReadFile(stateFilePath())
@@ -156,7 +82,7 @@ func sayCmd(x *cli) error { return x.prompt(true) }
 func (x *cli) prompt(say bool) error {
 	x.client()
 	session := x.fs.String("session", "", "session `id` (say: default is the current one)")
-	drv := x.fs.String("driver", "", "`driver` (site) to use")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; a list (a,b or pool) tries them in order")
 	sources := x.fs.Bool("sources", false, "print sources too")
 	timeout := x.fs.Int("timeout", 0, "request timeout in `seconds`")
 	if err := x.parse(); err != nil {
@@ -308,35 +234,40 @@ func driversCmd(x *cli) error {
 	if err := x.client().parse(); err != nil {
 		return err
 	}
-	var out struct {
-		Data []struct {
-			ID    string `json:"id"`
-			Wrapi struct {
-				Label    string `json:"label"`
-				Default  bool   `json:"default"`
-				LoginURL string `json:"login_url"`
-			} `json:"wrapi"`
-		} `json:"data"`
-	}
-	if err := x.get("/v1/models", &out); err != nil {
+	list, err := x.api().Drivers(context.Background())
+	if err != nil {
 		return err
 	}
 	if x.json {
-		return printJSON(out.Data)
+		var raw struct {
+			Data json.RawMessage `json:"data"`
+		}
+		if err := x.get("/v1/models", &raw); err != nil {
+			return err
+		}
+		return printJSON(raw.Data)
 	}
 	var rows [][]string
-	for _, m := range out.Data {
+	for _, d := range list {
 		mark := " "
-		if m.Wrapi.Default {
+		if d.Default {
 			mark = paint(cAccB, "*")
 		}
 		login := paint(cDim, "no login")
-		if m.Wrapi.LoginURL != "" {
-			login = "wrapi login " + m.ID
+		if d.LoginURL != "" {
+			login = "wrapi login " + d.ID
+		} else if len(d.Members) > 0 {
+			login = ""
 		}
-		rows = append(rows, []string{mark, paint(cAcc, m.ID), m.Wrapi.Label, login})
+		status := d.Status
+		if status == "cooling" {
+			status = paint(cErr, fmt.Sprintf("back in %s", (time.Duration(d.CooldownS)*time.Second).Round(time.Minute).String()))
+		} else if d.AvgMS > 0 {
+			status = fmt.Sprintf("%s, %.0f s", d.Status, float64(d.AvgMS)/1000)
+		}
+		rows = append(rows, []string{mark, paint(cAcc, d.ID), d.Label, login, status})
 	}
-	table(os.Stdout, []string{" ", "DRIVER", "SITE", "LOGIN"}, rows)
+	table(os.Stdout, []string{" ", "DRIVER", "SITE", "LOGIN", "STATUS"}, rows)
 	return nil
 }
 

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"wrapi/internal/engine"
+	"wrapi/internal/client"
 )
 
 const spinSet = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -120,7 +120,7 @@ func isNumItem(line string) bool {
 }
 
 // renderSources prints the citations block.
-func (t *chatTUI) renderSources(sources []engine.Source) {
+func (t *chatTUI) renderSources(sources []client.Source) {
 	if len(sources) == 0 {
 		return
 	}

@@ -50,6 +50,8 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
 | `wrapi window [MODE]` | show or change where the browser lives: `virtual` \| `workspace` \| `mini` \| `visible` |
 | `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
+| `wrapi mcp`        | MCP server for agent harnesses, see [Harnesses](#harnesses) |
+| `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others |
 | `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
 | `wrapi config`     | print the settings in effect |
 | `wrapi completion bash\|zsh\|fish` | shell completion script |
@@ -121,6 +123,43 @@ text it reads, so:
 
 Sites allow a limited rate; Meta AI has one chat, so one agent at a time.
 
+With a list of drivers (`-driver chatgpt,mercury` or `-driver pool`) the task
+moves to the next site when one refuses; the new one is told what was already
+done.
+
+## Harnesses
+
+Agent harnesses use WRAPI as an MCP server (stdio):
+
+```sh
+wrapi harness                     # which ones are installed
+wrapi harness add claude          # runs that harness's own `mcp add`; --dry-run only prints it
+wrapi harness show                # JSON for harnesses without such a command
+```
+
+Known: Claude Code, Codex, Grok, Gemini CLI, Antigravity, Qwen Code, Copilot
+CLI, Pi, Droid, OpenClaw. The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`
+and `wrapi_drivers`. `wrapi mcp -C DIR` adds `wrapi_agent`, confined to that
+directory and read-only unless `-write` is given. `wrapi mcp` starts the
+background service when no server answers (`-start=false` does not).
+
+Harnesses that take an OpenAI endpoint can also use `http://127.0.0.1:8787/v1`
+directly, function calls included. Sites limit the length of a message, so
+this suits clients with short system prompts only.
+
+## Several sites: the pool
+
+A driver choice may be a list, `chatgpt,mercury`, or `pool`, the configured
+list. The first site that takes the prompt answers. A site that reported a
+usage limit (30 minutes), a bot wall or a missing login (15 minutes) or a
+failure (1–3 minutes) cools down and is skipped meanwhile; `wrapi drivers`
+shows it. When all of them cool down the request fails with `429` and
+`Retry-After`. A conversation stays on its site.
+
+The pool is the setting `pool` (default
+`google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
+see what you send.
+
 ## Profiles and cache
 
 A profile is a Chromium user-data directory: cookies, logins (WhatsApp
@@ -178,7 +217,7 @@ wrapi profile rename|rm|path|current …
 ```
 
 Further keys: `browser`, `cache_dir`, `drivers_dir`, `hl`, `mini_width`,
-`mini_height`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
+`mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
 `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
@@ -196,10 +235,16 @@ origins, cross-site requests and unknown `Host` names are refused. With
 
 | Endpoint                  | Description |
 |---------------------------|-------------|
-| `GET  /v1/models`         | one model per driver |
-| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`; text content parts are accepted); WRAPI extra: `session` — conversation id. Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
+| `GET  /v1/models`         | one model per driver and the pool, with their state (`wrapi.status`, `cooldown_s`, `last_error`, `avg_ms`) |
+| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`. Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
-`model` is `wrapi` (the default driver), `wrapi/<driver>` or a bare driver id.
+`model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
+list of them or `pool`.
+
+Web chats have no function calls, so `tools` are emulated: described in the
+prompt, and JSON blocks in the answer become `tool_calls`. Streams with tools
+deliver the answer at once. Errors have the OpenAI shape.
+
 Streaming: OpenAI SSE chunks with content deltas, the final chunk carries a
 `wrapi` field (sources, session, mode), then `data: [DONE]`.
 
@@ -461,6 +506,8 @@ adjust the selectors in `drivers/google-ai-mode.json`.
 ```
 cmd/wrapi/          CLI: server, client, profile manager, completions
 internal/agent/     the agent: protocol, file access, sandbox
+internal/client/    API client, conversations that change sites
+internal/mcp/       MCP server over stdio
 drivers/            bundled site drivers (JSON, compiled in)
 internal/driver/    driver specs and registry
 internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
