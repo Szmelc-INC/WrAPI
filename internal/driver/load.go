@@ -138,6 +138,7 @@ func (r *Registry) List() []map[string]any {
 		out = append(out, map[string]any{
 			"id": s.ID, "label": s.Label, "default": id == r.defaultID,
 			"login_url": s.LoginURL, "login_hint": s.LoginHint,
+			"max_prompt": s.Followup.MaxChars, "opener": s.Opener, "single_tab": s.SingleTab,
 		})
 	}
 	return out

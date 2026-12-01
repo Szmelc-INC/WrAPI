@@ -2,7 +2,6 @@
 // optional selector of elements to leave out. Available to every driver
 // script.
 const md = (root, skip) => {
-  const FENCE = '```';
   const BLOCK = new Set(['DIV', 'P', 'SECTION', 'ARTICLE', 'UL', 'OL', 'LI', 'PRE', 'TABLE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'FIGURE']);
   const DROP = new Set(['SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'TEMPLATE', 'NOSCRIPT', 'VIDEO', 'AUDIO', 'INPUT', 'TEXTAREA']);
   const hidden = el => {
@@ -66,7 +65,10 @@ const md = (root, skip) => {
       case 'PRE': {
         const l = lang || ((n.querySelector('code') || n).className.match(/language-([\w+#-]+)/) || [])[1] || '';
         lang = '';
-        return block(FENCE + l + '\n' + n.textContent.replace(/\s+$/, '') + '\n' + FENCE);
+        const code = n.textContent.replace(/\s+$/, '');
+        // Code that contains fences needs a longer one around it.
+        const f = '`'.repeat(Math.max(2, ...(code.match(/`{3,}/g) || []).map(r => r.length)) + 1);
+        return block(f + l + '\n' + code + '\n' + f);
       }
       case 'UL': case 'OL': return list(n);
       case 'TABLE': return table(n);
@@ -83,16 +85,17 @@ const md = (root, skip) => {
   };
   // Collapse blank lines outside code fences.
   const tidy = t => {
-    let code = false, blank = false;
+    let code = '', blank = false;
     const out = [];
     for (const raw of t.split('\n')) {
-      const fence = raw.trimStart().startsWith(FENCE);
+      const run = (raw.match(/^\s*(`{3,})/) || [])[1] || '';
+      const fence = code ? raw.trim() === code : run !== '';
       const line = code && !fence ? raw : raw.replace(/\s+$/, '');
       if (!code && !line.trim()) { blank = out.length > 0; continue; }
       if (blank && !code) out.push('');
       blank = false;
       out.push(code || fence ? line : line.replace(/^ (?=\S)/, '').replace(/(\S) {2,}/g, '$1 '));
-      if (fence) code = !code;
+      if (fence) code = code ? '' : run;
     }
     return out.join('\n').trim();
   };

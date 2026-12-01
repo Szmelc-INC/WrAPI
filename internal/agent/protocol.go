@@ -1,0 +1,184 @@
+// Package agent lets a web AI work on a directory: the model replies with
+// actions in a plain-text protocol, the harness carries them out and sends
+// the results back.
+//
+// Web chats have no tool calls, so an action is a fenced code block. Its
+// first line is "@tool argument", the rest is the raw body: unlike JSON,
+// file contents need no escaping, which is where such models fail most.
+package agent
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Action is one request of the model.
+type Action struct {
+	Tool string `json:"tool"`
+	Arg  string `json:"arg,omitempty"`
+	Body string `json:"body,omitempty"`
+}
+
+var (
+	fenceLine  = regexp.MustCompile("^([ \\t]*)(`{3,}|~{3,})[ \\t]*([\\w+#.-]*)[ \\t]*$")
+	innerFence = regexp.MustCompile(`(?m)^([ \t>]*)@@@([\w+#.-]*[ \t]*)$`)
+	actionLine = regexp.MustCompile(`^@([a-z]+)(?:[ \t]+(.*?))?[ \t]*$`)
+)
+
+// tools maps each tool to whether it takes a body.
+var tools = map[string]bool{
+	"list": false, "read": false, "search": false,
+	"write": true, "edit": true, "run": true, "done": true,
+}
+
+// parse extracts the actions of a reply. A block that never closes was cut
+// off; carrying out half a file would be worse than asking again.
+func parse(reply string) (actions []Action, cut bool) {
+	var fence, indent string
+	var block, outside []string
+	inner := 0
+	for _, line := range strings.Split(strings.ReplaceAll(reply, "\r\n", "\n"), "\n") {
+		m := fenceLine.FindStringSubmatch(line)
+		switch {
+		case fence == "" && m != nil:
+			indent, fence, block, inner = m[1], m[2], nil, 0
+		case fence == "":
+			outside = append(outside, line)
+		case m != nil && m[3] == "" && strings.HasPrefix(m[2], fence):
+			if a, ok := parseAction(block); ok {
+				// An odd number of fences inside means that one of them
+				// ended the block too early.
+				cut = cut || inner%2 != 0
+				actions = append(actions, a)
+			}
+			fence = ""
+		default:
+			if m != nil {
+				inner++
+			}
+			block = append(block, strings.TrimPrefix(line, indent))
+		}
+	}
+	if fence != "" {
+		_, ok := parseAction(block)
+		cut = cut || ok
+	}
+	// An empty body next to loose text: the site ended the block too early.
+	for _, a := range actions {
+		if (a.Tool == "write" || a.Tool == "edit") && a.Body == "" && strings.TrimSpace(strings.Join(outside, "")) != "" {
+			cut = true
+		}
+	}
+	if len(actions) == 0 && !cut {
+		// Some replies forget the fence. Prose may have been reformatted, so
+		// only actions without a body are safe to take from it.
+		for _, line := range outside {
+			if a, ok := parseAction([]string{strings.TrimSpace(line)}); ok && !tools[a.Tool] {
+				actions = append(actions, a)
+			}
+		}
+	}
+	return actions, cut
+}
+
+func parseAction(block []string) (Action, bool) {
+	for len(block) > 0 && strings.TrimSpace(block[0]) == "" {
+		block = block[1:]
+	}
+	if len(block) == 0 {
+		return Action{}, false
+	}
+	m := actionLine.FindStringSubmatch(strings.TrimRight(block[0], " \t"))
+	if m == nil {
+		return Action{}, false
+	}
+	if _, ok := tools[m[1]]; !ok {
+		return Action{}, false
+	}
+	a := Action{Tool: m[1], Arg: strings.Trim(m[2], "\"'`")}
+	if tools[a.Tool] {
+		a.Body = innerFence.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
+		// "@run make test" is as clear as a body.
+		if a.Body == "" && (a.Tool == "run" || a.Tool == "done") {
+			a.Body, a.Arg = m[2], ""
+		}
+	}
+	return a, true
+}
+
+// Markers of an edit body.
+const (
+	editOld = "<<<<"
+	editMid = "===="
+	editNew = ">>>>"
+)
+
+type replacement struct{ old, new string }
+
+func parseEdit(body string) ([]replacement, error) {
+	var out []replacement
+	var old, text []string
+	state := ""
+	for _, line := range strings.Split(body, "\n") {
+		mark := strings.TrimRight(line, " \t")
+		switch {
+		case state == "" && mark == editOld:
+			state, text = editOld, nil
+		case state == editOld && mark == editMid:
+			state, old, text = editMid, text, nil
+		case state == editMid && mark == editNew:
+			r := replacement{strings.Join(old, "\n"), strings.Join(text, "\n")}
+			if strings.TrimSpace(r.old) == "" {
+				return nil, fmt.Errorf("the text between %s and %s is empty", editOld, editMid)
+			}
+			out, state = append(out, r), ""
+		case state == "":
+			if strings.TrimSpace(line) != "" {
+				return nil, fmt.Errorf("unexpected line outside %s … %s: %q", editOld, editNew, line)
+			}
+		default:
+			text = append(text, line)
+		}
+	}
+	if state != "" || len(out) == 0 {
+		return nil, fmt.Errorf("the body needs %s OLD %s NEW %s, each marker on its own line", editOld, editMid, editNew)
+	}
+	return out, nil
+}
+
+// intro explains the protocol. It must stay well below the smallest prompt
+// limit of the drivers.
+func (a *Agent) intro(task, listing string) string {
+	var b strings.Builder
+	b.WriteString(`NEW TASK. Ignore everything earlier in this chat; do not search the web.
+You work on a directory through a script. You see and change it only through actions. Reply with one fenced code block per action and no other text. The first line inside the block is the action, the following lines are its raw body:
+@list PATH - list a directory
+@read PATH FROM-TO - show a file; the line range is optional
+@search REGEX - find lines in all files
+`)
+	if !a.Work.ReadOnly {
+		b.WriteString(`@write PATH - body: the complete new content of the file
+@edit PATH - body: a line <<<<, the exact old lines, a line ====, the new lines, a line >>>> (repeatable)
+`)
+	}
+	if a.Work.Sandbox != nil {
+		b.WriteString("@run - body: shell commands, run in the directory")
+		if !a.Work.Sandbox.Net {
+			b.WriteString(" (no network)")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("@done - body: summary for the user, only after you checked the work\nExample of a reply:\n")
+	if a.Work.ReadOnly {
+		b.WriteString("```text\n@read src/main.py 1-40\n```\n")
+	} else {
+		b.WriteString("```text\n@edit src/main.py\n<<<<\nx = 1\n====\nx = 2\n>>>>\n```\n")
+	}
+	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks.\n")
+	if listing != "" {
+		b.WriteString("The directory now:\n" + listing + "\n")
+	}
+	b.WriteString("TASK: " + task)
+	return b.String()
+}

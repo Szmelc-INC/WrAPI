@@ -22,7 +22,9 @@ jobs:
       - run: go vet ./...
       - run: go build -mod=vendor -o wrapi ./cmd/wrapi
       - name: Virtual display
-        run: sudo apt-get update -qq && sudo apt-get install -yqq xvfb x11-utils
+        run: sudo apt-get update -qq && sudo apt-get install -yqq xvfb x11-utils bubblewrap
+      - name: Let bubblewrap create user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test (drives a real Chromium)
         run: go test -race ./...
         env:

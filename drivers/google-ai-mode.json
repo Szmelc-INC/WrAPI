@@ -1,6 +1,7 @@
 {
   "id": "google-ai",
   "label": "Google AI Mode",
+  "opener": "Reply only with the word READY.",
   "start": {
     "strategy": "url",
     "url": "https://www.google.com/search?q={prompt}&udm=50&csuir=1&hl={hl}",
@@ -10,7 +11,8 @@
     "input_selector": "[data-xid=\"aim-mars-input-plate\"] textarea, textarea[aria-label=\"Ask anything\"]",
     "input_mode": "fill",
     "send_button": "[data-xid=\"input-plate-send-button\"]",
-    "focus_click": true
+    "focus_click": true,
+    "max_chars": 8192
   },
   "blocked_on_url": "/sorry/",
   "consent_js": "() => { const names = ['reject all', 'alle ablehnen', 'odrzuć wszystko', 'odrzucam wszystko', 'accept all', 'alle akzeptieren', 'zaakceptuj wszystko', 'akceptuję wszystko']; const btns = [...document.querySelectorAll('button')]; for (const name of names) { const b = btns.find(x => (x.innerText || '').trim().toLowerCase() === name); if (b) { b.click(); return name; } } return null; }",
