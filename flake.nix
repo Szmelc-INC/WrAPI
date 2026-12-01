@@ -1,5 +1,5 @@
 {
-  description = "WrAPI — AI chat wrapper API (Google AI Mode, Meta AI on WhatsApp Web) with an OpenAI-compatible localhost server";
+  description = "Wrapper API for web AI chats (Google AI Mode, Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -37,7 +37,7 @@
           # One smoke check that the binary runs.
           doCheck = false;
           meta = with pkgs.lib; {
-            description = "AI chat wrapper API with an OpenAI-compatible localhost server (Google AI Mode, Meta AI via WhatsApp Web)";
+            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness";
             homepage = "https://github.com/Szmelc-INC/WrAPI";
             license = licenses.mit;
             mainProgram = "wrapi";
