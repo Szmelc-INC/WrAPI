@@ -1,0 +1,20 @@
+{
+  "id": "deepai",
+  "label": "DeepAI Chat",
+  "start": {
+    "strategy": "input",
+    "url": "https://deepai.org/chat",
+    "wait_selector": "#persistentChatbox",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#persistentChatbox",
+    "input_mode": "insert",
+    "focus_click": true,
+    "max_chars": 100000
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"#convo .chatbox-wrapper\", \"ai\": \"#convo .outputBox > .markdownContainer\"})",
+  "extract_js": "() => chat({\"user\": \"#convo .chatbox-wrapper\", \"ai\": \"#convo .outputBox > .markdownContainer\"})",
+  "cleanup": {}
+}

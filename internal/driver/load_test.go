@@ -38,6 +38,9 @@ func TestLoad(t *testing.T) {
 	if s, _ := r.Get("meta-ai"); s.Label != "Mine" || s.Followup.InputMode != "fill" {
 		t.Fatalf("override not applied: %+v", s)
 	}
+	if _, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w","reload":true},"state_js":"s","extract_js":"e"}`)); err == nil {
+		t.Fatal("reload accepted with the url strategy")
+	}
 	if err := os.WriteFile(filepath.Join(dir, "y.json"), []byte(`{"id":"bad"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

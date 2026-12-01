@@ -1,0 +1,20 @@
+{
+  "id": "bsc-alia",
+  "label": "BSC ALIA assistants (Hugging Face)",
+  "stable_polls": 8,
+  "start": {
+    "strategy": "input",
+    "url": "https://bsc-lt-bsc-llm-agents-demo.hf.space/",
+    "wait_selector": "#input",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#input",
+    "input_mode": "fill",
+    "send_button": "#send",
+    "focus_click": true
+  },
+  "state_js": "() => chat({\"user\": \".message--user\", \"ai\": \".turn__body > .markdown\", \"sources\": \".turn__body > .markdown a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \".message--user\", \"ai\": \".turn__body > .markdown\", \"sources\": \".turn__body > .markdown a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

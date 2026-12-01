@@ -24,21 +24,24 @@ const chatPage = `<!doctype html><meta charset=utf-8><style>.ai{white-space:pre-
 <dialog id=pop style="position:fixed;inset:0;width:100%;height:100%"><button onclick="pop.close()">OK</button></dialog>
 <div id=login style="display:none">scan me</div>
 <div id=main hidden><h1 id=title></h1><div id=log></div>
+<button id=send onclick="if (!window.early) { window.early = true; return; } if (box.innerText.trim()) { window.drop = false; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }">Send</button>
 <div id=box contenteditable style="white-space:pre-wrap;min-height:20px"></div></div>
 <script>
 const q = new URLSearchParams(location.search);
 if (q.has('out')) { login.style.display = 'block'; open.remove(); }
-window.sent = [];
+window.sent = []; window.drop = true;
 function openChat(t) { if (!window.popped) { window.popped = true; setTimeout(() => pop.show(), 0); } main.hidden = false; title.textContent = window.chat = window.wrong ? 'Mum' : t; }
 function add(cls, html) { const d = document.createElement('div'); d.className = cls; d.dataset.id = cls + log.children.length; d.innerHTML = html; log.append(d); return d; }
-add('me', 'old'); add('ai', 'ALPHA');
+if (!q.has('guest')) { add('me', 'old'); add('ai', 'ALPHA'); }
 if (q.has('wrong')) window.wrong = true;
 box.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.shiftKey) return;
   e.preventDefault();
+  if (window.drop && box.innerText.includes('late')) return;
   const text = box.innerText.trim(); box.textContent = '';
   fetch('/sent', { method: 'POST', body: JSON.stringify({ chat: window.chat, text }) });
   add('me', '');
+  if (text.includes('gate')) { login.style.display = 'block'; return; }
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
@@ -56,6 +59,16 @@ const chatSpec = `{
  "consent_js": "() => { if (!window.late) { window.late = true; return null; } const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
  "state_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); const ai = all.slice(at + 1); return { ready: ai.length > 0, text: ai.map(a => md(a)).join('\\n'), turn: all[at].dataset.id }; }",
  "extract_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); return { answer: all.slice(at + 1).map(a => md(a)).join('\\n'), sources: [], turns: at }; }"
+}`
+
+// guestSpec starts every conversation by loading the page, which keeps none.
+const guestSpec = `{
+ "id": "guest", "label": "Guest", "logged_out_selector": "#login",
+ "start": {"strategy": "input", "url": "URL", "open_selector": "#open", "wait_selector": "#box", "reload": true},
+ "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true, "send_button": "#send"},
+ "consent_js": "() => { const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
+ "state_js": "() => chat({user: '.me', ai: '.ai', skip: '.no', sources: '.ai a'})",
+ "extract_js": "() => chat({user: '.me', ai: '.ai', skip: '.no', sources: '.ai a'})"
 }`
 
 // TestChatSite drives a real Chromium; set WRAPI_E2E=1 to run it.
@@ -100,6 +113,10 @@ func testChatSite(t *testing.T, mode string) {
 	spec("fake", "")
 	spec("out", "?out")
 	spec("wrong", "?wrong")
+	guest := strings.Replace(guestSpec, "URL", site.URL+"/?guest", 1)
+	if err := os.WriteFile(filepath.Join(drivers, "guest.json"), []byte(guest), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: mode})
 	if err != nil {
@@ -204,6 +221,47 @@ func testChatSite(t *testing.T, mode string) {
 	s, err := e.Find("s-fake")
 	if err != nil || s.Turns() == 0 {
 		t.Fatalf("conversation lost: %v", err)
+	}
+
+	// Every fresh question starts an empty conversation; follow-ups stay in it.
+	guestTurns := func(want int) {
+		t.Helper()
+		s, err := e.Find("s-guest")
+		if err != nil {
+			t.Fatal(err)
+		}
+		html, err := e.PageHTML(context.Background(), s)
+		if n := strings.Count(html, `<div class="me"`); err != nil || n != want {
+			t.Fatalf("%d turns on the page, %v; want %d", n, err, want)
+		}
+	}
+	a, err = ask("guest", Fresh, "one", nil)
+	want(a, err, "one")
+	a, err = ask("guest", Auto, "two", nil)
+	want(a, err, "two")
+	guestTurns(2)
+	// Enter and the first click are ignored: the message is sent anyway, once.
+	a, err = ask("guest", Auto, "too late", nil)
+	want(a, err, "too late")
+	guestTurns(3)
+	a, err = ask("guest", Fresh, "three", nil)
+	want(a, err, "three")
+	guestTurns(1)
+	// Asking for a login after the first message is not a timeout.
+	if _, err := ask("guest", Auto, "gate", nil); !errors.Is(err, ErrLoggedOut) {
+		t.Fatalf("gate: %v", err)
+	}
+	a, err = ask("guest", Fresh, "four", nil)
+	want(a, err, "four")
+	// The conversation died with its tab: no silent continuation in an empty one.
+	if err := e.StopBrowser(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.StartBrowser(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask("guest", Followup, "lost", nil); err == nil {
+		t.Fatal("continued a conversation that is gone")
 	}
 
 	// A vanished browser comes back with the next request.

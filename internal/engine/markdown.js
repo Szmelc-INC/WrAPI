@@ -48,7 +48,7 @@ const md = (root, skip) => {
   const node = n => {
     if (n.nodeType === Node.TEXT_NODE) {
       const keep = n.parentElement && getComputedStyle(n.parentElement).whiteSpace.startsWith('pre');
-      return keep ? n.data.replace(/ /g, ' ') : n.data.replace(/[\s ]+/g, ' ');
+      return keep ? n.data.replace(/ /g, ' ') : n.data.replace(/\u2060/g, '').replace(/[\s ]+/g, ' ');
     }
     if (n.nodeType !== Node.ELEMENT_NODE || hidden(n)) return '';
     const tag = n.tagName.toUpperCase();
@@ -61,9 +61,14 @@ const md = (root, skip) => {
       case 'HR': return block('---');
       case 'B': case 'STRONG': return wrap(n, '**');
       case 'I': case 'EM': return wrap(n, '*');
-      case 'CODE': case 'KBD': return n.closest('pre') ? n.textContent : (n.textContent.trim() ? '`' + n.textContent.trim() + '`' : '');
+      case 'CODE': case 'KBD':
+        if (n.closest('pre')) return n.textContent;
+        // Some highlighters build code blocks without <pre>.
+        if (!/language-/.test(n.className) && !n.textContent.trim().includes('\n')) return n.textContent.trim() ? '`' + n.textContent.trim() + '`' : '';
+      // falls through
       case 'PRE': {
-        const l = lang || ((n.querySelector('code') || n).className.match(/language-([\w+#-]+)/) || [])[1] || '';
+        const c = n.querySelector('code') || n;
+        const l = lang || c.dataset.codeLanguage || (c.className.match(/language-([\w+#-]+)/) || [])[1] || '';
         lang = '';
         const code = n.textContent.replace(/\s+$/, '');
         // Code that contains fences needs a longer one around it.
@@ -100,4 +105,29 @@ const md = (root, skip) => {
     return out.join('\n').trim();
   };
   return root ? tidy(node(root) || inline(root)) : '';
+};
+
+// chat({user, ai, skip, busy, done, sources}): state and answer of an ordinary
+// chat page, for state_js and extract_js alike. `user` and `ai` select the
+// messages; only those after the last user message count. `skip` is left out
+// of the text, `busy` is visible while the site works, `done` (inside the
+// last answer) appears when it is complete, `sources` selects links.
+const chat = o => {
+  const all = s => s ? [...document.querySelectorAll(s)] : [];
+  const seen = el => !!el && el.getClientRects().length > 0;
+  const users = all(o.user), last = users[users.length - 1];
+  const after = el => !last || ((last.compareDocumentPosition(el) & 4) && !last.contains(el));
+  const ai = last ? all(o.ai).filter(after) : [];
+  const text = ai.map(el => md(el, o.skip)).filter(Boolean).join('\n\n');
+  const sources = [];
+  for (const a of all(o.sources).filter(after)) {
+    const href = a.href || '', lines = (a.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    if (!/^https?:/.test(href) || sources.some(s => s.href === href)) continue;
+    sources.push({ site: lines.length > 1 ? lines[0] : '', title: lines[lines.length > 1 ? 1 : 0] || '', snippet: lines.slice(2).join(' '), href });
+  }
+  return {
+    ready: ai.length > 0, text, answer: text, sources,
+    turn: users.length ? String(users.length) : '', turns: users.length,
+    busy: all(o.busy).some(seen), complete: !!o.done && all(o.done).some(after),
+  };
 };

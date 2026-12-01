@@ -1,0 +1,20 @@
+{
+  "id": "lumo",
+  "label": "Proton Lumo (guest)",
+  "start": {
+    "strategy": "input",
+    "url": "https://lumo.proton.me/guest",
+    "wait_selector": "textarea.composer, [contenteditable=\"true\"].composer",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea.composer, [contenteditable=\"true\"].composer",
+    "input_mode": "insert",
+    "send_button": ".composer-submit-button__action",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-message-role=\\\"user\\\"]\", \"ai\": \"[data-message-role=\\\"assistant\\\"] .assistant-msg-container\", \"skip\": \".thinking-path\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i], .thinking-path-header[aria-busy=\\\"true\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-message-role=\\\"user\\\"]\", \"ai\": \"[data-message-role=\\\"assistant\\\"] .assistant-msg-container\", \"skip\": \".thinking-path\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i], .thinking-path-header[aria-busy=\\\"true\\\"]\"})",
+  "cleanup": {}
+}
