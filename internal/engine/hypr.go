@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -244,36 +245,95 @@ func monitorCorner(w, h int) (int, int, bool) {
 	return mon.X + mon.Width - w - 10, mon.Y + mon.Height - h - 10, true
 }
 
-// Place re-places the browser window in the given mode at runtime
-// (POST /v1/window). Returns the resulting window state.
+// Mode is the window mode in effect.
+func (e *Engine) Mode() string {
+	e.placeMu.Lock()
+	defer e.placeMu.Unlock()
+	return e.windowMode
+}
+
+func (e *Engine) setMode(mode string) {
+	e.placeMu.Lock()
+	e.windowMode = mode
+	e.placeMu.Unlock()
+}
+
+// Place switches the window mode at runtime (POST /v1/window) and returns
+// the resulting window state. Between the virtual display and the desktop
+// the browser is restarted; conversations survive that.
 func (e *Engine) Place(mode string) (map[string]any, error) {
 	switch mode {
-	case ModeWorkspace, ModeMini, ModeVisible:
+	case ModeVirtual, ModeWorkspace, ModeMini, ModeVisible:
 	default:
-		return nil, fmt.Errorf("invalid mode %q (want workspace|mini|visible)", mode)
+		return nil, fmt.Errorf("%w %q (want virtual|workspace|mini|visible)", ErrBadMode, mode)
+	}
+	if surface(mode) != surface(e.Mode()) {
+		if err := e.move(mode); err != nil {
+			return nil, err
+		}
+		return e.WindowState()
 	}
 	e.placeMu.Lock()
 	e.windowMode = mode
-	e.placeWindow()
+	if surface(mode) == onDesktop {
+		e.placeWindow()
+	}
 	e.placeMu.Unlock()
 	return e.WindowState()
+}
+
+// move restarts the browser on the surface of another window mode. When
+// that fails the previous mode comes back.
+func (e *Engine) move(mode string) error {
+	if surface(mode) == onVirtual && !VirtualAvailable() {
+		return errNoXvfb
+	}
+	if err := e.exclusive(); err != nil {
+		return err
+	}
+	defer e.life.Unlock()
+	old := e.Mode()
+	e.mu.Lock()
+	stopped := e.stopped
+	e.mu.Unlock()
+	if stopped {
+		e.setMode(mode)
+		return nil
+	}
+	e.closeBrowser()
+	e.setMode(mode)
+	err := e.launch()
+	if err != nil {
+		e.setMode(old)
+		if back := e.launch(); back != nil {
+			err = errors.Join(err, fmt.Errorf("returning to %s mode: %w", old, back))
+		}
+	}
+	return err
 }
 
 // WindowState reports where the browser window currently lives
 // (GET /v1/window). "present": false when Hyprland or the window is not
 // found — reported, not errored, so clients can treat it as state.
 func (e *Engine) WindowState() (map[string]any, error) {
+	mode := e.Mode()
+	if surface(mode) != onDesktop {
+		out := map[string]any{"present": false, "mode": mode}
+		e.mu.Lock()
+		if e.display != nil {
+			out["display"] = e.display.name
+		}
+		e.mu.Unlock()
+		return out, nil
+	}
 	addr, err := waitWindowByClass(WindowClass, 2*time.Second)
 	if err != nil {
-		return map[string]any{"present": false, "error": err.Error()}, nil
+		return map[string]any{"present": false, "mode": mode, "error": err.Error()}, nil
 	}
 	win, err := windowByAddress(addr)
 	if err != nil {
-		return map[string]any{"present": false, "error": err.Error()}, nil
+		return map[string]any{"present": false, "mode": mode, "error": err.Error()}, nil
 	}
-	e.placeMu.Lock()
-	mode := e.windowMode
-	e.placeMu.Unlock()
 	return map[string]any{
 		"present": true, "address": win.Address, "workspace": win.Workspace.ID,
 		"floating": win.Floating, "at": win.At, "size": win.Size, "title": win.Title,

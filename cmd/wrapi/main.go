@@ -42,7 +42,7 @@ const (
 )
 
 var (
-	windowModes   = []string{"workspace", "mini", "visible"}
+	windowModes   = []string{"virtual", "workspace", "mini", "visible"}
 	shells        = []string{"bash", "zsh", "fish"}
 	profileVerbs  = []string{"list", "current", "use", "new", "link", "rename", "rm", "export", "import", "clean", "path"}
 	browserVerbs  = []string{"status", "start", "stop", "restart"}
@@ -66,16 +66,17 @@ func commands() []command {
 		{gBrowser, "drivers", "", "list site drivers (* marks the default)", driversCmd, nil, false},
 		{gBrowser, "login", "DRIVER", "open a site's login page and wait for the login", loginCmd, driverExample, false},
 		{gBrowser, "browser", "[VERB]", "status | start | stop | restart the browser", browserCmd, browserVerbs, false},
-		{gBrowser, "window", "[MODE]", "show or re-place the window: workspace | mini | visible", windowCmd, windowModes, false},
+		{gBrowser, "window", "[MODE]", "show or change where the browser lives: virtual | workspace | mini | visible", windowCmd, windowModes, false},
 
+		{gService, "daemon", "[VERB]", "run the server in the background: start | stop | status | logs | enable …", daemonCmd, daemonVerbs, false},
 		{gService, "serve", "", "run the HTTP server in the foreground", serveCmd, nil, false},
 		{gService, "status", "", "service, browser, window and sessions overview", statusCmd, nil, false},
 		{gService, "logs", "", "show the service journal", logsCmd, nil, false},
-		{gService, "start", "", "start wrapi.service (systemd --user)", systemdCmd, nil, false},
-		{gService, "stop", "", "stop wrapi.service", systemdCmd, nil, false},
-		{gService, "restart", "", "restart wrapi.service", systemdCmd, nil, false},
-		{gService, "enable", "", "start wrapi.service on login", systemdCmd, nil, false},
-		{gService, "disable", "", "do not start wrapi.service on login", systemdCmd, nil, false},
+		{gService, "start", "", "same as `daemon start`", systemdCmd, nil, false},
+		{gService, "stop", "", "same as `daemon stop`", systemdCmd, nil, false},
+		{gService, "restart", "", "same as `daemon restart`", systemdCmd, nil, false},
+		{gService, "enable", "", "same as `daemon enable`: start on every login or boot", systemdCmd, nil, false},
+		{gService, "disable", "", "same as `daemon disable`", systemdCmd, nil, false},
 		{gService, "is-active", "", "print the wrapi.service state", systemdCmd, nil, false},
 
 		{gOther, "config", "", "print the settings in effect and where the config file is", configCmd, nil, false},
@@ -213,6 +214,9 @@ func (x *cli) help() {
 	if x.cmd.name == "profile" {
 		profileHelp(w)
 	}
+	if x.cmd.name == "daemon" {
+		daemonHelp(w)
+	}
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Flags"))
 	var rows [][]string
 	x.fs.VisitAll(func(f *flag.Flag) {
@@ -254,7 +258,7 @@ const defaultAddr = "127.0.0.1:8787"
 // settings are the config file keys; each is also an environment variable
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
-	"addr", "browser", "cache_dir", "cache_mb", "driver", "drivers_dir", "hl",
+	"addr", "browser", "cache_dir", "cache_mb", "driver", "drivers_dir", "hl", "idle_tab",
 	"mini_height", "mini_width", "mode", "profile", "profile_dir", "profiles_dir",
 	"timeout", "token", "workspace",
 }

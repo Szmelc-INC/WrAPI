@@ -20,10 +20,8 @@ prompt → WRAPI (127.0.0.1:8787) → Playwright → google.com/search?q=…&udm
 ```sh
 go build -o wrapi ./cmd/wrapi
 install -Dm755 wrapi ~/.local/bin/wrapi
-install -Dm644 packaging/wrapi.service ~/.config/systemd/user/wrapi.service
-sed -i 's|/usr/bin/wrapi|%h/.local/bin/wrapi|' ~/.config/systemd/user/wrapi.service
-systemctl --user daemon-reload
-systemctl --user enable --now wrapi.service   # or: wrapi serve
+wrapi daemon start                             # background service; or: wrapi serve
+wrapi daemon enable                            # also start it on every login
 
 wrapi say "hello"                              # Google AI Mode, no login
 wrapi login meta-ai                            # once: scan the WhatsApp QR code
@@ -46,9 +44,8 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi drivers`    | list site drivers |
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
 | `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
-| `wrapi window [MODE]` | show or re-place the window: `workspace` \| `mini` \| `visible` |
-| `wrapi status` / `logs` | overview / service journal |
-| `wrapi start/stop/restart/enable/disable/is-active` | systemd control |
+| `wrapi window [MODE]` | show or change where the browser lives: `virtual` \| `workspace` \| `mini` \| `visible` |
+| `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
 | `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
 | `wrapi config`     | print the settings in effect |
 | `wrapi completion bash\|zsh\|fish` | shell completion script |
@@ -56,6 +53,23 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 `say` keeps its current conversation in `~/.local/state/wrapi/session`; pass
 `-session NAME` to target any conversation explicitly. Flags of `say` and
 `ask` go before the prompt.
+
+## The daemon
+
+`wrapi daemon start` runs the server as a systemd user service and returns
+once the API answers. The unit is written on first use (units from a package
+or your own are left alone). It is not tied to the desktop session, and:
+
+- a crashed server restarts after 5 seconds, a crashed browser or virtual
+  display with the next request; conversations continue;
+- conversation tabs unused for 30 minutes are closed and reopened on demand
+  (`idle_tab`, `0` keeps them), so memory use stays bounded;
+- `wrapi daemon enable` starts it on login; `loginctl enable-linger` makes it
+  start at boot and survive logouts.
+
+With Xvfb installed (Arch: `xorg-server-xvfb`) the browser has **no window at
+all**: see [Window modes](#window-modes). Logging in works the same way, from
+a picture: `wrapi login meta-ai --qr qr.png`.
 
 ## Profiles and cache
 
@@ -104,8 +118,9 @@ wrapi profile rename|rm|path|current …
 ```json
 {
   "addr": "127.0.0.1:8787",
-  "mode": "workspace",
+  "mode": "auto",
   "workspace": 8,
+  "idle_tab": "30m",
   "driver": "google-ai",
   "cache_mb": 512,
   "timeout": "90s"
@@ -277,24 +292,29 @@ Bundled drivers:
   WhatsApp allows one tab, so all conversations share it and requests take
   turns; Meta AI keeps a single running chat, so even a "fresh" query sees
   earlier messages. One-time login: `wrapi login meta-ai` and scan the QR code
-  (workspace 8, or `--qr qr.png`).
+  (`--qr qr.png` saves it, `wrapi window visible` shows it).
 
 Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`, `"driver"` in
 native API requests, `"model": "wrapi/my-ai"` in `/v1/chat/completions`, the
 `driver` setting for the default. `wrapi drivers` lists what is installed.
 
-## Window modes (Hyprland)
+## Window modes
 
-The browser window is tagged with WM class `wrapi` and placed via
+The default, `auto`, is `virtual` when Xvfb is installed and `workspace`
+otherwise. `wrapi window MODE` changes the mode of a running server; between
+`virtual` and the others the browser restarts, conversations survive.
+
+In the Hyprland modes the browser window is tagged with WM class `wrapi` and placed via
 `hyprctl eval` (Hyprland ≥ 0.57 Lua IPC). Without Hyprland the window simply
 opens normally.
 
 | Mode (`-mode`) | Behaviour |
 |----------------|-----------|
-| `workspace` *(default)* | parked **silently** on workspace 8 (`-workspace N`) — never visible, your active workspace is not switched |
+| `virtual` | no window: an ordinary headed browser on a private Xvfb display, protected by its own cookie. Works over SSH and without a desktop |
+| `workspace` | parked **silently** on workspace 8 (`-workspace N`) — never visible, your active workspace is not switched |
 | `mini` | floated as a tiny bar in the corner of the focused monitor (`-mini-width`/`-mini-height`, default 500×120). Chromium's own minimum width is ~500px, so 10×10 is not physically possible; height can be tiny. **Only sticks when the browser launches while that workspace is focused** — Hyprland's float dispatch no-ops on inactive workspaces, so at runtime `wrapi window mini` safely falls back to workspace mode |
 | `visible` | deterministic: moved (non-silently) to workspace 8 and focused |
-| `headless` | no window at all — **experimental, Google bot-walls headless** |
+| `headless` | no window at all — **experimental, Google bot-walls headless**; use `virtual` |
 
 Env equivalents: `WRAPI_MODE`, `WRAPI_WORKSPACE`, `WRAPI_MINI_WIDTH`,
 `WRAPI_MINI_HEIGHT`; see [Configuration](#configuration) for the rest.
@@ -306,11 +326,13 @@ Env equivalents: `WRAPI_MODE`, `WRAPI_WORKSPACE`, `WRAPI_MINI_WIDTH`,
   and clearance across restarts.
 - Google cookie-consent dialog ("Before you continue to Google") is
   auto-dismissed on fresh profiles (prefers *Reject all*).
-- Headless gets walled; headed does not. The `/sorry/` wall can also hit
+- Headless gets walled; headed does not, `virtual` included. A brand-new
+  profile may be walled in `virtual` mode: use it once with
+  `wrapi window visible` first. The `/sorry/` wall can also hit
   the IP after heavy use — it decays after a while.
-- If a wall/captcha needs manual solving: in `visible` mode the window is
-  on workspace 8, switch there and click through once — the profile keeps
-  the clearance.
+- If a wall/captcha needs manual solving: `wrapi window visible`
+  shows the window on workspace 8; click through once, then go back with
+  `wrapi window virtual` — the profile keeps the clearance.
 
 ## Extraction ground truth
 
@@ -341,7 +363,7 @@ tools/              DOM / Hyprland probe scripts (dev-only)
 ```
 
 `go test ./...` runs the tests; `WRAPI_E2E=1 go test ./...` also drives a real
-headless Chromium against a fake chat site.
+Chromium, headless and on a virtual display, against a fake chat site.
 
 ## License
 

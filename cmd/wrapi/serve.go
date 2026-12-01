@@ -62,9 +62,13 @@ func defaultProfileSpec() string {
 	return ""
 }
 
+// modeAuto picks the least visible mode that works.
+const modeAuto = "auto"
+
 func serveCmd(x *cli) error {
 	fs := x.fs
-	mode := fs.String("mode", envStr("WRAPI_MODE", engine.ModeWorkspace), "window `mode`: workspace|mini|visible|headless")
+	mode := fs.String("mode", envStr("WRAPI_MODE", modeAuto), "where the browser lives, a `mode`: auto|virtual|workspace|mini|visible|headless (auto: virtual when Xvfb is installed, else workspace)")
+	idleTab := fs.Duration("idle-tab", envDur("WRAPI_IDLE_TAB", 30*time.Minute), "close conversation tabs unused for this long; they reopen on demand (0: never)")
 	workspace := fs.Int("workspace", envInt("WRAPI_WORKSPACE", 8), "workspace `number` for workspace/visible modes")
 	addr := fs.String("addr", envStr("WRAPI_ADDR", defaultAddr), "listen `address`")
 	prof := fs.String("profile", defaultProfileSpec(), "browser profile: a `name`, or a directory containing a slash (default: the selected one)")
@@ -84,9 +88,13 @@ func serveCmd(x *cli) error {
 		return usageError("serve takes no arguments")
 	}
 	switch *mode {
-	case engine.ModeWorkspace, engine.ModeMini, engine.ModeVisible, engine.ModeHeadless:
+	case modeAuto:
+		if *mode = engine.ModeWorkspace; engine.VirtualAvailable() {
+			*mode = engine.ModeVirtual
+		}
+	case engine.ModeVirtual, engine.ModeWorkspace, engine.ModeMini, engine.ModeVisible, engine.ModeHeadless:
 	default:
-		return usageError(fmt.Sprintf("invalid mode %q (want workspace|mini|visible|headless)", *mode))
+		return usageError(fmt.Sprintf("invalid mode %q (want auto|virtual|workspace|mini|visible|headless)", *mode))
 	}
 	store, err := profile.Open("")
 	if err != nil {
@@ -113,7 +121,7 @@ func serveCmd(x *cli) error {
 		fmt.Fprintln(os.Stderr, "wrapi: WARNING listening beyond localhost without WRAPI_TOKEN: anyone who can connect controls your logged-in browser")
 	}
 	if *mode == engine.ModeHeadless {
-		fmt.Fprintln(os.Stderr, "wrapi: WARNING headless mode is frequently bot-walled by Google")
+		fmt.Fprintln(os.Stderr, "wrapi: WARNING headless mode is frequently bot-walled by Google (use virtual)")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -122,7 +130,7 @@ func serveCmd(x *cli) error {
 		Profile: name, ProfileDir: dir, WindowMode: *mode, Workspace: *workspace,
 		MiniWidth: *miniW, MiniHeight: *miniH, HL: *hl,
 		DriverDirs: []string{filepath.Join(configDir(), "drivers"), *driversDir}, DefaultDriver: *defaultDriver,
-		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB,
+		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB, IdleTab: *idleTab,
 	})
 	if err != nil {
 		return fmt.Errorf("engine start: %w", err)

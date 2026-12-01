@@ -1,7 +1,8 @@
 [Unit]
 Description=WRAPI - AI chat wrapper API (localhost)
-After=graphical-session.target
-PartOf=graphical-session.target
+# Keep trying for as long as the daemon is wanted, e.g. until the network or
+# (for the window modes) the desktop session is up.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -11,8 +12,8 @@ ExecStart=/usr/bin/wrapi serve
 KillMode=mixed
 TimeoutStopSec=40
 Restart=on-failure
-RestartSec=3
+RestartSec=5
 NoNewPrivileges=true
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=default.target
