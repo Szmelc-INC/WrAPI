@@ -14,10 +14,11 @@ import (
 	"wrapi/internal/agent"
 )
 
-// Exit statuses of `wrapi agent`, for scripts.
+// Exit statuses of `wrapi agent` and `wrapi chain`, for scripts.
 const (
-	exitSteps    = 3 // step limit or timeout
+	exitSteps    = 3 // step limit, timeout or stopped
 	exitConfused = 4 // the model does not follow the protocol
+	exitStuck    = 5 // a chain makes no more progress
 )
 
 type dirList []string

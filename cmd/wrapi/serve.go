@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
 	"wrapi/internal/server"
@@ -145,7 +146,10 @@ func serveCmd(x *cli) error {
 			members = append(members, id)
 		}
 	}
-	api, err := server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store, Pool: members})
+	// Chains ask this server like any other client.
+	self := &client.Client{Addr: loopbackAddr(ln.Addr()), Token: token}
+	chains := &server.Chains{Library: library(""), Open: opener(self)}
+	api, err := server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains})
 	if err != nil {
 		_ = e.Close()
 		return err
@@ -176,4 +180,13 @@ func serveCmd(x *cli) error {
 		err = nil
 	}
 	return err
+}
+
+// loopbackAddr is how this process reaches its own listener.
+func loopbackAddr(a net.Addr) string {
+	host, port, err := net.SplitHostPort(a.String())
+	if ip := net.ParseIP(host); err == nil && ip != nil && ip.IsUnspecified() {
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return a.String()
 }

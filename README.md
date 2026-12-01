@@ -42,6 +42,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
 | `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`) |
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
+| `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi profile …`  | browser profiles and caches, see below |
@@ -127,6 +128,128 @@ With a list of drivers (`-driver chatgpt,mercury` or `-driver pool`) the task
 moves to the next site when one refuses; the new one is told what was already
 done.
 
+## Chains
+
+A chain is a Markdown file whose `##` sections are steps that web AIs carry
+out: once, in a loop, or forever. Chains take inputs and give one output, so
+they plug into each other like bricks.
+
+```sh
+wrapi chain list                                  # bundled ones and your own
+wrapi chain run council "Is P = NP?"              # ask three AIs, merge the answers
+wrapi chain run research+summarize "…"            # joined: each gets the result of the one before
+wrapi chain run build -C . -write "Fix the tests" # an agent, until .wrapi/check.sh passes
+wrapi chain start watch -C ~/notes -write "Go releases"   # forever, in the background
+wrapi chain ps; wrapi chain log -f ID; wrapi chain stop ID; wrapi chain resume ID
+wrapi chain new my-chain                          # a template to begin with
+wrapi chain check my-chain
+```
+
+Bundled: `draft`, `critique`, `refine`, `plan`, `research`, `summarize`,
+`translate`, `verify`, `council`, `debate`, `build`, and the endless `evolve`,
+`ideas`, `watch`.
+
+Your own go to `~/.config/wrapi/chains/NAME.md` (`WRAPI_CHAINS_DIR` adds
+directories), those of a project to `.wrapi/chains/` in it; `run FILE.md` works
+too. Equal names replace the bundled ones.
+
+A template is one Markdown file, `NAME.md`. Text in `{{braces}}` is replaced by
+an input or by the result of a step.
+
+```markdown
+---
+about: Write, review and improve until the review approves
+inputs: task, style = short
+rounds: 5
+until: review contains APPROVED
+output: draft
+---
+
+Text above the first step is put before every prompt.
+
+## draft
+
+Do this: {{task}}. Style: {{style}}.
+
+Your earlier version: {{draft | none yet}}
+
+Asked for changes: {{review | none yet}}
+
+## review
+
+- use: critique
+
+{{draft}}
+```
+
+Even simpler: a file without any heading is a chain of one prompt, and gets
+its input as `{{input}}`.
+
+**Head** (between `---`, or a list at the top of the file; all optional)
+
+| Option | |
+|--------|-|
+| `about` | one line for the list |
+| `inputs` | names, `name = default` makes one optional (default: `input`) |
+| `driver` | sites in order of preference, `chatgpt, mercury` or `pool` |
+| `rounds` | how often the steps repeat: a number or `forever` (default 1) |
+| `until` | condition that ends the rounds |
+| `pause` | time between rounds (`30s`, `6h`) |
+| `stuck` | this many equal results in a row end the chain (`never`; default 3 with `forever`) |
+| `output` | the step whose result is the result of the chain (default: the last one) |
+
+**Steps**: each `## heading` is one. A list of options may stand directly
+below it, then comes its text.
+
+| Option | |
+|--------|-|
+| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in) |
+| `use` | run another chain on the text: `use: critique`, or a pipe `use: a + b`; `with: name = value, …` sets its other inputs |
+| `driver` | sites for this step |
+| `chat` | steps with the same chat name share a conversation |
+| `when` | condition; otherwise the step is skipped and keeps its last result |
+| `expect` | what the answer must be, else it is asked for again (`tries`, default 3): `contains X`, `matches REGEX`, `is X`, `is a list`, `is json` |
+| `each` | run once per list item (or line) of a value, as `{{item}}` number `{{n}}`; `max` (20) items, `parallel` (1–4) |
+| `save`, `append` | write the result to a file of the directory |
+| `remember` | `yes`: add the result to `{{memory}}`, the notes of the run |
+| `optional` | `yes`: a failure leaves the result empty instead of ending the chain |
+| `timeout` | for one answer (default 3m); `steps`: replies of an agent (default 20) |
+
+**Values**: inputs and steps by name (a later step: its result of the round
+before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
+agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
+before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`.
+
+**Conditions**: `NAME contains TEXT`, `NAME is TEXT`, `NAME matches REGEX`,
+`NAME is a list`, `NAME is empty`, or just `NAME` (not empty); `not` in front
+negates. Case does not matter.
+
+Use `###` for headings inside a prompt. When a prompt itself begins with a
+list, put a line of text before it.
+
+**Runs** are kept in `~/.local/state/wrapi/runs/` and saved after every step and
+item, together with the templates they began with: `resume` goes on exactly
+there. `start` runs them as a transient systemd service that comes back after
+a crash, and the daemon resumes after a reboot (`wrapi chain resume --all`; enable
+it with `wrapi daemon enable`).
+
+When a site refuses, a step moves to its next driver, and when none is left it
+waits: as long as `-patience` says (2h; forever with `start` and endless chains), for limits to expire,
+the server to return, a busy chat to become free. Limits of a run: `-rounds`,
+`-asks` (messages), `-time`. `-notify COMMAND` runs at the end with `WRAPI_RUN`,
+`WRAPI_CHAIN`, `WRAPI_STATUS` and `WRAPI_TEXT` set. Exit status: `0` done, `1`
+failed, `3` limit reached or stopped, `4` answers not as expected, `5` no more
+progress.
+
+**Templates hold no permissions.** A run touches files only with `-C DIR` and
+changes them only with `-write`, within the [limits of the agent](#the-agent).
+Results fill in text once and never become commands or file names. Everything
+a step sends goes to its site.
+
+As models: `chain/NAME` and `chain/a+b` in `/v1/chat/completions` run chains that
+need no directory and end by themselves. For Claude Code there is a
+[plugin](plugin/README.md).
+
 ## Harnesses
 
 Agent harnesses use WRAPI as an MCP server (stdio):
@@ -138,9 +261,10 @@ wrapi harness show                # JSON for harnesses without such a command
 ```
 
 Known: Claude Code, Codex, Grok, Gemini CLI, Antigravity, Qwen Code, Copilot
-CLI, Pi, Droid, OpenClaw. The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`
-and `wrapi_drivers`. `wrapi mcp -C DIR` adds `wrapi_agent`, confined to that
-directory and read-only unless `-write` is given. `wrapi mcp` starts the
+CLI, Pi, Droid, OpenClaw. The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`,
+`wrapi_drivers` and `wrapi_chain_…`. `wrapi mcp -C DIR` adds `wrapi_agent`, confined
+to that directory and read-only unless `-write` is given; the same goes for
+chains. `wrapi mcp` starts the
 background service when no server answers (`-start=false` does not).
 
 Harnesses that take an OpenAI endpoint can also use `http://127.0.0.1:8787/v1`
@@ -239,7 +363,7 @@ origins, cross-site requests and unknown `Host` names are refused. With
 | `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`. Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
 `model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
-list of them or `pool`.
+list of them, `pool` or `chain/NAME`.
 
 Web chats have no function calls, so `tools` are emulated: described in the
 prompt, and JSON blocks in the answer become `tool_calls`. Streams with tools
@@ -506,6 +630,7 @@ adjust the selectors in `drivers/google-ai-mode.json`.
 ```
 cmd/wrapi/          CLI: server, client, profile manager, completions
 internal/agent/     the agent: protocol, file access, sandbox
+internal/chain/     chains: templates, runner, journal
 internal/client/    API client, conversations that change sites
 internal/mcp/       MCP server over stdio
 drivers/            bundled site drivers (JSON, compiled in)
@@ -513,6 +638,7 @@ internal/driver/    driver specs and registry
 internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
 internal/profile/   profile store, export/import
 internal/server/    native + OpenAI-compatible HTTP handlers
+plugin/             plugin for Claude Code, bundled chain templates
 tools/              DOM / Hyprland probe scripts (dev-only)
 ```
 

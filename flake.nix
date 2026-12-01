@@ -1,5 +1,5 @@
 {
-  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness";
+  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness, operation chains and an MCP server";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -12,17 +12,20 @@
         pkgs = import nixpkgs { inherit system; };
         wrapi = pkgs.buildGoModule {
           pname = "wrapi";
-          version = "0.7.0";
+          version = "0.8.0";
           src = self;
           # Dependencies are vendored in-repo (go mod vendor), so no
           # separate vendor hash is needed.
           vendorHash = null;
           subPackages = [ "cmd/wrapi" ];
           CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" "-X main.version=0.7.0" ];
+          ldflags = [ "-s" "-w" "-X main.version=0.8.0" ];
           nativeBuildInputs = [ pkgs.installShellFiles pkgs.makeWrapper ];
           postInstall = ''
             install -Dm644 -t $out/share/wrapi/drivers ${self}/drivers/*.json
+            cp -r ${self}/plugin $out/share/wrapi/plugin
+            chmod -R u+w $out/share/wrapi/plugin
+            rm $out/share/wrapi/plugin/embed.go
             install -Dm644 ${self}/LICENSE $out/share/licenses/wrapi/LICENSE
             install -d $out/lib/systemd/user
             substitute ${./packaging/wrapi.service} $out/lib/systemd/user/wrapi.service \
@@ -37,7 +40,7 @@
           # One smoke check that the binary runs.
           doCheck = false;
           meta = with pkgs.lib; {
-            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness";
+            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness, operation chains and an MCP server";
             homepage = "https://github.com/Szmelc-INC/WrAPI";
             license = licenses.mit;
             mainProgram = "wrapi";

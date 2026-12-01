@@ -3,9 +3,9 @@
 # Go modules (no network needed beyond the source fetch).
 
 pkgname=wrapi
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
-pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness'
+pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness, operation chains, MCP server'
 arch=('x86_64')
 url='https://github.com/Szmelc-INC/WrAPI'
 license=('MIT')
@@ -22,7 +22,7 @@ sha256sums=('SKIP')
 pkgver() {
   cd "$pkgname"
   # No tags yet: version as revisions-since-import.
-  printf "0.7.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf "0.8.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 prepare() {
@@ -53,6 +53,11 @@ package() {
   # Site drivers: JSON specs, tunable without rebuilding.
   install -dm755 "$pkgdir/usr/share/wrapi/drivers"
   install -Dm644 drivers/*.json "$pkgdir/usr/share/wrapi/drivers/"
+
+  # Plugin for Claude Code with the chain templates.
+  install -dm755 "$pkgdir/usr/share/wrapi/plugin"
+  cp -r --no-preserve=ownership plugin/. "$pkgdir/usr/share/wrapi/plugin/"
+  rm "$pkgdir/usr/share/wrapi/plugin/embed.go"
 
   install -Dm644 packaging/wrapi.service "$pkgdir/usr/lib/systemd/user/wrapi.service"
 

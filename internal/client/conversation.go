@@ -40,11 +40,38 @@ func (c *Client) Converse(ctx context.Context, spec, lockDir string, timeout tim
 	if err != nil {
 		return nil, err
 	}
+	if drivers, err = ready(drivers); err != nil {
+		return nil, err
+	}
 	m := &Conversation{Timeout: timeout, c: c, drivers: drivers, lockDir: lockDir, at: -1}
 	if err := m.next(); err != nil {
 		return nil, err
 	}
 	return m, nil
+}
+
+// ready leaves out sites that are cooling down, unless the only one was asked
+// for by name.
+func ready(drivers []Driver) ([]Driver, error) {
+	if len(drivers) == 1 {
+		return drivers, nil
+	}
+	var out []Driver
+	wait := 0
+	for _, d := range drivers {
+		if d.Status != "cooling" {
+			out = append(out, d)
+		} else if wait == 0 || d.CooldownS < wait {
+			wait = d.CooldownS
+		}
+	}
+	if len(out) == 0 {
+		return nil, &Error{
+			Status: http.StatusTooManyRequests, Msg: "all of these sites are cooling down",
+			RetryAfter: time.Duration(max(1, wait)) * time.Second,
+		}
+	}
+	return out, nil
 }
 
 // Driver is the site in use.
@@ -111,7 +138,7 @@ func lockDriver(dir, id string) (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, fmt.Errorf("another agent is using %s, which has only one chat", id)
+		return nil, fmt.Errorf("%w %s, which has only one chat", ErrBusy, id)
 	}
 	return func() { f.Close() }, nil
 }
