@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "wrapi": { "command": "wrapi", "args": ["mcp"] }
+  }
+}

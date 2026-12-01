@@ -205,8 +205,8 @@ func TestRun(t *testing.T) {
 		t.Error("an action after a failed one was carried out")
 	}
 	for i, p := range m.prompts {
-		if units(p) > 3000 {
-			t.Errorf("prompt %d has %d units", i, units(p))
+		if Units(p) > 3000 {
+			t.Errorf("prompt %d has %d units", i, Units(p))
 		}
 	}
 	for i, want := range []string{"TASK: do it", "no action", "@done was ignored", "not carried out", "RESULT @read a.txt OK\nhello"} {

@@ -218,7 +218,7 @@ func (x *cli) mcpTools(drv, dir string, write bool) []mcp.Tool {
 			},
 		})
 	}
-	return tools
+	return append(tools, x.mcpChains(dir, write)...)
 }
 
 func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, steps int, write bool) (string, error) {

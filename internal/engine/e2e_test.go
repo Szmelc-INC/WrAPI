@@ -47,7 +47,7 @@ box.addEventListener('keydown', e => {
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
-      ? '<p>Hi  <strong> bold</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      ? '<p>Hi  <strong> <b>bo</b>ld</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
       : text.includes('alpha') ? 'ALPHA' : text, 300);
   }, 800);
 });

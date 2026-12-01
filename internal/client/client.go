@@ -31,6 +31,9 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
+// ErrBusy means that another conversation uses the only chat of a site.
+var ErrBusy = errors.New("another agent is using")
+
 // ErrUnreachable means that no server answers.
 var ErrUnreachable = errors.New("is the server running? `wrapi serve` or `wrapi start`")
 
@@ -152,6 +155,7 @@ type Driver struct {
 	LastError string   `json:"last_error,omitempty"`
 	AvgMS     int      `json:"avg_ms,omitempty"`
 	Members   []string `json:"members,omitempty"` // of the pool
+	Kind      string   `json:"kind,omitempty"`    // "chain" for chains offered as models
 }
 
 // Drivers lists the installed sites; the pool is among them.
@@ -166,7 +170,9 @@ func (c *Client) Drivers(ctx context.Context) ([]Driver, error) {
 	}
 	list := make([]Driver, 0, len(out.Data))
 	for _, d := range out.Data {
-		list = append(list, d.Wrapi)
+		if d.Wrapi.Kind == "" {
+			list = append(list, d.Wrapi)
+		}
 	}
 	return list, nil
 }

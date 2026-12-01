@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
@@ -36,6 +37,7 @@ type Options struct {
 	Token    string         // bearer token; empty disables the check
 	Profiles *profile.Store // for switching profiles by name
 	Pool     []string       // drivers behind the name "pool"
+	Chains   *Chains        // nil: no chains as models
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -212,6 +214,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			"wrapi": d,
 		})
 	}
+	data = append(data, s.chainModels()...)
 	respondJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
@@ -236,6 +239,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return m.Role == "user" && strings.TrimSpace(string(m.Content)) != ""
 	}) {
 		respondError(w, http.StatusBadRequest, "no user message found")
+		return
+	}
+	if req.Model = strings.TrimPrefix(req.Model, "wrapi/"); strings.HasPrefix(req.Model, chainPrefix) {
+		s.handleChainModel(w, r, req)
 		return
 	}
 	tools := req.Tools
@@ -718,7 +725,10 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func respondErr(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
+	var api *client.Error // from a step of a chain
 	switch {
+	case errors.As(err, &api):
+		status = api.Status
 	case errors.Is(err, engine.ErrBlocked):
 		status = http.StatusForbidden
 	case errors.Is(err, engine.ErrLoggedOut):

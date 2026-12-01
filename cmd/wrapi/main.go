@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/chain"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -58,6 +59,7 @@ func commands() []command {
 		{gTalk, "ask", "PROMPT…", "one-shot query without context (`-` reads stdin)", askCmd, nil, true},
 		{gTalk, "chat", "", "interactive chat over one conversation", chatCmd, nil, false},
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
+		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "TASK…", "let the AI work on a directory: read, edit and run things (`-` reads stdin)", agentCmd, nil, true},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
@@ -155,10 +157,12 @@ func fatal(err error) {
 		os.Exit(2)
 	}
 	switch {
-	case errors.Is(err, agent.ErrSteps):
+	case errors.Is(err, agent.ErrSteps), errors.Is(err, chain.ErrBudget), errors.Is(err, errStopped):
 		os.Exit(exitSteps)
-	case errors.Is(err, agent.ErrConfused):
+	case errors.Is(err, agent.ErrConfused), errors.Is(err, chain.ErrExpect):
 		os.Exit(exitConfused)
+	case errors.Is(err, chain.ErrStuck):
+		os.Exit(exitStuck)
 	}
 	os.Exit(1)
 }
@@ -226,6 +230,9 @@ func (x *cli) help() {
 	fmt.Fprintf(w, "%s %s %s\n\n  %s\n", paint(cAccB, "wrapi"), paint(cBold, x.cmd.name), paint(cDim, strings.TrimSpace("[flags] "+x.cmd.args)), x.cmd.summary)
 	if x.cmd.name == "profile" {
 		profileHelp(w)
+	}
+	if x.cmd.name == "chain" {
+		chainHelp(w)
 	}
 	if x.cmd.name == "daemon" {
 		daemonHelp(w)
