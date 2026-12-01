@@ -35,6 +35,9 @@ type FollowupSpec struct {
 	SendButton string `json:"send_button,omitempty"`
 	// FocusClick clicks the composer before typing (mirrors a human).
 	FocusClick bool `json:"focus_click"`
+	// MaxChars is the longest message the composer takes, in UTF-16 units
+	// (0: unknown). Sites tend to cut longer ones silently.
+	MaxChars int `json:"max_chars,omitempty"`
 }
 
 // CleanupSpec strips boilerplate from the extracted answer.
@@ -58,6 +61,9 @@ type Spec struct {
 	LoginHint    string       `json:"login_hint,omitempty"`     // shown by `wrapi login`
 	// LoggedOutSelector is visible only while a login is required.
 	LoggedOutSelector string `json:"logged_out_selector,omitempty"`
+	// Opener is a short first message for sites that treat a long one as a
+	// web search; `wrapi agent` sends it before the task.
+	Opener string `json:"opener,omitempty"`
 	// GuardJS (() => bool) must confirm that the AI conversation is the open
 	// one before anything is typed or sent.
 	GuardJS string `json:"guard_js,omitempty"`

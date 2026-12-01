@@ -1,0 +1,172 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Sandbox runs commands in bubblewrap: the directory is the only writable
+// place, the home directory is not there, and neither is the network unless
+// Net is set. Commands come from a web AI that may have read hostile text.
+type Sandbox struct {
+	Net     bool
+	RO      []string // extra read-only directories, e.g. toolchains
+	Timeout time.Duration
+
+	bin string
+}
+
+// etcFiles are the parts of /etc that programs need; the rest stays out.
+var etcFiles = []string{
+	"alternatives", "ca-certificates", "fonts", "group", "hosts", "java-openjdk", "ld.so.cache",
+	"ld.so.conf", "ld.so.conf.d", "localtime", "nsswitch.conf", "passwd", "pki",
+	"protocols", "resolv.conf", "services", "ssl", "static",
+}
+
+// Check finds bubblewrap and makes sure it works here.
+func (s *Sandbox) Check(ctx context.Context) error {
+	bin, err := exec.LookPath("bwrap")
+	if err != nil {
+		return errors.New("bubblewrap (bwrap) is not installed")
+	}
+	s.bin = bin
+	dir, err := os.MkdirTemp("", "wrapi-sandbox")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	out, code, err := s.run(ctx, dir, false, nil, "true")
+	if err == nil && code != 0 {
+		err = errors.New(strings.TrimSpace(out))
+	}
+	if err != nil {
+		return fmt.Errorf("bubblewrap does not work here: %w", err)
+	}
+	return nil
+}
+
+func (s *Sandbox) args(dir string, readOnly bool, mask []string) []string {
+	const home = "/tmp/home"
+	a := []string{
+		"--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
+		"--setenv", "PATH", strings.Join(append(s.binDirs(), "/usr/local/bin", "/usr/bin", "/bin", "/run/current-system/sw/bin"), ":"),
+		"--setenv", "HOME", home, "--setenv", "LANG", "C.UTF-8", "--setenv", "TERM", "dumb",
+		"--setenv", "NO_COLOR", "1", "--setenv", "CI", "1", "--setenv", "PAGER", "cat",
+		"--ro-bind", "/usr", "/usr",
+		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", home,
+	}
+	if s.Net {
+		a = append(a, "--share-net")
+	}
+	for _, p := range []string{"/bin", "/sbin", "/lib", "/lib64"} {
+		if to, err := os.Readlink(p); err == nil {
+			a = append(a, "--symlink", to, p)
+		} else {
+			a = append(a, "--ro-bind-try", p, p)
+		}
+	}
+	for _, p := range []string{"/nix", "/run/current-system"} {
+		a = append(a, "--ro-bind-try", p, p)
+	}
+	for _, f := range etcFiles {
+		a = append(a, "--ro-bind-try", "/etc/"+f, "/etc/"+f)
+	}
+	for _, p := range s.RO {
+		a = append(a, "--ro-bind", p, p)
+	}
+	bind := "--bind"
+	if readOnly {
+		bind = "--ro-bind"
+	}
+	a = append(a, bind, dir, dir)
+	// Hooks and config in .git run outside the sandbox later.
+	if git := filepath.Join(dir, ".git"); exists(git) {
+		a = append(a, "--ro-bind", git, git)
+	}
+	for _, p := range mask {
+		a = append(a, "--ro-bind", "/dev/null", p)
+	}
+	return append(a, "--chdir", dir)
+}
+
+// binDirs are the bin directories of the extra read-only directories.
+func (s *Sandbox) binDirs() []string {
+	var out []string
+	for _, p := range s.RO {
+		if filepath.Base(p) == "bin" {
+			out = append(out, p)
+		} else if b := filepath.Join(p, "bin"); exists(b) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// run executes a shell script and returns its combined output.
+func (s *Sandbox) run(ctx context.Context, dir string, readOnly bool, mask []string, script string) (string, int, error) {
+	timeout := s.Timeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	tctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, s.bin, append(s.args(dir, readOnly, mask), "--", "/bin/sh", "-c", script)...)
+	// Killing bwrap ends its PID namespace; do not wait for stray pipes.
+	cmd.WaitDelay = 2 * time.Second
+	var out capped
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return "", 0, ctx.Err()
+	}
+	if tctx.Err() != nil {
+		return out.String() + fmt.Sprintf("\n[killed after %s]", timeout), 124, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return out.String(), exit.ExitCode(), nil
+	}
+	return out.String(), 0, err
+}
+
+// capped keeps the beginning and the end of a long output.
+type capped struct {
+	head, tail bytes.Buffer
+	dropped    int
+}
+
+const capHalf = 32 << 10
+
+func (c *capped) Write(p []byte) (int, error) {
+	n := len(p)
+	if room := capHalf - c.head.Len(); room > 0 {
+		k := min(room, len(p))
+		c.head.Write(p[:k])
+		p = p[k:]
+	}
+	c.tail.Write(p)
+	if over := c.tail.Len() - capHalf; over > 0 {
+		c.tail.Next(over)
+		c.dropped += over
+	}
+	return n, nil
+}
+
+func (c *capped) String() string {
+	if c.dropped == 0 {
+		return c.head.String() + c.tail.String()
+	}
+	return fmt.Sprintf("%s\n[… %d bytes left out …]\n%s", c.head.String(), c.dropped, c.tail.String())
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}

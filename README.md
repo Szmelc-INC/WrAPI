@@ -39,6 +39,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
 | `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`) |
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out |
+| `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi profile …`  | browser profiles and caches, see below |
 | `wrapi drivers`    | list site drivers |
@@ -70,6 +71,51 @@ or your own are left alone). It is not tied to the desktop session, and:
 With Xvfb installed (Arch: `xorg-server-xvfb`) the browser has **no window at
 all**: see [Window modes](#window-modes). Logging in works the same way, from
 a picture: `wrapi login meta-ai --qr qr.png`.
+
+## The agent
+
+`wrapi agent` is a small, scriptable harness: the web AI gets a task and a
+directory, replies with actions, and receives the real results until it
+reports the task done.
+
+```sh
+wrapi agent -C ~/src/app "Make the failing tests pass, then run them"
+wrapi agent -driver meta-ai -read-only "Explain how the config is loaded"
+wrapi agent -json - < task.txt | jq -r 'select(.type=="done").text'
+```
+
+Progress goes to stderr, the summary to stdout; `-q` drops the progress and
+`-json` prints one event per line instead. Exit status: `0` done, `1` error,
+`2` usage, `3` step limit (`-steps`) or `-timeout` reached, `4` the model does
+not follow the protocol.
+
+| Action | |
+|--------|-|
+| `@list` `@read` `@search` | look around (line ranges, regular expressions) |
+| `@write` `@edit` | replace a file, or exact lines of it |
+| `@run` | shell commands in the sandbox |
+| `@done` | finish with a summary |
+
+An action is a fenced block: `@tool argument` on the first line, the raw body
+below. There is no JSON to escape, which such models often get wrong;
+only code fences inside a body are written as `@@@`.
+Messages stay below each site's limit and long results are shortened.
+
+**Limits on what it can do.** The model is a web AI and may act on hostile
+text it reads, so:
+
+- files are confined to the directory; `..` and symlinks do not lead out.
+  `.git` and files that usually hold secrets (`.env`, keys, …) are off limits;
+- commands run in bubblewrap: no network, no home directory, no environment
+  variables, only the directory is writable (`.git` read-only), with a time
+  limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off;
+- `-net` gives commands the network **including services on this machine**,
+  the WRAPI API among them: set a `token` first;
+- **everything the model reads is sent to Google or Meta.** Do not point it
+  at code or data that must not leave the machine;
+- what it wrote runs with your rights once *you* run it: review it first.
+
+Sites allow a limited rate; Meta AI has one chat, so one agent at a time.
 
 ## Profiles and cache
 
@@ -197,6 +243,7 @@ Answer shape (native):
 
 Errors are `{"error": "…"}`: `401` the site needs a login (or the token is
 wrong), `403` bot wall or refused origin, `404` unknown session or driver,
+`413` prompt above the site's limit, `502` the site did not take the prompt,
 `409` conflict (conversation belongs to another driver, requests still
 running, profile in use), `503` browser stopped, `504` timeout.
 
@@ -260,6 +307,8 @@ How the pieces map to behaviour:
 |-------|--------------|
 | `start.strategy` | `url` = search-style site (prompt in URL); `input` = open page, click `open_selector`, type the prompt (chat sites like WhatsApp) |
 | `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
+| `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
+| `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
 | `single_tab` | all conversations share one tab (sites that allow only one) |
 | `logged_out_selector` | visible while a login is needed → immediate, clear error |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |
@@ -354,6 +403,7 @@ adjust the selectors in `drivers/google-ai-mode.json`.
 
 ```
 cmd/wrapi/          CLI: server, client, profile manager, completions
+internal/agent/     the agent: protocol, file access, sandbox
 drivers/            bundled site drivers (JSON, compiled in)
 internal/driver/    driver specs and registry
 internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland

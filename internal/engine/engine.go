@@ -39,6 +39,10 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict marks requests that contradict the current state.
 	ErrConflict = errors.New("conflict")
+	// ErrNotSubmitted means the site did not take the prompt.
+	ErrNotSubmitted = errors.New("the prompt was not submitted")
+	// ErrTooLong marks prompts above the site's limit.
+	ErrTooLong = errors.New("the prompt is too long")
 	// ErrBadMode marks unknown window modes.
 	ErrBadMode = errors.New("invalid mode")
 	// ErrStopped is returned while the browser was stopped on purpose.

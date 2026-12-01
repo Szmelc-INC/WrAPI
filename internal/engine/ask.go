@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"wrapi/internal/driver"
@@ -273,6 +274,9 @@ func (r *run) resume() error {
 // sendPrompt types the prompt into the composer, submits it and waits
 // until the site accepted it.
 func (r *run) sendPrompt() error {
+	if n, limit := len(utf16.Encode([]rune(r.prompt))), r.spec.Followup.MaxChars; limit > 0 && n > limit {
+		return fmt.Errorf("%s: %w: %d characters, the site takes %d", r.spec.ID, ErrTooLong, n, limit)
+	}
 	r.before = r.state()
 	r.beforePane = r.evalString(r.spec.PaneTextJS)
 	r.turns = r.countTurns()
@@ -283,7 +287,7 @@ func (r *run) sendPrompt() error {
 		return err
 	}
 	if !r.waitSubmitted(r.remaining() / 3) {
-		return fmt.Errorf("%s: the prompt was not submitted (no new turn appeared)", r.spec.ID)
+		return fmt.Errorf("%s: %w (no new turn appeared)", r.spec.ID, ErrNotSubmitted)
 	}
 	return nil
 }

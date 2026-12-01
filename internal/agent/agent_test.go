@@ -1,0 +1,236 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParse(t *testing.T) {
+	const f = "```"
+	for _, c := range []struct {
+		name, in string
+		want     []Action
+		cut      bool
+	}{
+		{"prose around", "Sure!\n" + f + "text\n@read a.go 1-5\n" + f + "\nok", []Action{{"read", "a.go 1-5", ""}}, false},
+		{"raw body", f + "\n@write a b.txt\nx \"q\" \\n\n\n  @done\n" + f, []Action{{"write", "a b.txt", "x \"q\" \\n\n\n  @done"}}, false},
+		{"inline command", f + "\n@run make test\n" + f, []Action{{"run", "", "make test"}}, false},
+		{"several", f + "\n@list\n" + f + "\n" + f + "sh\n@run\nls\n" + f, []Action{{"list", "", ""}, {"run", "", "ls"}}, false},
+		{"longer fence", f + "`text\n@write r.md\n" + f + "sh\nls\n" + f + "\n" + f + "`", []Action{{"write", "r.md", f + "sh\nls\n" + f}}, false},
+		{"nested fence broke the block", f + "\n@write r.md\n" + f + "sh\nls\n" + f + "\nrest\n", []Action{{"write", "r.md", f + "sh\nls"}}, true},
+		{"stand-in fences", f + "\n@write r.md\n@@@sh\nls\n@@@\nx @@@\n" + f, []Action{{"write", "r.md", f + "sh\nls\n" + f + "\nx @@@"}}, false},
+		{"empty body", f + "\n@write r.md\n" + f + "\n# title\n", []Action{{"write", "r.md", ""}}, true},
+		{"empty file", f + "\n@write __init__.py\n" + f, []Action{{"write", "__init__.py", ""}}, false},
+		{"indented", "1. x\n   " + f + "\n   @write a\n   p:\n     q\n   " + f, []Action{{"write", "a", "p:\n  q"}}, false},
+		{"unclosed", f + "\n@write a\nhalf", nil, true},
+		{"no fence", "@read main.go", []Action{{"read", "main.go", ""}}, false},
+		{"no fence, body tool", "@run rm -rf x", nil, false},
+		{"not an action", f + "python\n@decorator\ndef f(): pass\n" + f, nil, false},
+	} {
+		got, cut := parse(c.in)
+		if !reflect.DeepEqual(got, c.want) || cut != c.cut {
+			t.Errorf("%s: %q, cut %v", c.name, got, cut)
+		}
+	}
+}
+
+func workspace(t *testing.T) *Workspace {
+	t.Helper()
+	w, err := OpenWorkspace(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	return w
+}
+
+func TestWorkspace(t *testing.T) {
+	w := workspace(t)
+	outside := filepath.Join(t.TempDir(), "outside")
+	put := func(p, text string) {
+		p = filepath.Join(w.Dir, p)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(to, p string) {
+		if err := os.Symlink(to, filepath.Join(w.Dir, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(outside, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put("a.txt", "one\ntwo\nthree")
+	put(".env", "SECRET=1")
+	put(".git/config", "x")
+	link(outside, "link")
+	link(filepath.Dir(outside), "dir")
+	link(".env", "innocent")
+	link(".git", "g")
+	do := func(tool, arg, body string) (string, error) {
+		return w.Do(context.Background(), Action{tool, arg, body})
+	}
+	for _, p := range []string{"../x", "/etc/passwd", "link", "dir/outside", "dir/new", ".env", "innocent", ".git/config", "g/config", "sub/.git/hooks/pre-commit", "deploy.pem"} {
+		if out, err := do("read", p, ""); err == nil {
+			t.Errorf("read %s: %q", p, out)
+		}
+		if _, err := do("write", p, "x"); err == nil {
+			t.Errorf("write %s succeeded", p)
+		}
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "private" {
+		t.Fatalf("outside file changed: %q", b)
+	}
+	if out, err := do("search", "SECRET|private", ""); err != nil || out != "no matches" {
+		t.Errorf("search: %q %v", out, err)
+	}
+	for _, c := range [][3]string{
+		{"read", "a.txt 2-3", "[lines 2-3 of 3]\ntwo\nthree"},
+		{"read", "a.txt 2", "[lines 2-2 of 3]\ntwo"},
+		{"read", "a.txt 2-", "[lines 2-3 of 3]\ntwo\nthree"},
+		{"read", filepath.Join(w.Dir, "a.txt"), "one\ntwo\nthree"},
+		{"search", "^t", "a.txt:2: two\na.txt:3: three"},
+	} {
+		if out, err := do(c[0], c[1], ""); err != nil || out != c[2] {
+			t.Errorf("%s %s: %q %v", c[0], c[1], out, err)
+		}
+	}
+	for _, c := range []struct{ body, want string }{
+		{"<<<<\ntwo\n====\n2\n2b\n>>>>\n<<<<\nthree\n====\n3\n>>>>", "one\n2\n2b\n3\n"},
+		{"<<<<\n2b\n====\n>>>>", "one\n2\n3\n"},
+		{"<<<<\nne\n====\nx\n>>>>", ""}, // part of a line
+		{"<<<<\none\n====\nx", ""},
+	} {
+		before, _ := os.ReadFile(filepath.Join(w.Dir, "a.txt"))
+		_, err := do("edit", "a.txt", c.body)
+		after, _ := os.ReadFile(filepath.Join(w.Dir, "a.txt"))
+		if c.want == "" && (err == nil || string(after) != string(before)) || c.want != "" && (err != nil || string(after) != c.want) {
+			t.Errorf("edit %q: %q %v", c.body, after, err)
+		}
+	}
+	w.ReadOnly = true
+	if _, err := do("write", "new", "x"); err == nil {
+		t.Error("write in read-only mode")
+	}
+	for _, d := range []string{"/", os.Getenv("HOME"), "/tmp"} {
+		if _, err := OpenWorkspace(d); err == nil {
+			t.Errorf("%q accepted as a workspace", d)
+		}
+	}
+}
+
+func TestSandbox(t *testing.T) {
+	w := workspace(t)
+	s := &Sandbox{Timeout: 3 * time.Second}
+	if err := s.Check(context.Background()); err != nil {
+		if os.Getenv("WRAPI_E2E") != "" {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	w.Sandbox = s
+	for _, f := range []string{".env", ".git/config"} {
+		p := filepath.Join(w.Dir, f)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte("SECRET"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("WRAPI_TEST_TOKEN", "SECRET")
+	for _, c := range []struct {
+		script, want string
+		fails        bool
+	}{
+		{"echo hi > f && cat f", "hi", false},
+		{"cat .env; env | grep -c SECRET", "0", true},
+		{"echo x > .git/config", "", true},
+		{"touch /usr/x", "", true},
+		{"ls -A " + os.Getenv("HOME"), "", true},
+		{"cat /proc/net/dev | grep -c eth0\\|wlan0\\|enp", "0", true},
+		{"sleep 30", "killed after", true},
+		{"exit 7", "exit code 7", true},
+	} {
+		out, err := w.run(context.Background(), c.script)
+		if err != nil {
+			out = err.Error()
+		}
+		if (err != nil) != c.fails || !strings.Contains(out, c.want) || strings.Contains(out, "SECRET") {
+			t.Errorf("%s: %q, failed %v", c.script, out, err != nil)
+		}
+	}
+	w.ReadOnly = true
+	if _, err := w.run(context.Background(), "touch new"); err == nil {
+		t.Error("a command wrote in read-only mode")
+	}
+}
+
+// script is a model that replies from a list.
+type script struct {
+	replies  []string
+	prompts  []string
+	restarts int
+}
+
+func (s *script) Restart(context.Context) error { s.restarts++; return nil }
+
+func (s *script) Send(_ context.Context, p string) (Reply, error) {
+	s.prompts = append(s.prompts, p)
+	r := s.replies[min(len(s.prompts), len(s.replies))-1]
+	return Reply{Text: strings.ReplaceAll(r, "'''", "```")}, nil
+}
+
+func TestRun(t *testing.T) {
+	w := workspace(t)
+	m := &script{replies: []string{
+		"I will start.",
+		"'''\n@write a.txt\nhello\n'''\n'''\n@done\nfinished\n'''",
+		"'''\n@read missing\n'''\n'''\n@write b.txt\nx\n'''",
+		"'''\n@write big.txt\n" + strings.Repeat("zażółć 😀\n", 3000) + "'''\n'''\n@read big.txt\n'''\n'''\n@read a.txt\n'''",
+		"'''\n@done\nall good\n'''",
+	}}
+	a := &Agent{Model: m, Work: w, MaxSteps: 10, MaxPrompt: 3000}
+	sum, err := a.Run(context.Background(), "do it")
+	if err != nil || sum != "all good" {
+		t.Fatalf("%q %v", sum, err)
+	}
+	if exists(filepath.Join(w.Dir, "b.txt")) {
+		t.Error("an action after a failed one was carried out")
+	}
+	for i, p := range m.prompts {
+		if units(p) > 3000 {
+			t.Errorf("prompt %d has %d units", i, units(p))
+		}
+	}
+	for i, want := range []string{"TASK: do it", "no action", "@done was ignored", "not carried out", "RESULT @read a.txt OK\nhello"} {
+		if !strings.Contains(m.prompts[i], want) {
+			t.Errorf("prompt %d lacks %q: %s", i, want, m.prompts[i])
+		}
+	}
+
+	m = &script{replies: []string{"'''\n@read a.txt\n'''", "10 sites", "10 sites", "'''\n@done\nok\n'''"}}
+	a.Model = m
+	if sum, err := a.Run(context.Background(), "again"); err != nil || sum != "ok" || m.restarts != 1 ||
+		!strings.Contains(m.prompts[3], "TASK: again") || !strings.Contains(m.prompts[3], "@read a.txt OK") {
+		t.Errorf("stuck conversation: %q %v, %d restarts, %q", sum, err, m.restarts, m.prompts)
+	}
+
+	a.Model = &script{replies: []string{"no"}}
+	if _, err := a.Run(context.Background(), "x"); !errors.Is(err, ErrConfused) {
+		t.Errorf("confused model: %v", err)
+	}
+	a.Model = &script{replies: []string{"'''\n@list\n'''"}}
+	if _, err := a.Run(context.Background(), "x"); !errors.Is(err, ErrSteps) {
+		t.Errorf("endless model: %v", err)
+	}
+	if _, err := a.Run(context.Background(), strings.Repeat("x", 4000)); err == nil {
+		t.Error("task above the limit accepted")
+	}
+}

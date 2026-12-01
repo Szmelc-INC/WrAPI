@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"wrapi/internal/agent"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -55,6 +57,7 @@ func commands() []command {
 		{gTalk, "ask", "PROMPT…", "one-shot query without context (`-` reads stdin)", askCmd, nil, true},
 		{gTalk, "chat", "", "interactive chat over one conversation", chatCmd, nil, false},
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
+		{gTalk, "agent", "TASK…", "let the AI work on a directory: read, edit and run things (`-` reads stdin)", agentCmd, nil, true},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
 		{gSessions, "clear", "", "reset the current conversation", clearCmd, nil, false},
@@ -146,6 +149,12 @@ func fatal(err error) {
 	var u usageError
 	if errors.As(err, &u) {
 		os.Exit(2)
+	}
+	switch {
+	case errors.Is(err, agent.ErrSteps):
+		os.Exit(exitSteps)
+	case errors.Is(err, agent.ErrConfused):
+		os.Exit(exitConfused)
 	}
 	os.Exit(1)
 }

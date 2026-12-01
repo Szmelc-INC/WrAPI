@@ -16,7 +16,8 @@
     "input_selector": "#main [data-testid=\"conversation-compose-box-input\"]",
     "input_mode": "insert",
     "send_button": "#main button[data-testid=\"send\"], #main button[aria-label=\"Send\" i]",
-    "focus_click": true
+    "focus_click": true,
+    "max_chars": 60000
   },
   "guard_js": "() => { const t = document.querySelector('#main [data-testid=\"conversation-info-header-chat-title\"]'); const sub = document.querySelector('#main header [data-testid=\"chat-subtitle\"] [title]'); return !!t && t.innerText.trim() === 'Meta AI' && !!sub && sub.getAttribute('title').trim() === 'AI'; }",
   "consent_js": "() => { const names = ['use here', 'ok', 'got it', 'ok, got it', 'continue', 'not now', 'later']; for (const b of document.querySelectorAll('[role=\"dialog\"] button, [data-animate-modal-popup] button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n)) { b.click(); return n; } } return null; }",

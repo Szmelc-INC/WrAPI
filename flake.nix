@@ -12,14 +12,14 @@
         pkgs = import nixpkgs { inherit system; };
         wrapi = pkgs.buildGoModule {
           pname = "wrapi";
-          version = "0.6.0";
+          version = "0.7.0";
           src = self;
           # Dependencies are vendored in-repo (go mod vendor), so no
           # separate vendor hash is needed.
           vendorHash = null;
           subPackages = [ "cmd/wrapi" ];
           CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" "-X main.version=0.6.0" ];
+          ldflags = [ "-s" "-w" "-X main.version=0.7.0" ];
           nativeBuildInputs = [ pkgs.installShellFiles pkgs.makeWrapper ];
           postInstall = ''
             install -Dm644 -t $out/share/wrapi/drivers ${self}/drivers/*.json
@@ -27,8 +27,8 @@
             install -d $out/lib/systemd/user
             substitute ${./packaging/wrapi.service} $out/lib/systemd/user/wrapi.service \
               --replace-fail /usr/bin/wrapi $out/bin/wrapi
-            # Xvfb for the virtual mode.
-            wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver ]}
+            # Xvfb for the virtual mode, bubblewrap for `wrapi agent`.
+            wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver pkgs.bubblewrap ]}
             installShellCompletion --cmd wrapi \
               --bash <($out/bin/wrapi completion bash) \
               --zsh <($out/bin/wrapi completion zsh) \

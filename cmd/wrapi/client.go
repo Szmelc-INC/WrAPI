@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,18 @@ import (
 // request performs an API call; the caller closes the body. Error statuses
 // become errors carrying the server's message.
 func (x *cli) request(method, path string, body any) (*http.Response, error) {
+	return x.requestCtx(context.Background(), method, path, body)
+}
+
+// apiError is an error status of the server.
+type apiError struct {
+	status int
+	msg    string
+}
+
+func (e *apiError) Error() string { return e.msg }
+
+func (x *cli) requestCtx(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -31,7 +44,7 @@ func (x *cli) request(method, path string, body any) (*http.Response, error) {
 		}
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequest(method, "http://"+x.addr+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+x.addr+path, rd)
 	if err != nil {
 		return nil, err
 	}
@@ -41,6 +54,9 @@ func (x *cli) request(method, path string, body any) (*http.Response, error) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("%w (is the server running? `wrapi serve` or `wrapi start`)", err)
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -52,13 +68,17 @@ func (x *cli) request(method, path string, body any) (*http.Response, error) {
 		if json.Unmarshal(raw, &e) != nil || e.Error == "" {
 			e.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(raw))
 		}
-		return nil, errors.New(e.Error)
+		return nil, &apiError{resp.StatusCode, e.Error}
 	}
 	return resp, nil
 }
 
 func (x *cli) call(method, path string, body, out any) error {
-	resp, err := x.request(method, path, body)
+	return x.callCtx(context.Background(), method, path, body, out)
+}
+
+func (x *cli) callCtx(ctx context.Context, method, path string, body, out any) error {
+	resp, err := x.requestCtx(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
