@@ -10,8 +10,10 @@
   "followup": {
     "input_selector": "textarea:visible",
     "input_mode": "insert",
-    "focus_click": true
+    "focus_click": true,
+    "send_button": "button[class*=\"ai-chat_sendButton\"]:not([disabled])"
   },
+  "guard_js": "() => { const t = document.querySelector('textarea'); return !!t && Object.keys(t).some(k => k.startsWith('__react')); }",
   "limit_selector": ".ReactModal__Content:has-text(\"Create an Account\")",
   "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"use necessary cookies only\", \"allow essential cookies\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\", \"got it\", \"reject non-essential cookies\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
   "state_js": "() => chat({\"user\": \"[class*=\\\"ai-chat_user__\\\"]\", \"ai\": \"[class*=\\\"ai-chat_assistant__\\\"] [class*=\\\"ai-chat_content__\\\"]\"})",
