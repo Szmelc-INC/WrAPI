@@ -80,6 +80,9 @@ func (x *cli) ensureServer() {
 }
 
 func schema(required []string, props map[string]any) map[string]any {
+	if required == nil {
+		required = []string{} // clients refuse null
+	}
 	return map[string]any{"type": "object", "properties": props, "required": required}
 }
 
