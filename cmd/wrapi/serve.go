@@ -9,9 +9,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
 	"wrapi/internal/server"
@@ -81,6 +83,7 @@ func serveCmd(x *cli) error {
 	timeout := fs.Duration("timeout", envDur("WRAPI_TIMEOUT", 90*time.Second), "default request timeout")
 	driversDir := fs.String("drivers", os.Getenv("WRAPI_DRIVERS_DIR"), "extra driver specs `directory`")
 	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id (default google-ai)")
+	pool := fs.String("pool", envStr("WRAPI_POOL", server.DefaultPool), "`drivers` that the name \"pool\" stands for, in order of preference")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -137,9 +140,23 @@ func serveCmd(x *cli) error {
 	}
 	fmt.Fprintf(os.Stderr, "wrapi: serving on %s (window=%s, profile=%s at %s)\n", ln.Addr(), *mode, name, dir)
 
+	var members []string
+	for _, id := range strings.Split(*pool, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			members = append(members, id)
+		}
+	}
+	// Chains ask this server like any other client.
+	self := &client.Client{Addr: loopbackAddr(ln.Addr()), Token: token}
+	chains := &server.Chains{Library: library(""), Open: opener(self)}
+	api, err := server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains})
+	if err != nil {
+		_ = e.Close()
+		return err
+	}
 	base, cancelRequests := context.WithCancel(context.Background())
 	srv := &http.Server{
-		Handler:           server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store}),
+		Handler:           api,
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return base },
 	}
@@ -163,4 +180,13 @@ func serveCmd(x *cli) error {
 		err = nil
 	}
 	return err
+}
+
+// loopbackAddr is how this process reaches its own listener.
+func loopbackAddr(a net.Addr) string {
+	host, port, err := net.SplitHostPort(a.String())
+	if ip := net.ParseIP(host); err == nil && ip != nil && ip.IsUnspecified() {
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return a.String()
 }

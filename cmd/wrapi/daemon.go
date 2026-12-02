@@ -201,7 +201,7 @@ func installUnit() error {
 // unitFor is the unit running exe.
 func unitFor(exe string) string {
 	quoted := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(exe) + `"`
-	return strings.Replace(packaging.Unit, packaging.UnitExec, quoted, 1)
+	return strings.ReplaceAll(packaging.Unit, packaging.UnitExec, quoted)
 }
 
 func systemctl(args ...string) (string, error) {

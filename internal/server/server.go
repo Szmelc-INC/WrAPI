@@ -15,12 +15,17 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
+
+	pw "github.com/mxschmitt/playwright-go"
 )
 
 // maxBody bounds request bodies.
@@ -31,6 +36,8 @@ type Options struct {
 	Timeout  time.Duration  // default per-request timeout
 	Token    string         // bearer token; empty disables the check
 	Profiles *profile.Store // for switching profiles by name
+	Pool     []string       // drivers behind the name "pool"
+	Chains   *Chains        // nil: no chains as models
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -39,13 +46,17 @@ type Server struct {
 	opt Options
 	mux *http.ServeMux
 
+	health  *health
 	started time.Time
 }
 
 // New builds the handler set. All endpoints speak JSON (except the debug
 // screenshot/HTML ones, which return raw bytes).
-func New(e *engine.Engine, opt Options) *Server {
-	s := &Server{eng: e, opt: opt, mux: http.NewServeMux(), started: time.Now()}
+func New(e *engine.Engine, opt Options) (*Server, error) {
+	if err := checkPool(e.Drivers(), opt.Pool); err != nil {
+		return nil, err
+	}
+	s := &Server{eng: e, opt: opt, mux: http.NewServeMux(), health: newHealth(), started: time.Now()}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	// OpenAI-compatible surface.
 	s.mux.HandleFunc("GET /v1/models", s.handleModels)
@@ -66,12 +77,28 @@ func New(e *engine.Engine, opt Options) *Server {
 	s.mux.HandleFunc("POST /v1/profile", s.handleProfileSwitch)
 	s.mux.HandleFunc("GET /v1/screenshot", s.handleScreenshot)
 	s.mux.HandleFunc("GET /v1/page.html", s.handlePageHTML)
-	return s
+	return s, nil
 }
+
+// timeout is the time limit of a request that asks for the given seconds.
+func (s *Server) timeout(seconds int) time.Duration {
+	if seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	return s.opt.Timeout
+}
+
+// openAIWriter marks replies that need the OpenAI error shape.
+type openAIWriter struct{ http.ResponseWriter }
+
+func (w openAIWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // ServeHTTP guards the API: it controls logged-in browser sessions, so web
 // pages the user happens to visit must not reach it (CSRF, DNS rebinding).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/v1/chat/completions" {
+		w = openAIWriter{w}
+	}
 	if msg := s.reject(r); msg != "" {
 		respondError(w, http.StatusForbidden, msg)
 		return
@@ -121,8 +148,11 @@ func loopback(host string) bool {
 // --- OpenAI-compatible ---
 
 type chatMessage struct {
-	Role    string      `json:"role"`
-	Content chatContent `json:"content"`
+	Role       string      `json:"role"`
+	Content    chatContent `json:"content"`
+	Name       string      `json:"name"`
+	ToolCalls  []toolCall  `json:"tool_calls"`
+	ToolCallID string      `json:"tool_call_id"`
 }
 
 // chatContent accepts both a plain string and the content-parts array.
@@ -153,22 +183,38 @@ func (c *chatContent) UnmarshalJSON(b []byte) error {
 }
 
 type chatRequest struct {
-	Model    string        `json:"model"`
-	Messages []chatMessage `json:"messages"`
-	Stream   bool          `json:"stream"`
-	Session  string        `json:"session"` // WRAPI extension: conversation to use
+	Model         string          `json:"model"`
+	Messages      []chatMessage   `json:"messages"`
+	Stream        bool            `json:"stream"`
+	Tools         []toolDef       `json:"tools"`
+	ToolChoice    json.RawMessage `json:"tool_choice"`
+	StreamOptions struct {
+		IncludeUsage bool `json:"include_usage"`
+	} `json:"stream_options"`
+	// WRAPI extensions: the conversation to use, and a time limit.
+	Session  string `json:"session"`
+	TimeoutS int    `json:"timeout_s"`
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	drivers := s.eng.Drivers().List()
 	data := make([]map[string]any, 0, len(drivers))
+	if len(s.opt.Pool) > 0 {
+		drivers = append(drivers, map[string]any{
+			"id": PoolID, "label": "first usable of " + strings.Join(s.opt.Pool, ", "), "default": false, "members": s.opt.Pool,
+		})
+	}
 	for _, d := range drivers {
+		if id, _ := d["id"].(string); id != PoolID {
+			s.health.describe(id, d)
+		}
 		data = append(data, map[string]any{
 			"id": d["id"], "object": "model",
 			"created": 1730000000, "owned_by": "wrapi",
 			"wrapi": d,
 		})
 	}
+	data = append(data, s.chainModels()...)
 	respondJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
@@ -189,58 +235,61 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	last := -1
-	for i, m := range req.Messages {
-		if m.Role == "user" && strings.TrimSpace(string(m.Content)) != "" {
-			last = i
-		}
-	}
-	if last < 0 {
+	if !slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
+		return m.Role == "user" && strings.TrimSpace(string(m.Content)) != ""
+	}) {
 		respondError(w, http.StatusBadRequest, "no user message found")
 		return
+	}
+	if req.Model = strings.TrimPrefix(req.Model, "wrapi/"); strings.HasPrefix(req.Model, chainPrefix) {
+		s.handleChainModel(w, r, req)
+		return
+	}
+	tools := req.Tools
+	if string(req.ToolChoice) == `"none"` {
+		tools = nil
 	}
 
 	// An explicit session keeps site-side context via follow-ups; without
 	// one the transcript is flattened into a one-shot conversation.
-	var sess *engine.Session
-	var err error
-	if req.Session != "" {
-		sess, err = s.eng.Session(req.Session, modelDriver(req.Model))
-	} else {
-		sess, err = s.eng.Ephemeral(modelDriver(req.Model))
-	}
-	if err != nil {
-		respondErr(w, err)
-		return
-	}
-	defer s.eng.Discard(sess)
-	prompt := string(req.Messages[last].Content)
-	if sess.Turns() == 0 && len(req.Messages) > 1 {
-		prompt = flattenTranscript(req.Messages)
+	prompt := ""
+	job := request{
+		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model),
+		mode: engine.Auto, timeout: s.timeout(req.TimeoutS),
+		prompt: func(sess *engine.Session) string {
+			prompt = chatPrompt(req.Messages, sess.Turns() > 0, tools, req.ToolChoice)
+			return prompt
+		},
 	}
 
 	created := time.Now().Unix()
-	id := fmt.Sprintf("chatcmpl-%s-%d", sess.ID, time.Now().UnixNano())
-	model := "wrapi/" + sess.Driver
-	extras := func(a *engine.Answer) map[string]any {
+	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
+	id := "chatcmpl-" + tag
+	extras := func(a *engine.Answer, sess *engine.Session) map[string]any {
 		return map[string]any{"sources": a.Sources, "url": a.URL, "session": sess.ID, "mode": a.Mode, "partial": a.Partial}
 	}
 
 	if !req.Stream {
-		a, err := s.eng.Ask(r.Context(), sess, engine.Auto, prompt, s.opt.Timeout, nil)
+		a, sess, err := s.ask(r.Context(), job)
 		if err != nil {
 			respondErr(w, err)
 			return
 		}
+		message := map[string]any{"role": "assistant", "content": a.Answer}
+		finish := finishReason(a)
+		if len(tools) > 0 {
+			if text, calls := parseCalls(a.Answer, tag, tools); len(calls) > 0 {
+				message["content"], message["tool_calls"], finish = nil, calls, "tool_calls"
+				if text != "" {
+					message["content"] = text
+				}
+			}
+		}
 		respondJSON(w, http.StatusOK, map[string]any{
-			"id": id, "object": "chat.completion", "created": created, "model": model,
-			"choices": []map[string]any{{
-				"index":         0,
-				"message":       map[string]any{"role": "assistant", "content": a.Answer},
-				"finish_reason": finishReason(a),
-			}},
-			"usage": roughUsage(prompt, a.Answer),
-			"wrapi": extras(a),
+			"id": id, "object": "chat.completion", "created": created, "model": "wrapi/" + sess.Driver,
+			"choices": []map[string]any{{"index": 0, "message": message, "finish_reason": finish}},
+			"usage":   roughUsage(prompt, a.Answer),
+			"wrapi":   extras(a, sess),
 		})
 		return
 	}
@@ -248,6 +297,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// The status line waits for the first text, so early failures still get
 	// a proper HTTP status.
 	out := &stream{w: w, contentType: "text/event-stream"}
+	model := "wrapi/" + strings.Join(expand(job.driver, s.opt.Pool), ",")
+	if job.driver == "" {
+		model = "wrapi"
+	}
 	chunk := func(delta map[string]any, finish any) map[string]any {
 		return map[string]any{
 			"id": id, "object": "chat.completion.chunk", "created": created, "model": model,
@@ -259,13 +312,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		out.write("data: " + string(b) + "\n\n")
 	}
 	first := true
-	a, err := s.eng.Ask(r.Context(), sess, engine.Auto, prompt, s.opt.Timeout, func(d string) {
-		delta := map[string]any{"content": d}
+	send := func(delta map[string]any) {
 		if first {
 			delta["role"], first = "assistant", false
 		}
 		sse(chunk(delta, nil))
-	})
+	}
+	if len(tools) == 0 {
+		job.onDelta = func(d string) { send(map[string]any{"content": d}) }
+	}
+	a, sess, err := s.ask(r.Context(), job)
 	if err != nil {
 		if !out.started {
 			respondErr(w, err)
@@ -275,11 +331,32 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		out.write("data: [DONE]\n\n")
 		return
 	}
+	model = "wrapi/" + sess.Driver
+	finish := finishReason(a)
+	if len(tools) > 0 {
+		// Whether text is a call shows only at its end.
+		text, calls := parseCalls(a.Answer, tag, tools)
+		if text != "" {
+			send(map[string]any{"content": text})
+		}
+		for i := range calls {
+			calls[i].Index = &i
+		}
+		if len(calls) > 0 {
+			send(map[string]any{"tool_calls": calls})
+			finish = "tool_calls"
+		}
+	}
 	// The final chunk carries WRAPI extras (sources etc.) as a non-standard
 	// field that OpenAI clients simply ignore.
-	fin := chunk(map[string]any{}, finishReason(a))
-	fin["wrapi"] = extras(a)
+	fin := chunk(map[string]any{}, finish)
+	fin["wrapi"] = extras(a, sess)
 	sse(fin)
+	if req.StreamOptions.IncludeUsage {
+		usage := chunk(nil, nil)
+		usage["choices"], usage["usage"] = []any{}, roughUsage(prompt, a.Answer)
+		sse(usage)
+	}
 	out.write("data: [DONE]\n\n")
 }
 
@@ -290,21 +367,70 @@ func finishReason(a *engine.Answer) string {
 	return "stop"
 }
 
-// flattenTranscript renders a multi-message transcript as a single prompt
-// for a fresh (context-free) query.
-func flattenTranscript(msgs []chatMessage) string {
+// chatPrompt is the text to send for a list of messages. A conversation that
+// goes on at the site gets only what the client added since the last answer.
+func chatPrompt(msgs []chatMessage, goesOn bool, tools []toolDef, choice json.RawMessage) string {
+	if goesOn {
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Role == "assistant" {
+				msgs = msgs[i+1:]
+				break
+			}
+		}
+		var added []chatMessage
+		for _, m := range msgs {
+			if m.Role == "user" || m.Role == "tool" {
+				added = append(added, m)
+			}
+		}
+		// Clients may repeat the whole history without its answers.
+		if len(added) > 0 && added[len(added)-1].Role == "user" {
+			return string(added[len(added)-1].Content)
+		}
+		if len(added) > 0 {
+			return transcript(added) + "\nContinue with the results above."
+		}
+	}
+	if len(msgs) == 1 && len(tools) == 0 {
+		return string(msgs[0].Content)
+	}
+	text := transcript(msgs)
+	if len(tools) > 0 {
+		text = toolPrompt(tools, choice) + "\n" + text
+	}
+	if msgs[len(msgs)-1].Role == "tool" {
+		return text + "\nUsing the conversation above as context, continue with the results of your calls."
+	}
+	return text + "\nUsing the conversation above as context, answer the last user message."
+}
+
+// transcript renders messages as text.
+func transcript(msgs []chatMessage) string {
 	var b strings.Builder
 	for _, m := range msgs {
 		switch m.Role {
 		case "system", "developer":
 			fmt.Fprintf(&b, "[Instructions] %s\n", m.Content)
 		case "assistant":
-			fmt.Fprintf(&b, "Assistant: %s\n", m.Content)
+			text := []string{string(m.Content)}
+			for _, c := range m.ToolCalls {
+				text = append(text, renderCall(c))
+			}
+			fmt.Fprintf(&b, "Assistant: %s\n", strings.TrimSpace(strings.Join(text, "\n")))
+		case "tool":
+			name := m.Name
+			for _, o := range msgs {
+				for _, c := range o.ToolCalls {
+					if c.ID == m.ToolCallID {
+						name = c.Function.Name
+					}
+				}
+			}
+			fmt.Fprintf(&b, "Result of %s: %s\n", name, m.Content)
 		default:
 			fmt.Fprintf(&b, "User: %s\n", m.Content)
 		}
 	}
-	b.WriteString("\nUsing the conversation above as context, answer the last user message.")
 	return b.String()
 }
 
@@ -339,26 +465,6 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, `field "prompt" is required`)
 			return
 		}
-		var sess *engine.Session
-		var err error
-		switch {
-		case req.Ephemeral && mode == engine.Fresh:
-			sess, err = s.eng.Ephemeral(req.Driver)
-		case mode == engine.Followup:
-			sess, err = s.eng.Find(req.Session)
-		default:
-			sess, err = s.eng.Session(req.Session, req.Driver)
-		}
-		if err != nil {
-			respondErr(w, err)
-			return
-		}
-		defer s.eng.Discard(sess)
-		timeout := s.opt.Timeout
-		if req.TimeoutS > 0 {
-			timeout = time.Duration(req.TimeoutS) * time.Second
-		}
-
 		start := time.Now()
 		out := &stream{w: w, contentType: "application/x-ndjson; charset=utf-8"}
 		line := func(v any) {
@@ -369,7 +475,11 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		if req.Stream {
 			onDelta = func(d string) { line(map[string]any{"delta": d}) }
 		}
-		a, err := s.eng.Ask(r.Context(), sess, mode, req.Prompt, timeout, onDelta)
+		a, sess, err := s.ask(r.Context(), request{
+			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode,
+			timeout: s.timeout(req.TimeoutS), onDelta: onDelta,
+			prompt: func(*engine.Session) string { return req.Prompt },
+		})
 		if err != nil {
 			if out.started {
 				line(map[string]any{"error": err.Error()})
@@ -594,9 +704,7 @@ func (s *stream) write(text string) {
 		s.w.Header().Set("Cache-Control", "no-cache")
 	}
 	_, _ = s.w.Write([]byte(text))
-	if f, ok := s.w.(http.Flusher); ok {
-		f.Flush()
-	}
+	_ = http.NewResponseController(s.w).Flush()
 }
 
 // decode reads a JSON body. An explicit non-JSON content type that browsers
@@ -617,7 +725,10 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func respondErr(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
+	var api *client.Error // from a step of a chain
 	switch {
+	case errors.As(err, &api):
+		status = api.Status
 	case errors.Is(err, engine.ErrBlocked):
 		status = http.StatusForbidden
 	case errors.Is(err, engine.ErrLoggedOut):
@@ -634,18 +745,33 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusBadGateway
 	case errors.Is(err, engine.ErrBadMode):
 		status = http.StatusBadRequest
-	case errors.Is(err, engine.ErrStopped):
+	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrUnavailable):
 		status = http.StatusServiceUnavailable
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, engine.ErrNoAnswer), errors.Is(err, pw.ErrTimeout):
 		status = http.StatusGatewayTimeout
 	}
 	if status >= 500 && !errors.Is(err, context.Canceled) {
 		log.Printf("request failed: %v", err)
 	}
+	var cooling *coolingError
+	if errors.As(err, &cooling) {
+		w.Header().Set("Retry-After", strconv.Itoa(int(cooling.wait.Seconds())+1))
+	}
 	respondError(w, status, err.Error())
 }
 
 func respondError(w http.ResponseWriter, status int, msg string) {
+	if _, ok := w.(openAIWriter); ok {
+		kind := "wrapi_error"
+		switch {
+		case status == http.StatusTooManyRequests:
+			kind = "rate_limit_error"
+		case status < 500:
+			kind = "invalid_request_error"
+		}
+		respondJSON(w, status, map[string]any{"error": map[string]any{"message": msg, "type": kind, "param": nil, "code": status}})
+		return
+	}
 	respondJSON(w, status, map[string]string{"error": msg})
 }
 

@@ -1,0 +1,787 @@
+package chain
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"wrapi/internal/agent"
+	"wrapi/internal/client"
+)
+
+// Chat is a conversation with a web AI that can move between sites.
+type Chat interface {
+	agent.Model
+	agent.Switcher
+	MaxPrompt() int
+	Driver() string
+	Close(keep bool)
+}
+
+// Event reports progress of a run.
+type Event struct {
+	Time  time.Time `json:"time"`
+	Type  string    `json:"type"` // step | result | skip | wait | note | round | done | error
+	Chain string    `json:"chain"`
+	Step  string    `json:"step,omitempty"`
+	Round int       `json:"round,omitempty"`
+	OK    bool      `json:"ok"`
+	Text  string    `json:"text,omitempty"`
+}
+
+// State is everything a run needs to go on after a restart.
+type State struct {
+	Asks   int    `json:"asks"` // messages sent so far
+	Memory string `json:"memory,omitempty"`
+	Frame  *Frame `json:"frame"`
+}
+
+// Frame is the position in one chain; the chains it uses have their own.
+type Frame struct {
+	Chain  string                    `json:"chain"`
+	Round  int                       `json:"round"` // from 1
+	Step   int                       `json:"step"`  // the next one
+	Values map[string]string         `json:"values"`
+	Prev   string                    `json:"prev"`
+	Last   string                    `json:"last,omitempty"`
+	Same   int                       `json:"same,omitempty"`  // equal results in a row
+	Items  map[int]string            `json:"items,omitempty"` // finished items of the step
+	Sub    map[string]*Frame         `json:"sub,omitempty"`   // chains the step uses
+	Pipe   map[string]map[int]string `json:"pipe,omitempty"`  // finished parts of "use: a+b"
+}
+
+// Runner carries out chains.
+type Runner struct {
+	Lib  *Library
+	Open func(ctx context.Context, driver string, timeout time.Duration) (Chat, error)
+	Work *agent.Workspace // nil: no directory
+	// Write lets steps save files and agents change them.
+	Write  bool
+	RunID  string
+	Driver string // overrides the drivers of the templates
+	// Rounds limits the rounds of the outermost chain (0: as it says).
+	Rounds int
+	// MaxAsks limits the messages of the run (0: no limit).
+	MaxAsks int
+	// Patience is how long to wait for sites that refuse (0: forever).
+	Patience time.Duration
+	OnEvent  func(Event)
+	// Save stores the state after every step.
+	Save func(*State) error
+
+	state *State
+	mu    sync.Mutex // guards state, with all its frames, and chats
+	chats map[string]*running
+	evMu  sync.Mutex                                       // one event at a time
+	wait  func(ctx context.Context, d time.Duration) error // for tests
+}
+
+// running is a conversation that steps share.
+type running struct {
+	Chat
+	turns int
+}
+
+var (
+	// ErrBudget means that the run used up its messages.
+	ErrBudget = errors.New("the message limit of the run is reached")
+	// ErrStuck means that rounds keep giving the same result.
+	ErrStuck = errors.New("no more progress")
+	// ErrExpect means that answers do not look as the template demands.
+	ErrExpect = errors.New("the answer is not as expected")
+)
+
+const (
+	memoryLimit    = 6000 // UTF-16 units kept for {{memory}}
+	defaultPrompt  = 8000
+	firstBackoff   = 30 * time.Second
+	longestBackoff = 30 * time.Minute
+	longestChat    = 20 // messages before a conversation starts over
+)
+
+// Start runs c from the beginning.
+func (r *Runner) Start(ctx context.Context, c *Chain, inputs map[string]string) (string, error) {
+	f, err := newFrame(c, inputs)
+	if err != nil {
+		return "", err
+	}
+	return r.Resume(ctx, c, &State{Frame: f})
+}
+
+// Resume runs c from where the state says.
+func (r *Runner) Resume(ctx context.Context, c *Chain, st *State) (string, error) {
+	if err := r.allowed(c); err != nil {
+		return "", err
+	}
+	r.state, r.chats = st, map[string]*running{}
+	if r.wait == nil {
+		r.wait = sleep
+	}
+	defer r.closeChats("")
+	if r.Rounds > 0 {
+		limited := *c
+		limited.Rounds = r.Rounds
+		c = &limited
+	}
+	out, _, err := r.chain(ctx, c, st.Frame, c.Name)
+	if serr := r.save(); err == nil {
+		err = serr
+	}
+	if err != nil {
+		r.event(Event{Type: "error", Chain: c.Name, Round: st.Frame.Round, Text: err.Error()})
+		return out, err
+	}
+	r.event(Event{Type: "done", Chain: c.Name, Round: st.Frame.Round, OK: true, Text: out})
+	return out, nil
+}
+
+// allowed refuses a run that would fail halfway for lack of permissions.
+func (r *Runner) allowed(c *Chain) error {
+	dir, write, _ := r.Lib.Needs(c)
+	switch {
+	case dir && r.Work == nil:
+		return fmt.Errorf("%s works on a directory: say which (-C DIR)", c.Name)
+	case write && !r.Write:
+		return fmt.Errorf("%s saves files: allow it (-write)", c.Name)
+	}
+	return nil
+}
+
+func newFrame(c *Chain, inputs map[string]string) (*Frame, error) {
+	f := &Frame{Chain: c.Name, Round: 1, Values: map[string]string{}}
+	known := map[string]bool{}
+	for i, in := range c.Inputs {
+		known[in.Name] = true
+		v, ok := inputs[in.Name]
+		if !ok && i == 0 {
+			v, ok = inputs["input"]
+		}
+		if !ok {
+			v = in.Default
+		}
+		if in.Required && strings.TrimSpace(v) == "" {
+			return nil, fmt.Errorf("%s: the input %q is missing", c.Name, in.Name)
+		}
+		f.Values[in.Name] = v
+	}
+	for k := range inputs {
+		if k != "input" && !known[k] {
+			return nil, fmt.Errorf("%s: there is no input %q", c.Name, k)
+		}
+	}
+	// The first input, whatever its name.
+	f.Values["input"] = f.Values[c.Inputs[0].Name]
+	f.Prev = f.Values["input"]
+	return f, nil
+}
+
+func (r *Runner) save() error {
+	if r.Save == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Save(r.state)
+}
+
+func (r *Runner) event(e Event) {
+	if r.OnEvent == nil {
+		return
+	}
+	e.Time = time.Now()
+	r.evMu.Lock()
+	defer r.evMu.Unlock()
+	r.OnEvent(e)
+}
+
+// chain runs the rounds of one chain. path tells its conversations apart
+// from those of other chains. ok is false when its rounds ended without what
+// it waits for.
+func (r *Runner) chain(ctx context.Context, c *Chain, f *Frame, path string) (out string, ok bool, err error) {
+	stuck := c.Stuck
+	for {
+		for f.Step < len(c.Steps) {
+			if err := ctx.Err(); err != nil {
+				return f.Prev, false, err
+			}
+			s := c.Steps[f.Step]
+			if s.When != nil && !s.When.holds(r.value(c, f, s.When.Name)) {
+				r.event(Event{Type: "skip", Chain: c.Name, Step: s.Name, Round: f.Round, OK: true})
+			} else if err := r.step(ctx, c, s, f, path); err != nil {
+				return f.Prev, false, err
+			}
+			r.mu.Lock()
+			f.Step++
+			f.Items, f.Sub, f.Pipe = nil, nil, nil
+			r.mu.Unlock()
+			if err := r.save(); err != nil {
+				return f.Prev, false, err
+			}
+		}
+		out = f.Prev
+		if c.Output != "" {
+			out = f.Values[c.Output]
+		}
+		met := c.Until != nil && c.Until.holds(r.value(c, f, c.Until.Name))
+		if met || c.Rounds > 0 && f.Round >= c.Rounds {
+			return out, met || c.Until == nil, nil
+		}
+		r.mu.Lock()
+		if f.Round > 1 && out == f.Last {
+			f.Same++
+		} else {
+			f.Same = 0
+		}
+		f.Last, f.Prev = out, out
+		same := f.Same
+		r.mu.Unlock()
+		if stuck > 0 && same >= stuck-1 {
+			return out, false, fmt.Errorf("%s: %w: %d rounds gave the same result", c.Name, ErrStuck, stuck)
+		}
+		r.mu.Lock()
+		f.Step = 0
+		f.Round++
+		r.mu.Unlock()
+		if err := r.save(); err != nil {
+			return out, false, err
+		}
+		r.event(Event{Type: "round", Chain: c.Name, Round: f.Round, OK: true})
+		if err := r.wait(ctx, c.Pause); err != nil {
+			return out, false, err
+		}
+	}
+}
+
+// step carries out one step, once or for each item.
+func (r *Runner) step(ctx context.Context, c *Chain, s *Step, f *Frame, path string) error {
+	if s.Each == "" {
+		out, ok, err := r.once(ctx, c, s, f, path, "", 0)
+		return r.finish(ctx, c, s, f, out, ok, err)
+	}
+	list := items(r.value(c, f, s.Each))
+	if len(list) > s.Max {
+		r.event(Event{Type: "note", Chain: c.Name, Step: s.Name, Round: f.Round, Text: fmt.Sprintf("%d of %d items (max)", s.Max, len(list))})
+		list = list[:s.Max]
+	}
+	sem := make(chan struct{}, s.Parallel)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var first error
+	all := true
+	for i, item := range list {
+		r.mu.Lock()
+		_, done := f.Items[i]
+		r.mu.Unlock()
+		if done {
+			continue
+		}
+		sem <- struct{}{}
+		// After a failure nothing new begins; what is under way ends, so
+		// that its work is not lost.
+		mu.Lock()
+		failed := first != nil
+		mu.Unlock()
+		if failed || ctx.Err() != nil {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out, ok, err := r.once(ctx, c, s, f, path, item, i+1)
+			mu.Lock()
+			defer mu.Unlock()
+			all = all && ok
+			if err != nil && (!s.Optional || ctx.Err() != nil || errors.Is(err, ErrBudget)) {
+				if first == nil {
+					first = err
+				}
+				return
+			}
+			r.mu.Lock()
+			if f.Items == nil {
+				f.Items = map[int]string{}
+			}
+			f.Items[i] = out
+			r.mu.Unlock()
+			if err := r.save(); err != nil && first == nil {
+				first = err
+			}
+		}()
+	}
+	wg.Wait()
+	if first == nil {
+		first = ctx.Err()
+	}
+	if first != nil {
+		return first
+	}
+	var parts []string
+	for i := range list {
+		if v := strings.TrimSpace(f.Items[i]); v != "" {
+			parts = append(parts, v)
+		}
+	}
+	return r.finish(ctx, c, s, f, strings.Join(parts, "\n\n"), all, nil)
+}
+
+// finish records the result of a step.
+func (r *Runner) finish(ctx context.Context, c *Chain, s *Step, f *Frame, out string, ok bool, err error) error {
+	if err != nil {
+		if !s.Optional || ctx.Err() != nil || errors.Is(err, ErrBudget) {
+			return fmt.Errorf("%s: step %q: %w", c.Name, s.Name, err)
+		}
+		r.event(Event{Type: "note", Chain: c.Name, Step: s.Name, Round: f.Round, Text: "left out: " + err.Error()})
+		out, ok = "", false
+	}
+	r.mu.Lock()
+	f.Values[s.Name] = out
+	f.Values[s.Name+".ok"] = map[bool]string{true: "yes", false: "no"}[ok]
+	if err == nil {
+		f.Prev = out
+	}
+	if s.Remember && strings.TrimSpace(out) != "" {
+		r.state.Memory = keepEnd(strings.TrimSpace(r.state.Memory+"\n\n"+fmt.Sprintf("[%s, round %d] %s", s.Name, f.Round, out)), memoryLimit)
+	}
+	r.mu.Unlock()
+	r.event(Event{Type: "result", Chain: c.Name, Step: s.Name, Round: f.Round, OK: ok, Text: out})
+	return nil
+}
+
+// keepEnd shortens a text to its last n units, at a paragraph if possible.
+func keepEnd(text string, n int) string {
+	for agent.Units(text) > n {
+		_, rest, ok := strings.Cut(text, "\n\n")
+		if !ok {
+			return agent.Clip(text, n)
+		}
+		text = rest
+	}
+	return text
+}
+
+// value looks a name up for conditions and references.
+func (r *Runner) value(c *Chain, f *Frame, name string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch name {
+	case "prev":
+		return f.Prev
+	case "last":
+		return f.Last
+	case "round":
+		return fmt.Sprint(f.Round)
+	case "date":
+		return time.Now().Format("2006-01-02")
+	case "memory":
+		return r.state.Memory
+	case "run":
+		return r.RunID
+	}
+	return f.Values[name]
+}
+
+// filled returns a lookup for render.
+func (r *Runner) filled(c *Chain, f *Frame, item string, n int) func(string) (string, error) {
+	return func(name string) (string, error) {
+		if file, ok := strings.CutPrefix(name, "file:"); ok {
+			if r.Work == nil {
+				return "", errors.New("there is no directory to read files from")
+			}
+			return r.Work.ReadFile(strings.TrimSpace(file))
+		}
+		switch name {
+		case "item":
+			return item, nil
+		case "n":
+			if n == 0 {
+				n = 1
+			}
+			return fmt.Sprint(n), nil
+		}
+		return r.value(c, f, name), nil
+	}
+}
+
+// once carries out a step for one item. ok is false when the step did its
+// work but the work failed (commands, agents).
+func (r *Runner) once(ctx context.Context, c *Chain, s *Step, f *Frame, path, item string, n int) (out string, ok bool, err error) {
+	label := s.Name
+	if n > 0 {
+		label = fmt.Sprintf("%s %d", s.Name, n)
+	}
+	r.event(Event{Type: "step", Chain: c.Name, Step: label, Round: f.Round, OK: true, Text: s.Do})
+	fill := r.filled(c, f, item, n)
+	ok = true
+	switch s.Do {
+	case DoText:
+		out, err = render(s.Body, 0, fill)
+	case DoAsk:
+		out, err = r.ask(ctx, c, s, f, path, label, fill)
+	case DoAgent:
+		out, ok, err = r.agent(ctx, c, s, f, label, fill)
+	case DoRun:
+		out, ok, err = r.commands(ctx, s, fill)
+	case DoUse:
+		out, ok, err = r.use(ctx, c, s, f, path, n, fill)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return out, ok, r.store(s, f, out, n)
+}
+
+// store writes the result of a step to its files.
+func (r *Runner) store(s *Step, f *Frame, out string, n int) error {
+	name := func(t string) string {
+		v, _ := render(t, 0, func(k string) (string, error) {
+			switch k {
+			case "n":
+				return fmt.Sprint(max(n, 1)), nil
+			case "round":
+				return fmt.Sprint(f.Round), nil
+			case "run":
+				return r.RunID, nil
+			}
+			return time.Now().Format("2006-01-02"), nil
+		})
+		return v
+	}
+	if s.Save != "" {
+		if err := r.Work.WriteFile(name(s.Save), out); err != nil {
+			return fmt.Errorf("save: %w", err)
+		}
+	}
+	if s.Append != "" {
+		// Items of one step may append at the same time.
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if err := r.Work.AppendFile(name(s.Append), out); err != nil {
+			return fmt.Errorf("append: %w", err)
+		}
+	}
+	return nil
+}
+
+// --- asking ---
+
+// count books one message.
+func (r *Runner) count() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.MaxAsks > 0 && r.state.Asks >= r.MaxAsks {
+		return fmt.Errorf("%w (%d)", ErrBudget, r.MaxAsks)
+	}
+	r.state.Asks++
+	return nil
+}
+
+func (r *Runner) driver(c *Chain, s *Step) string {
+	for _, d := range []string{r.Driver, s.Driver, c.Driver} {
+		if d != "" {
+			return d
+		}
+	}
+	return ""
+}
+
+// closeChats ends the conversations of a chain and of those it uses.
+func (r *Runner) closeChats(path string) {
+	r.mu.Lock()
+	var end []Chat
+	for key, chat := range r.chats {
+		if strings.HasPrefix(key, path) {
+			end = append(end, chat)
+			delete(r.chats, key)
+		}
+	}
+	r.mu.Unlock()
+	for _, chat := range end {
+		chat.Close(false)
+	}
+}
+
+// ask carries out a question, in its own conversation or a shared one.
+func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, label string, fill func(string) (string, error)) (string, error) {
+	key := ""
+	if s.Chat != "" {
+		key = path + "/" + s.Chat
+	}
+	out := ""
+	return out, r.patiently(ctx, c, f, label, func() error {
+		r.mu.Lock()
+		chat := r.chats[key]
+		delete(r.chats, key)
+		r.mu.Unlock()
+		switch {
+		case chat == nil:
+			fresh, err := r.Open(ctx, r.driver(c, s), s.Timeout)
+			if err != nil {
+				return err
+			}
+			chat = &running{Chat: fresh}
+		case chat.turns >= longestChat:
+			if err := chat.Restart(ctx); err != nil {
+				chat.Close(false)
+				return err
+			}
+			chat.turns = 0
+		}
+		var err error
+		out, err = r.talk(ctx, c, s, f, label, chat, fill)
+		if key == "" || err != nil {
+			chat.Close(false)
+			return err
+		}
+		chat.turns++
+		r.mu.Lock()
+		r.chats[key] = chat
+		r.mu.Unlock()
+		return nil
+	})
+}
+
+// talk sends the prompt of a step until the answer is as expected.
+func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label string, chat Chat, fill func(string) (string, error)) (string, error) {
+	body := s.Body
+	if c.Preamble != "" {
+		body = c.Preamble + "\n\n" + body
+	}
+	limit := chat.MaxPrompt()
+	if limit < 1 {
+		limit = defaultPrompt
+	}
+	full, err := render(body, limit, fill)
+	if err != nil {
+		return "", err
+	}
+	prompt := full
+	for try := 1; ; {
+		if err := r.count(); err != nil {
+			return "", err
+		}
+		reply, err := chat.Send(ctx, prompt)
+		if err != nil {
+			from := chat.Driver()
+			if !chat.Switch(ctx, err) {
+				return "", err
+			}
+			r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: fmt.Sprintf("%s → %s: %v", from, chat.Driver(), err)})
+			prompt = full // the new site knows nothing yet
+			continue
+		}
+		problem := ""
+		switch {
+		case s.Expect != nil && s.Expect.Name == s.Name && !s.Expect.holds(reply.Text):
+			problem = s.Expect.reminder()
+		case reply.Partial:
+			problem = "Your reply was cut off. Send the complete reply again, shorter if needed."
+		default:
+			return reply.Text, nil
+		}
+		if try++; try > s.Tries {
+			if s.Expect == nil || s.Expect.holds(reply.Text) {
+				return reply.Text, nil // only cut off: better than nothing
+			}
+			return "", fmt.Errorf("%w: %s It was: %s", ErrExpect, problem, agent.Clip(reply.Text, 300))
+		}
+		r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: problem})
+		prompt = problem
+	}
+}
+
+// patiently repeats an attempt while it fails for reasons that pass.
+func (r *Runner) patiently(ctx context.Context, c *Chain, f *Frame, label string, attempt func() error) error {
+	backoff := firstBackoff
+	waited := time.Duration(0)
+	for {
+		err := attempt()
+		if err == nil || ctx.Err() != nil || !passing(err) {
+			return err
+		}
+		d := backoff
+		var api *client.Error
+		if errors.As(err, &api) && api.RetryAfter > 0 {
+			d = api.RetryAfter
+		}
+		if r.Patience > 0 && waited+d > r.Patience {
+			return fmt.Errorf("%w (gave up after waiting %s)", err, waited)
+		}
+		r.event(Event{Type: "wait", Chain: c.Name, Step: label, Round: f.Round, Text: fmt.Sprintf("%s: %v", d.Round(time.Second), err)})
+		if err := r.wait(ctx, d); err != nil {
+			return err
+		}
+		waited += d
+		backoff = min(backoff*2, longestBackoff)
+	}
+}
+
+// passing reports whether waiting may help: limits, sites and servers that
+// are down, a chat that another run uses. A missing login needs a human.
+func passing(err error) bool {
+	if errors.Is(err, client.ErrUnreachable) || errors.Is(err, client.ErrBusy) {
+		return true
+	}
+	var api *client.Error
+	if !errors.As(err, &api) {
+		return false
+	}
+	return client.Unusable(err) && api.Status != 401 && api.Status != 413
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// --- other kinds of steps ---
+
+// counted books the messages of an agent.
+type counted struct {
+	Chat
+	r *Runner
+}
+
+func (m counted) Send(ctx context.Context, prompt string) (agent.Reply, error) {
+	if err := m.r.count(); err != nil {
+		return agent.Reply{}, err
+	}
+	return m.Chat.Send(ctx, prompt)
+}
+
+func (r *Runner) agent(ctx context.Context, c *Chain, s *Step, f *Frame, label string, fill func(string) (string, error)) (out string, ok bool, err error) {
+	err = r.patiently(ctx, c, f, label, func() error {
+		chat, err := r.Open(ctx, r.driver(c, s), s.Timeout)
+		if err != nil {
+			return err
+		}
+		defer chat.Close(false)
+		limit := chat.MaxPrompt()
+		if limit < 1 {
+			limit = defaultPrompt
+		}
+		body := s.Body
+		if c.Preamble != "" {
+			body = c.Preamble + "\n\n" + body
+		}
+		// The agent needs room for its protocol.
+		task, err := render(body, limit/2, fill)
+		if err != nil {
+			return err
+		}
+		work := *r.Work
+		work.ReadOnly = !r.Write
+		a := &agent.Agent{Model: counted{chat, r}, Work: &work, MaxSteps: s.Steps, MaxPrompt: limit}
+		a.OnEvent = func(e agent.Event) {
+			if e.Type == "action" {
+				r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, OK: true, Text: strings.TrimSpace("@" + e.Action.Tool + " " + e.Action.Arg)})
+			}
+		}
+		out, err = a.Run(ctx, task)
+		ok = err == nil
+		if errors.Is(err, agent.ErrSteps) || errors.Is(err, agent.ErrConfused) {
+			// The chain can react to {{step.ok}}.
+			out, err = "The agent did not finish: "+err.Error(), nil
+		}
+		return err
+	})
+	return out, ok, err
+}
+
+func (r *Runner) commands(ctx context.Context, s *Step, fill func(string) (string, error)) (string, bool, error) {
+	if r.Work.Sandbox == nil {
+		return "", false, errors.New("commands are not available")
+	}
+	work := *r.Work
+	work.ReadOnly = !r.Write
+	out, err := work.Do(ctx, agent.Action{Tool: "run", Body: s.Body})
+	if ctx.Err() != nil {
+		return "", false, ctx.Err()
+	}
+	if err != nil {
+		return err.Error(), false, nil
+	}
+	return out, true, nil
+}
+
+// use runs other chains, each on the output of the one before.
+func (r *Runner) use(ctx context.Context, c *Chain, s *Step, f *Frame, path string, n int, fill func(string) (string, error)) (string, bool, error) {
+	ok := true
+	key := fmt.Sprintf("%s#%d", s.Name, n)
+	input, err := render(s.Body, 0, fill)
+	if err != nil {
+		return "", false, err
+	}
+	with := map[string]string{}
+	for k, v := range s.With {
+		if with[k], err = render(v, 0, fill); err != nil {
+			return "", false, err
+		}
+	}
+	for i, name := range s.Use {
+		r.mu.Lock()
+		done, finished := f.Pipe[key][i]
+		r.mu.Unlock()
+		if finished {
+			input = done
+			continue
+		}
+		sub, err := r.Lib.Load(name)
+		if err != nil {
+			return "", false, err
+		}
+		r.mu.Lock()
+		frame := f.Sub[key]
+		r.mu.Unlock()
+		if frame == nil || frame.Chain != name {
+			in := map[string]string{}
+			for _, p := range sub.Inputs {
+				if v, ok := with[p.Name]; ok {
+					in[p.Name] = v
+				}
+			}
+			delete(in, sub.Inputs[0].Name)
+			in["input"] = input
+			if frame, err = newFrame(sub, in); err != nil {
+				return "", false, err
+			}
+			r.mu.Lock()
+			if f.Sub == nil {
+				f.Sub = map[string]*Frame{}
+			}
+			f.Sub[key] = frame
+			r.mu.Unlock()
+		}
+		below := path + "/" + key + "/" + name
+		input, ok, err = r.chain(ctx, sub, frame, below)
+		r.closeChats(below + "/")
+		if err != nil {
+			// A part that goes in circles is done as far as the rest cares.
+			if !errors.Is(err, ErrStuck) {
+				return "", false, err
+			}
+			r.event(Event{Type: "note", Chain: sub.Name, Round: frame.Round, Text: err.Error()})
+		}
+		r.mu.Lock()
+		if f.Pipe == nil {
+			f.Pipe = map[string]map[int]string{}
+		}
+		if f.Pipe[key] == nil {
+			f.Pipe[key] = map[int]string{}
+		}
+		f.Pipe[key][i] = input
+		delete(f.Sub, key)
+		r.mu.Unlock()
+	}
+	return input, ok, nil
+}

@@ -41,6 +41,9 @@ func TestLoad(t *testing.T) {
 	if _, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w","reload":true},"state_js":"s","extract_js":"e"}`)); err == nil {
 		t.Fatal("reload accepted with the url strategy")
 	}
+	if _, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e","unavailable_re":"("}`)); err == nil {
+		t.Fatal("broken unavailable_re accepted")
+	}
 	if err := os.WriteFile(filepath.Join(dir, "y.json"), []byte(`{"id":"bad"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

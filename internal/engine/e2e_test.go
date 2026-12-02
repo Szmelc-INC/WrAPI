@@ -47,7 +47,7 @@ box.addEventListener('keydown', e => {
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
-      ? '<p>Hi  <strong> bold</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      ? '<p>Hi  <strong> <b>bo</b>ld</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
       : text.includes('alpha') ? 'ALPHA' : text, 300);
   }, 800);
 });
@@ -65,7 +65,7 @@ const chatSpec = `{
 
 // guestSpec starts every conversation by loading the page, which keeps none.
 const guestSpec = `{
- "id": "guest", "label": "Guest", "logged_out_selector": "#login", "limit_selector": "#limit",
+ "id": "guest", "label": "Guest", "logged_out_selector": "#login", "limit_selector": "#limit", "unavailable_re": "^starting up",
  "start": {"strategy": "input", "url": "URL", "open_selector": "#open", "wait_selector": "#box", "reload": true},
  "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true, "send_button": "#send"},
  "consent_js": "() => { const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
@@ -255,6 +255,38 @@ func testChatSite(t *testing.T, mode string) {
 	}
 	if _, err := ask("guest", Fresh, "quota", nil); !errors.Is(err, ErrLimit) {
 		t.Fatalf("quota: %v", err)
+	}
+	// A notice of the site is not an answer.
+	if _, err := ask("guest", Fresh, "starting up, come back", nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("notice: %v", err)
+	}
+	// Deleting a conversation while it waits for its answer closes its tab
+	// for good, for the waiting request and for one queued behind it.
+	doomed, err := e.Session("doomed", "guest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var waiting sync.WaitGroup
+	for range 2 {
+		waiting.Add(1)
+		go func() {
+			defer waiting.Done()
+			_, _ = e.Ask(context.Background(), doomed, Fresh, "slow", 12*time.Second, nil)
+		}()
+	}
+	time.Sleep(500 * time.Millisecond)
+	if err := e.DeleteSession("doomed"); err != nil {
+		t.Fatal(err)
+	}
+	waiting.Wait()
+	if _, err := e.Ask(context.Background(), doomed, Fresh, "x", 12*time.Second, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted conversation took a prompt: %v", err)
+	}
+	if doomed.tab.page != nil {
+		t.Fatal("the tab of a deleted conversation is open")
+	}
+	if err := e.Reset("no-such"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("reset of an unknown conversation: %v", err)
 	}
 	a, err = ask("guest", Fresh, "four", nil)
 	want(a, err, "four")

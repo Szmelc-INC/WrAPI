@@ -7,6 +7,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 ExecStart=/usr/bin/wrapi serve
+# Background chains that a reboot or a crash interrupted go on.
+ExecStartPost=-/usr/bin/wrapi chain resume --all --no-color
 # Settings: ~/.config/wrapi/config.json. Only the server gets SIGTERM; it
 # closes Chromium itself so logins and caches are flushed to the profile.
 KillMode=mixed

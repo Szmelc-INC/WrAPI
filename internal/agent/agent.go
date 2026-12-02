@@ -21,6 +21,13 @@ type Model interface {
 	Restart(ctx context.Context) error
 }
 
+// Switcher is a Model that can move to another site when one refuses.
+type Switcher interface {
+	// Switch reports whether the next prompt goes to another site because
+	// of err; that site knows nothing of the conversation.
+	Switch(ctx context.Context, err error) bool
+}
+
 // Event reports progress.
 type Event struct {
 	Type   string  `json:"type"` // action | result | note | done
@@ -70,15 +77,20 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 		return "", err
 	}
 	// Markers such as "[cut]" need a little room.
-	room := a.MaxPrompt - units(a.intro(task, "")) - 200
+	room := a.MaxPrompt - Units(a.intro(task, "")) - 200
 	if room < 0 {
 		return "", fmt.Errorf("the task is too long: %d characters above what the site takes in one message (put it in a file and name it)", -room)
 	}
-	prompt := a.intro(task, clip(listing, min(room, 1500)))
+	prompt := a.intro(task, Clip(listing, min(room, 1500)))
 	confused := 0
 	for step := 1; step <= a.MaxSteps; step++ {
 		reply, err := a.Model.Send(ctx, prompt)
 		if err != nil {
+			if s, ok := a.Model.(Switcher); ok && s.Switch(ctx, err) {
+				a.event(Event{Type: "note", Step: step, Text: "moving to another site: " + err.Error()})
+				prompt = a.intro(task, Clip(a.progress(), min(room, 1500)))
+				continue
+			}
 			return "", err
 		}
 		actions, cut := parse(reply.Text)
@@ -91,7 +103,7 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 		}
 		if problem != "" {
 			if confused++; confused >= maxConfused {
-				return "", fmt.Errorf("%w; its last reply: %s", ErrConfused, clip(reply.Text, 500))
+				return "", fmt.Errorf("%w; its last reply: %s", ErrConfused, Clip(reply.Text, 500))
 			}
 			a.event(Event{Type: "note", Step: step, Text: problem, Reply: reply.Text})
 			prompt = problem
@@ -99,7 +111,7 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 				if err := a.Model.Restart(ctx); err != nil {
 					return "", err
 				}
-				prompt = a.intro(task, clip(a.progress(), min(room, 1500)))
+				prompt = a.intro(task, Clip(a.progress(), min(room, 1500)))
 			}
 			continue
 		}
@@ -132,7 +144,7 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		head := strings.TrimSpace("@" + act.Tool + " " + clip(act.Arg, 200))
+		head := strings.TrimSpace("@" + act.Tool + " " + Clip(act.Arg, 200))
 		if err != nil {
 			text = "FAILED: " + err.Error()
 			head += " FAILED"
@@ -152,12 +164,12 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 	if len(results) == 0 {
 		return note + askAgain, nil
 	}
-	budget := a.MaxPrompt - units(note+nextAction) - 100
+	budget := a.MaxPrompt - Units(note+nextAction) - 100
 	var b strings.Builder
 	for i, r := range results {
 		// Short results leave their share to the later ones.
-		share := (budget - units(b.String())) / (len(results) - i)
-		fmt.Fprintf(&b, "RESULT %s\n%s\n\n", r.head, clip(r.text, max(share-units(r.head)-60, 100)))
+		share := (budget - Units(b.String())) / (len(results) - i)
+		fmt.Fprintf(&b, "RESULT %s\n%s\n\n", r.head, Clip(r.text, max(share-Units(r.head)-60, 100)))
 	}
 	return b.String() + note + nextAction, nil
 }
@@ -177,8 +189,8 @@ func (a *Agent) event(e Event) {
 	}
 }
 
-// units counts UTF-16 code units, which is how browsers limit input.
-func units(s string) int {
+// Units counts UTF-16 code units, which is how browsers limit input.
+func Units(s string) int {
 	n := 0
 	for _, r := range s {
 		if n++; r > 0xffff {
@@ -188,17 +200,17 @@ func units(s string) int {
 	return n
 }
 
-// clip shortens text to n UTF-16 units, keeping its beginning and end: both
+// Clip shortens text to n UTF-16 units, keeping its beginning and end: both
 // the first error and the final status matter.
-func clip(s string, n int) string {
-	if units(s) <= n {
+func Clip(s string, n int) string {
+	if Units(s) <= n {
 		return s
 	}
 	const mark = "\n[… cut; use smaller ranges …]\n"
-	n = max(n-units(mark), 2)
+	n = max(n-Units(mark), 2)
 	head, left := 0, n*2/3
 	for i, r := range s {
-		u := units(string(r))
+		u := Units(string(r))
 		if left < u {
 			head = i
 			break
@@ -208,7 +220,7 @@ func clip(s string, n int) string {
 	tail, left := len(s), n-n*2/3
 	for tail > head {
 		r, size := utf8.DecodeLastRuneInString(s[:tail])
-		u := units(string(r))
+		u := Units(string(r))
 		if left < u {
 			break
 		}

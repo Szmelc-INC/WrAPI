@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/chain"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -41,6 +42,7 @@ const (
 	gBrowser  = "Browser"
 	gCloud    = "Cloud"
 	gService  = "Service"
+	gLink     = "Integration"
 	gOther    = "Other"
 )
 
@@ -58,6 +60,7 @@ func commands() []command {
 		{gTalk, "ask", "PROMPT…", "one-shot query without context (`-` reads stdin)", askCmd, nil, true},
 		{gTalk, "chat", "", "interactive chat over one conversation", chatCmd, nil, false},
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
+		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "TASK…", "let the AI work on a directory: read, edit and run things (`-` reads stdin)", agentCmd, nil, true},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
@@ -84,6 +87,9 @@ func commands() []command {
 		{gService, "enable", "", "same as `daemon enable`: start on every login or boot", systemdCmd, nil, false},
 		{gService, "disable", "", "same as `daemon disable`", systemdCmd, nil, false},
 		{gService, "is-active", "", "print the wrapi.service state", systemdCmd, nil, false},
+
+		{gLink, "mcp", "", "serve the web AIs to an agent harness (MCP over stdio)", mcpCmd, nil, false},
+		{gLink, "harness", "[VERB] [NAME]", "connect agent harnesses (Claude Code, Codex, …): list | add | remove | show", harnessCmd, harnessVerbs, false},
 
 		{gOther, "config", "", "print the settings in effect and where the config file is", configCmd, nil, false},
 		{gOther, "completion", "SHELL", "print the completion script: bash | zsh | fish", completionCmd, shells, false},
@@ -154,10 +160,12 @@ func fatal(err error) {
 		os.Exit(2)
 	}
 	switch {
-	case errors.Is(err, agent.ErrSteps):
+	case errors.Is(err, agent.ErrSteps), errors.Is(err, chain.ErrBudget), errors.Is(err, errStopped):
 		os.Exit(exitSteps)
-	case errors.Is(err, agent.ErrConfused):
+	case errors.Is(err, agent.ErrConfused), errors.Is(err, chain.ErrExpect):
 		os.Exit(exitConfused)
+	case errors.Is(err, chain.ErrStuck):
+		os.Exit(exitStuck)
 	}
 	os.Exit(1)
 }
@@ -226,6 +234,9 @@ func (x *cli) help() {
 	if x.cmd.name == "profile" {
 		profileHelp(w)
 	}
+	if x.cmd.name == "chain" {
+		chainHelp(w)
+	}
 	if x.cmd.name == "daemon" {
 		daemonHelp(w)
 	}
@@ -274,7 +285,7 @@ const defaultAddr = "127.0.0.1:8787"
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
 	"addr", "browser", "cache_dir", "cache_mb", "driver", "drivers_dir", "hl", "idle_tab",
-	"mini_height", "mini_width", "mode", "profile", "profile_dir", "profiles_dir",
+	"mini_height", "mini_width", "mode", "pool", "profile", "profile_dir", "profiles_dir",
 	"timeout", "token", "workspace",
 }
 

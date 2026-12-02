@@ -45,6 +45,10 @@ var (
 	ErrNotSubmitted = errors.New("the prompt was not submitted")
 	// ErrTooLong marks prompts above the site's limit.
 	ErrTooLong = errors.New("the prompt is too long")
+	// ErrNoAnswer means the prompt went out but no answer came back.
+	ErrNoAnswer = errors.New("no answer arrived")
+	// ErrUnavailable means the site is up but its AI is not.
+	ErrUnavailable = errors.New("the AI is not available right now")
 	// ErrBadMode marks unknown window modes.
 	ErrBadMode = errors.New("invalid mode")
 	// ErrStopped is returned while the browser was stopped on purpose.
@@ -138,6 +142,7 @@ type tab struct {
 	sem  chan struct{}
 	page pw.Page   // guarded by sem
 	used time.Time // guarded by sem
+	gone bool      // guarded by sem: its conversation was deleted
 }
 
 func newTab() *tab { return &tab{sem: make(chan struct{}, 1)} }
@@ -492,7 +497,7 @@ func (e *Engine) Session(id, driverID string) (*Session, error) {
 	e.sessions[id] = fresh
 	e.mu.Unlock()
 	if s != nil {
-		e.closeTab(s)
+		e.closeTab(s, true)
 	}
 	e.saveSessions()
 	return fresh, nil
@@ -522,7 +527,7 @@ func (e *Engine) Ephemeral(driverID string) (*Session, error) {
 // Discard closes an ephemeral session; other sessions are left alone.
 func (e *Engine) Discard(s *Session) {
 	if s.ephemeral {
-		e.closeTab(s)
+		e.closeTab(s, true)
 	}
 }
 
@@ -569,18 +574,18 @@ func (e *Engine) DeleteSession(id string) error {
 	if !ok {
 		return fmt.Errorf("session %q: %w", id, ErrNotFound)
 	}
-	e.closeTab(s)
+	e.closeTab(s, true)
 	e.saveSessions()
 	return nil
 }
 
 // Reset forgets the conversation of a session but keeps the session.
 func (e *Engine) Reset(id string) error {
-	s, err := e.Session(id, "")
+	s, err := e.Find(id)
 	if err != nil {
 		return err
 	}
-	e.closeTab(s)
+	e.closeTab(s, false)
 	s.mu.Lock()
 	s.url, s.turns = "", 0
 	s.mu.Unlock()
@@ -627,20 +632,27 @@ func (e *Engine) reapTabs(idle time.Duration) {
 	}
 }
 
-// closeTab closes a session's own tab. Shared tabs stay open.
-func (e *Engine) closeTab(s *Session) {
+// closeTab closes a session's own tab, for good when its session is gone.
+// Shared tabs stay open. A request that still uses the tab holds the caller
+// up for a moment only; the tab closes as soon as it is done.
+func (e *Engine) closeTab(s *Session, gone bool) {
 	if s.spec.SingleTab {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), busyWait)
-	defer cancel()
-	if s.tab.lock(ctx) != nil {
-		return
-	}
-	defer s.tab.unlock()
-	if s.tab.page != nil {
-		_ = s.tab.page.Close()
-		s.tab.page = nil
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		s.tab.sem <- struct{}{}
+		defer s.tab.unlock()
+		s.tab.gone = s.tab.gone || gone
+		if s.tab.page != nil {
+			_ = s.tab.page.Close()
+			s.tab.page = nil
+		}
+	}()
+	select {
+	case <-closed:
+	case <-time.After(busyWait):
 	}
 }
 
