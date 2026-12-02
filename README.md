@@ -50,6 +50,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
 | `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
 | `wrapi window [MODE]` | show or change where the browser lives: `virtual` \| `workspace` \| `mini` \| `visible` |
+| `wrapi cloud [VERB]` | free cloud, compute and hosting: `providers`, `show ID`, `tunnel [PORT]`, see [Cloud](#cloud) |
 | `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
 | `wrapi mcp`        | MCP server for agent harnesses, see [Harnesses](#harnesses) |
 | `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others |
@@ -283,6 +284,53 @@ shows it. When all of them cool down the request fails with `429` and
 The pool is the setting `pool` (default
 `google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
 see what you send.
+
+## Cloud
+
+WRAPI's second pillar wraps **free cloud, compute and hosting** offers the
+way the drivers wrap free web AIs, starting with the ones that need no
+account at all.
+
+```sh
+wrapi cloud                                # free offers: category, account, status, limits
+wrapi cloud providers -account none        # usable right now, without signing up
+wrapi cloud providers -category static -all  # include trial-only and discontinued ones
+wrapi cloud show oracle-always-free        # everything known about one offer
+wrapi cloud tunnel 3000                    # https://….pinggy… → 127.0.0.1:3000
+wrapi cloud tunnel -via trycloudflare 3000 # same through cloudflared
+wrapi cloud tunnel                         # publish this WRAPI server (needs a token)
+```
+
+**The catalog** covers tunnels, static hosting, serverless and container
+compute, free VMs, databases, object storage, AI inference and automation:
+what each runs, its free limits, the catch, and what signing up takes —
+`none` (use it right away), `account` (free sign-up, no card as far as known)
+or `card` (a card must be on file). Offers that only give expiring credits
+(`trial`) or no longer exist (`gone`) are listed with `-all`, so outdated
+guides do not cost you an afternoon; announced shutdowns show as `sunset`.
+It ships inside the binary (`internal/cloud/providers.json`); `--json`
+prints it for scripts.
+
+**Tunnels** publish a local port on a public HTTPS URL with no account:
+
+| Tunnel | Needs | Notes |
+|--------|-------|-------|
+| `pinggy` (default) | `ssh` | the free tunnel ends after 60 minutes; WRAPI reconnects (the URL changes, `-once` stops instead). The URL contains your public IP |
+| `trycloudflare` | `cloudflared` | random `*.trycloudflare.com` URL, new on every start: not for webhooks |
+
+The URL goes to stdout, with `--json` one event per line
+(`url`, `reconnect`, `closed`); Ctrl-C closes the tunnel. Pinggy is reached
+with a throwaway key and WRAPI's own `known_hosts`
+(`~/.local/state/wrapi/cloud/`): your SSH keys, agent and `~/.ssh/config` are
+never offered to it.
+
+**Anyone who learns the URL reaches the port.** WRAPI itself controls your
+logged-in browser, so `wrapi cloud tunnel` without a port (or with the
+server's port) only proceeds when the running server rejects requests
+without a token: set `token` in the config and restart it first. Any other
+target that turns out to be a WRAPI server answering without a token (another
+port, a LAN address) is refused too. Account-based
+deploys (static sites, containers) come next.
 
 ## Profiles and cache
 
@@ -633,6 +681,7 @@ internal/agent/     the agent: protocol, file access, sandbox
 internal/chain/     chains: templates, runner, journal
 internal/client/    API client, conversations that change sites
 internal/mcp/       MCP server over stdio
+internal/cloud/     free-cloud catalog (providers.json, compiled in) and tunnels
 drivers/            bundled site drivers (JSON, compiled in)
 internal/driver/    driver specs and registry
 internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
