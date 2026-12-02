@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -222,6 +223,29 @@ func requireToken(addr string) error {
 	return nil
 }
 
+// refuseOpenWRAPI catches a WRAPI server reached under another address
+// (a LAN IP, a second instance on another port): one that shows its health
+// without a token is refused like the configured one. Anything else, or
+// nothing listening yet, may be published.
+func refuseOpenWRAPI(addr string) error {
+	c := &http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get("http://" + addr + "/health")
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var h struct {
+		Model string `json:"model"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&h) != nil {
+		return nil
+	}
+	if strings.HasPrefix(h.Model, "wrapi/") {
+		return fmt.Errorf("refusing to publish %s: it is a WRAPI server without a token. Set `token` in the config and restart it first", addr)
+	}
+	return nil
+}
+
 func cloudStateDir() string {
 	return filepath.Join(filepath.Dir(stateFilePath()), "cloud")
 }
@@ -238,10 +262,12 @@ func (x *cli) cloudTunnel(arg, via string, once, verbose bool) error {
 	if err := t.Available(); err != nil {
 		return err
 	}
+	guard := refuseOpenWRAPI
 	if self {
-		if err := requireToken(net.JoinHostPort(host, strconv.Itoa(port))); err != nil {
-			return err
-		}
+		guard = requireToken
+	}
+	if err := guard(net.JoinHostPort(host, strconv.Itoa(port))); err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

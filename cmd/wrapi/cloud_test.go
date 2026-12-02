@@ -34,6 +34,31 @@ func TestTunnelTarget(t *testing.T) {
 	}
 }
 
+func TestRefuseOpenWRAPI(t *testing.T) {
+	serve := func(status int, body string) string {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			w.Write([]byte(body))
+		}))
+		t.Cleanup(s.Close)
+		return strings.TrimPrefix(s.URL, "http://")
+	}
+	for name, c := range map[string]struct {
+		addr   string
+		refuse bool
+	}{
+		"open wrapi":   {serve(200, `{"status":"ok","model":"wrapi/google-ai"}`), true},
+		"locked wrapi": {serve(401, `{"error":"missing or wrong bearer token"}`), false},
+		"other app":    {serve(200, `{"model":"llama3"}`), false},
+		"not json":     {serve(200, `<html>hi</html>`), false},
+		"nothing":      {"127.0.0.1:1", false},
+	} {
+		if err := refuseOpenWRAPI(c.addr); (err != nil) != c.refuse {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 func TestRequireToken(t *testing.T) {
 	open := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer open.Close()

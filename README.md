@@ -327,7 +327,9 @@ never offered to it.
 **Anyone who learns the URL reaches the port.** WRAPI itself controls your
 logged-in browser, so `wrapi cloud tunnel` without a port (or with the
 server's port) only proceeds when the running server rejects requests
-without a token: set `token` in the config and restart it first. Account-based
+without a token: set `token` in the config and restart it first. Any other
+target that turns out to be a WRAPI server answering without a token (another
+port, a LAN address) is refused too. Account-based
 deploys (static sites, containers) come next.
 
 ## Profiles and cache
