@@ -81,6 +81,13 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
+// printJSONLine prints one compact JSON object per line (JSONL events).
+func printJSONLine(v any) {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
 func humanBytes(n int64) string {
 	if n < 1024 {
 		return fmt.Sprintf("%d B", n)

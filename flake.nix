@@ -1,5 +1,5 @@
 {
-  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness";
+  description = "Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI on WhatsApp Web): OpenAI-compatible localhost daemon with a sandboxed agent harness, free-cloud catalog and account-free tunnels";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -12,14 +12,14 @@
         pkgs = import nixpkgs { inherit system; };
         wrapi = pkgs.buildGoModule {
           pname = "wrapi";
-          version = "0.7.0";
+          version = "0.8.0";
           src = self;
           # Dependencies are vendored in-repo (go mod vendor), so no
           # separate vendor hash is needed.
           vendorHash = null;
           subPackages = [ "cmd/wrapi" ];
           CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" "-X main.version=0.7.0" ];
+          ldflags = [ "-s" "-w" "-X main.version=0.8.0" ];
           nativeBuildInputs = [ pkgs.installShellFiles pkgs.makeWrapper ];
           postInstall = ''
             install -Dm644 -t $out/share/wrapi/drivers ${self}/drivers/*.json
@@ -27,8 +27,8 @@
             install -d $out/lib/systemd/user
             substitute ${./packaging/wrapi.service} $out/lib/systemd/user/wrapi.service \
               --replace-fail /usr/bin/wrapi $out/bin/wrapi
-            # Xvfb for the virtual mode, bubblewrap for `wrapi agent`.
-            wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver pkgs.bubblewrap ]}
+            # Xvfb for the virtual mode, bubblewrap for `wrapi agent`, ssh for `wrapi cloud tunnel`.
+            wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver pkgs.bubblewrap pkgs.openssh ]}
             installShellCompletion --cmd wrapi \
               --bash <($out/bin/wrapi completion bash) \
               --zsh <($out/bin/wrapi completion zsh) \
@@ -37,7 +37,7 @@
           # One smoke check that the binary runs.
           doCheck = false;
           meta = with pkgs.lib; {
-            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness";
+            description = "Wrapper API for web AI chats: OpenAI-compatible localhost daemon with a sandboxed agent harness, free-cloud catalog and account-free tunnels";
             homepage = "https://github.com/Szmelc-INC/WrAPI";
             license = licenses.mit;
             mainProgram = "wrapi";

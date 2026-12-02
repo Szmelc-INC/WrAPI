@@ -39,6 +39,7 @@ const (
 	gSessions = "Conversations"
 	gProfiles = "Profiles & cache"
 	gBrowser  = "Browser"
+	gCloud    = "Cloud"
 	gService  = "Service"
 	gOther    = "Other"
 )
@@ -70,6 +71,8 @@ func commands() []command {
 		{gBrowser, "login", "DRIVER", "open a site's login page and wait for the login", loginCmd, driverExample, false},
 		{gBrowser, "browser", "[VERB]", "status | start | stop | restart the browser", browserCmd, browserVerbs, false},
 		{gBrowser, "window", "[MODE]", "show or change where the browser lives: virtual | workspace | mini | visible", windowCmd, windowModes, false},
+
+		{gCloud, "cloud", "[VERB]", "free cloud, compute and hosting: providers | show ID | tunnel [PORT]", cloudCmd, cloudVerbs, false},
 
 		{gService, "daemon", "[VERB]", "run the server in the background: start | stop | status | logs | enable …", daemonCmd, daemonVerbs, false},
 		{gService, "serve", "", "run the HTTP server in the foreground", serveCmd, nil, false},
@@ -225,6 +228,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "daemon" {
 		daemonHelp(w)
+	}
+	if x.cmd.name == "cloud" {
+		cloudHelp(w)
 	}
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Flags"))
 	var rows [][]string
