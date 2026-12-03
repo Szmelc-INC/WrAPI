@@ -54,6 +54,62 @@ func startDisplay() (*display, error) {
 	if err != nil {
 		return nil, errNoXvfb
 	}
+	var last error
+	tries := 0
+	for n := firstDisplay; n <= lastDisplay && tries < displayTries; n++ {
+		if displayInUse(n) {
+			continue
+		}
+		tries++
+		d, err := launchDisplay(bin, n)
+		if err == nil {
+			return d, nil
+		}
+		last = err
+	}
+	if last == nil {
+		last = errors.New("starting Xvfb: no free display number")
+	}
+	return nil, last
+}
+
+// Xvfb gets an explicit display number from a high range. Left to pick one
+// itself (-displayfd alone) it starts at :0 and takes over any display whose
+// abstract socket is free. That unlinks the desktop's own X socket (Hyprland's
+// Xwayland listens on path sockets only), and every X11 app on the desktop
+// then fails with "Authorization required".
+const (
+	firstDisplay = 99
+	lastDisplay  = 999
+	displayTries = 5
+)
+
+// displayInUse reports whether display :n has a lock file, a socket file or
+// an abstract socket: any sign that some X server owns it.
+func displayInUse(n int) bool {
+	for _, p := range []string{fmt.Sprintf("/tmp/.X%d-lock", n), fmt.Sprintf("/tmp/.X11-unix/X%d", n)} {
+		if _, err := os.Lstat(p); err == nil {
+			return true
+		}
+	}
+	return abstractSocket(fmt.Sprintf("@/tmp/.X11-unix/X%d", n))
+}
+
+// abstractSocket reports whether a Linux abstract socket with this name exists.
+func abstractSocket(name string) bool {
+	b, err := os.ReadFile("/proc/net/unix")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(line); len(f) >= 8 && f[len(f)-1] == name {
+			return true
+		}
+	}
+	return false
+}
+
+func launchDisplay(bin string, n int) (*display, error) {
 	dir, err := os.MkdirTemp("", "wrapi-x")
 	if err != nil {
 		return nil, err
@@ -74,9 +130,10 @@ func startDisplay() (*display, error) {
 	}
 	defer r.Close()
 	var stderr bytes.Buffer
+	// -displayfd only signals readiness: the number is fixed.
 	// -terminate: the server exits with its last client, so it never
 	// outlives a browser whose server process was killed.
-	d.cmd = exec.Command(bin, "-displayfd", "3", "-screen", "0", "1280x900x24", "-nolisten", "tcp", "-auth", d.auth, "-terminate")
+	d.cmd = exec.Command(bin, fmt.Sprintf(":%d", n), "-displayfd", "3", "-screen", "0", "1280x900x24", "-nolisten", "tcp", "-auth", d.auth, "-terminate")
 	d.cmd.ExtraFiles = []*os.File{w}
 	d.cmd.Stderr = &stderr
 	// Own process group: Ctrl-C must reach the browser first.
@@ -95,7 +152,7 @@ func startDisplay() (*display, error) {
 	line, err := bufio.NewReader(r).ReadString('\n')
 	if err != nil {
 		d.stop()
-		return nil, fmt.Errorf("starting Xvfb: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("starting Xvfb on :%d: %w: %s", n, err, strings.TrimSpace(stderr.String()))
 	}
 	d.name = ":" + strings.TrimSpace(line)
 	return d, nil
