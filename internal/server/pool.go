@@ -232,12 +232,12 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		if req.ephemeral {
 			sess, err = s.eng.Ephemeral(id)
 		} else {
-			sess, err = s.eng.Session(req.session, id)
+			sess, err = s.eng.Claim(req.session, id)
 		}
 		if err != nil {
 			return err
 		}
-		defer s.eng.Discard(sess)
+		defer s.eng.Release(sess)
 		start := time.Now()
 		a, err = s.eng.Ask(ctx, sess, req.mode, req.prompt(sess), req.timeout, onDelta)
 		if ctx.Err() == nil {

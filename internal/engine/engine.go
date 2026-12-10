@@ -166,6 +166,10 @@ type Session struct {
 	spec      *driver.Spec
 	tab       *tab
 	ephemeral bool
+	// claims counts the requests between Claim and Release; guarded by
+	// Engine.mu. A claimed session is never handed to another driver, even
+	// before its first answer.
+	claims int
 
 	mu    sync.Mutex // guards url and turns
 	url   string
@@ -475,12 +479,43 @@ func (e *Engine) newSession(id string, spec *driver.Spec) *Session {
 // when missing ("" is the "default" session). An unused session moves to
 // another driver on request; a conversation in progress does not.
 func (e *Engine) Session(id, driverID string) (*Session, error) {
+	return e.session(id, driverID, false)
+}
+
+// Claim is Session for a request: until the matching Release the session
+// stays with its driver, so a concurrent request for another driver gets
+// ErrConflict instead of silently taking the session over.
+func (e *Engine) Claim(id, driverID string) (*Session, error) {
+	return e.session(id, driverID, true)
+}
+
+// ClaimExisting is Find for a request; Release it when done.
+func (e *Engine) ClaimExisting(id string) (*Session, error) {
+	if id == "" {
+		id = "default"
+	}
+	// Look up and claim under one hold of e.mu, or a concurrent Claim for
+	// another driver could replace the session in between.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s, ok := e.sessions[id]
+	if !ok {
+		return nil, fmt.Errorf("session %q: %w", id, ErrNotFound)
+	}
+	s.claims++
+	return s, nil
+}
+
+func (e *Engine) session(id, driverID string, claim bool) (*Session, error) {
 	if id == "" {
 		id = "default"
 	}
 	e.mu.Lock()
 	s := e.sessions[id]
 	if s != nil && (driverID == "" || driverID == s.Driver) {
+		if claim {
+			s.claims++
+		}
 		e.mu.Unlock()
 		return s, nil
 	}
@@ -489,11 +524,18 @@ func (e *Engine) Session(id, driverID string) (*Session, error) {
 		e.mu.Unlock()
 		return nil, err
 	}
+	if s != nil && s.claims > 0 {
+		e.mu.Unlock()
+		return nil, fmt.Errorf("%w: session %q is busy with a %s request; use another session for %s", ErrConflict, id, s.Driver, spec.ID)
+	}
 	if s != nil && s.Turns() > 0 {
 		e.mu.Unlock()
 		return nil, fmt.Errorf("%w: session %q is a %s conversation; use another session for %s", ErrConflict, id, s.Driver, spec.ID)
 	}
 	fresh := e.newSession(id, spec)
+	if claim {
+		fresh.claims++
+	}
 	e.sessions[id] = fresh
 	e.mu.Unlock()
 	if s != nil {
@@ -511,7 +553,8 @@ func (e *Engine) NewSession(id, driverID string) (*Session, error) {
 	return e.Session(id, driverID)
 }
 
-// Ephemeral returns an unlisted one-shot session; Discard closes its tab.
+// Ephemeral returns an unlisted, claimed one-shot session; Release closes
+// its tab.
 func (e *Engine) Ephemeral(driverID string) (*Session, error) {
 	spec, err := e.drivers.Get(driverID)
 	if err != nil {
@@ -521,11 +564,20 @@ func (e *Engine) Ephemeral(driverID string) (*Session, error) {
 	defer e.mu.Unlock()
 	s := e.newSession("tmp-"+randID(), spec)
 	s.ephemeral = true
+	s.claims = 1
 	return s, nil
 }
 
-// Discard closes an ephemeral session; other sessions are left alone.
-func (e *Engine) Discard(s *Session) {
+// Release ends a request's claim from Claim, ClaimExisting or Ephemeral,
+// and closes an ephemeral session's tab.
+func (e *Engine) Release(s *Session) {
+	e.mu.Lock()
+	s.claims--
+	claims := s.claims
+	e.mu.Unlock()
+	if claims < 0 {
+		panic("engine: Release without a claim on session " + s.ID)
+	}
 	if s.ephemeral {
 		e.closeTab(s, true)
 	}
