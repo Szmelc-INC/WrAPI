@@ -14,7 +14,7 @@
   },
   "limit_selector": ".minds-chat-container .chakra-text:text-is(\"Daily limit reached\")",
   "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"use necessary cookies only\", \"allow essential cookies\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
-  "state_js": "() => chat({\"user\": \".assistant-content:not(.assistant .assistant-content)\", \"ai\": \".assistant .assistant-content\", \"skip\": \".code-block-header\", \"sources\": \".assistant .assistant-content a[href^=\\\"http\\\"]\"})",
+  "state_js": "() => { const r = chat({\"user\": \".assistant-content:not(.assistant .assistant-content)\", \"ai\": \".assistant .assistant-content\", \"skip\": \".code-block-header\", \"sources\": \".assistant .assistant-content a[href^=\\\"http\\\"]\"}); if (/^(thinking|reasoning)\\s*(\\.{3}|…)?$/i.test(r.text.trim())) { r.text = r.answer = ''; r.busy = true; } return r; }",
   "extract_js": "() => chat({\"user\": \".assistant-content:not(.assistant .assistant-content)\", \"ai\": \".assistant .assistant-content\", \"skip\": \".code-block-header\", \"sources\": \".assistant .assistant-content a[href^=\\\"http\\\"]\"})",
   "cleanup": {}
 }
