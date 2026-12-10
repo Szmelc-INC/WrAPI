@@ -11,6 +11,7 @@ import (
 
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
+	"wrapi/internal/prompts"
 
 	pw "github.com/mxschmitt/playwright-go"
 )
@@ -198,6 +199,10 @@ type request struct {
 	timeout   time.Duration
 	prompt    func(sess *engine.Session) string
 	onDelta   func(string)
+	// choice is the system prompt, role and context asked for.
+	choice prompts.Choice
+	// ownSystem: the client sent its own system message.
+	ownSystem bool
 }
 
 // ask carries out a request. A conversation that has begun stays on its
@@ -239,7 +244,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		}
 		defer s.eng.Release(sess)
 		start := time.Now()
-		a, err = s.eng.Ask(ctx, sess, req.mode, req.prompt(sess), req.timeout, onDelta)
+		a, err = s.send(ctx, req, sess, onDelta)
 		if ctx.Err() == nil {
 			s.health.note(sess.Driver, err, time.Since(start))
 		}
@@ -249,6 +254,45 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		return nil, nil, err
 	}
 	return a, sess, nil
+}
+
+// send puts a request to one session, with the preamble in front when the
+// request begins its conversation.
+func (s *Server) send(ctx context.Context, req request, sess *engine.Session, onDelta func(string)) (*engine.Answer, error) {
+	spec, err := s.eng.Drivers().Get(sess.Driver)
+	if err != nil {
+		return nil, err
+	}
+	prompt := req.prompt(sess)
+	pre, err := s.preamble(req, spec)
+	if err != nil {
+		return nil, err
+	}
+	msgs, wait, err := plan(primeState{
+		mode: req.mode, turns: sess.Turns(), opener: spec.Opener, limit: spec.Followup.MaxChars,
+		pending: s.isPending(sess.ID),
+	}, prompt, pre)
+	if err != nil {
+		return nil, err
+	}
+	var a *engine.Answer
+	for _, m := range msgs {
+		delta := onDelta
+		if !m.reply {
+			delta = nil
+		}
+		got, err := s.eng.Ask(ctx, sess, m.mode, m.text, req.timeout, delta)
+		if err != nil {
+			return nil, err
+		}
+		if m.reply {
+			a = got
+		}
+	}
+	if pre != "" {
+		s.setPending(sess.ID, wait)
+	}
+	return a, nil
 }
 
 // checkPool makes sure that every member is installed.

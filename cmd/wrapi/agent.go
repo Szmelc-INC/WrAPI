@@ -48,7 +48,12 @@ func agentCmd(x *cli) error {
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	keep := x.fs.Bool("keep", false, "keep the conversation afterwards (see wrapi sessions)")
 	quiet := x.fs.Bool("q", false, "print only the summary")
+	pc := x.promptFlags()
 	if err := x.parse(); err != nil {
+		return err
+	}
+	choice, err := pc.choice(*dir)
+	if err != nil {
 		return err
 	}
 	task, err := promptText(x.args)
@@ -82,6 +87,7 @@ func agentCmd(x *cli) error {
 		return err
 	}
 	defer func() { model.Close(*keep) }()
+	model.Prompts = choice
 
 	a := &agent.Agent{Model: model, Work: work, MaxSteps: *steps, MaxPrompt: model.MaxPrompt()}
 	enc := json.NewEncoder(os.Stdout)

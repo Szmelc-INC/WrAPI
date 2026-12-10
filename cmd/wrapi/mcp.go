@@ -15,6 +15,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/mcp"
+	"wrapi/internal/prompts"
 )
 
 // mcpCmd serves WRAPI to an agent harness over the Model Context Protocol.
@@ -92,6 +93,8 @@ func prop(kind, description string) map[string]any {
 
 func (x *cli) mcpTools(drv, dir string, write bool) []mcp.Tool {
 	driverProp := prop("string", "site to ask, or several in order of preference: \"a,b\"; \"pool\" is the configured list (default: "+orDefault(drv, "the default site")+"). See wrapi_drivers.")
+	systemProp := prop("string", "system prompt put before the first message: auto (the Szmelc agent), none, built-in names (plain, strict, agent) or your own text")
+	roleProp := prop("string", "role to take on: coder, reviewer, architect, planner, researcher, writer, critic, translator, summarizer, tester, debugger, teacher, or your own text")
 	args := func(c mcp.Call, v any) error {
 		if err := json.Unmarshal(c.Args, v); err != nil {
 			return fmt.Errorf("invalid arguments: %w", err)
@@ -126,17 +129,20 @@ func (x *cli) mcpTools(drv, dir string, write bool) []mcp.Tool {
 				"prompt": prop("string", "the question, self-contained"), "driver": driverProp,
 				"sources":   prop("boolean", "append the links the answer cites"),
 				"timeout_s": prop("integer", "time limit in seconds"),
+				"system":    systemProp, "role": roleProp,
 			}),
 			Run: func(ctx context.Context, c mcp.Call) (string, error) {
 				var a struct {
-					Prompt, Driver string
-					Sources        bool
-					TimeoutS       int `json:"timeout_s"`
+					Prompt, Driver, System, Role string
+					Sources                      bool
+					TimeoutS                     int `json:"timeout_s"`
 				}
 				if err := args(c, &a); err != nil {
 					return "", err
 				}
-				return ask(ctx, "/v1/ask", map[string]any{"prompt": a.Prompt, "driver": a.Driver, "timeout_s": a.TimeoutS, "ephemeral": true}, a.Sources)
+				return ask(ctx, "/v1/ask", map[string]any{
+					"prompt": a.Prompt, "driver": a.Driver, "timeout_s": a.TimeoutS, "ephemeral": true, "system": a.System, "role": a.Role,
+				}, a.Sources)
 			},
 		},
 		{
@@ -146,11 +152,12 @@ func (x *cli) mcpTools(drv, dir string, write bool) []mcp.Tool {
 				"session": prop("string", "name of the conversation"), "prompt": prop("string", "the message"),
 				"driver":    driverProp,
 				"timeout_s": prop("integer", "time limit in seconds"),
+				"system":    systemProp, "role": roleProp,
 			}),
 			Run: func(ctx context.Context, c mcp.Call) (string, error) {
 				var a struct {
-					Prompt, Driver, Session string
-					TimeoutS                int `json:"timeout_s"`
+					Prompt, Driver, Session, System, Role string
+					TimeoutS                              int `json:"timeout_s"`
 				}
 				if err := args(c, &a); err != nil {
 					return "", err
@@ -158,7 +165,9 @@ func (x *cli) mcpTools(drv, dir string, write bool) []mcp.Tool {
 				if a.Session == "" {
 					return "", errors.New("session is required")
 				}
-				return ask(ctx, "/v1/say", map[string]any{"prompt": a.Prompt, "driver": a.Driver, "session": a.Session, "timeout_s": a.TimeoutS}, false)
+				return ask(ctx, "/v1/say", map[string]any{
+					"prompt": a.Prompt, "driver": a.Driver, "session": a.Session, "timeout_s": a.TimeoutS, "system": a.System, "role": a.Role,
+				}, false)
 			},
 		},
 		{
@@ -208,23 +217,28 @@ func (x *cli) mcpTools(drv, dir string, write bool) []mcp.Tool {
 			Schema: schema([]string{"task"}, map[string]any{
 				"task": prop("string", "what to do, with a way to check it"), "driver": driverProp,
 				"steps": prop("integer", "limit on replies (default 30)"),
+				"role":  roleProp,
 			}),
 			Run: func(ctx context.Context, c mcp.Call) (string, error) {
 				var a struct {
-					Task, Driver string
-					Steps        int
+					Task, Driver, Role string
+					Steps              int
 				}
 				if err := args(c, &a); err != nil {
 					return "", err
 				}
-				return x.mcpAgent(ctx, c, a.Task, orDefault(a.Driver, drv), dir, a.Steps, write)
+				role, err := promptLibrary(dir).Resolve(prompts.KindRole, a.Role)
+				if err != nil {
+					return "", err
+				}
+				return x.mcpAgent(ctx, c, a.Task, orDefault(a.Driver, drv), dir, a.Steps, write, prompts.Choice{Role: role})
 			},
 		})
 	}
 	return append(tools, x.mcpChains(dir, write)...)
 }
 
-func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, steps int, write bool) (string, error) {
+func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, steps int, write bool, choice prompts.Choice) (string, error) {
 	if steps <= 0 {
 		steps = 30
 	}
@@ -246,6 +260,7 @@ func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, s
 		return "", err
 	}
 	defer model.Close(false)
+	model.Prompts = choice
 	a := &agent.Agent{Model: model, Work: work, MaxSteps: steps, MaxPrompt: model.MaxPrompt()}
 	a.OnEvent = func(e agent.Event) {
 		if e.Action != nil {

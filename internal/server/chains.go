@@ -12,6 +12,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/chain"
+	"wrapi/internal/prompts"
 )
 
 // Chains can be used as models: "chain/NAME" or "chain/a+b". The last user
@@ -29,7 +30,7 @@ const (
 // Chains configures chains as models.
 type Chains struct {
 	Library *chain.Library
-	Open    func(ctx context.Context, driver string, timeout time.Duration) (chain.Chat, error)
+	Open    func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (chain.Chat, error)
 }
 
 func (s *Server) chainModels() []map[string]any {
@@ -95,7 +96,8 @@ func (s *Server) handleChainModel(w http.ResponseWriter, r *http.Request, req ch
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	run := &chain.Runner{
-		Lib: s.opt.Chains.Library, Open: s.opt.Chains.Open, MaxAsks: chainMaxAsks, Patience: chainPatience,
+		Lib: s.opt.Chains.Library, Open: s.opt.Chains.Open, Prompts: s.opt.Prompts, Choice: req.Choice,
+		MaxAsks: chainMaxAsks, Patience: chainPatience,
 		Rounds: 0, RunID: "api",
 	}
 	if c.Rounds > chainMaxRounds {

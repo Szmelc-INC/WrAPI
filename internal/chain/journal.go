@@ -13,6 +13,8 @@ import (
 	"sort"
 	"syscall"
 	"time"
+
+	"wrapi/internal/prompts"
 )
 
 // Journal keeps runs on disk: what was asked for, how far it got and what
@@ -34,6 +36,8 @@ type Record struct {
 	Deadline time.Time         `json:"deadline,omitzero"`
 	Notify   string            `json:"notify,omitempty"` // command to run at the end
 	Created  time.Time         `json:"created"`
+	// Prompts override those of the templates, as text.
+	Prompts prompts.Choice `json:"prompts,omitzero"`
 }
 
 // Statuses of a run.

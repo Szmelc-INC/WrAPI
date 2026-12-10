@@ -18,12 +18,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
+	"wrapi/internal/prompts"
 
 	pw "github.com/mxschmitt/playwright-go"
 )
@@ -38,6 +40,11 @@ type Options struct {
 	Profiles *profile.Store // for switching profiles by name
 	Pool     []string       // drivers behind the name "pool"
 	Chains   *Chains        // nil: no chains as models
+	// Prompts are put before the first message of conversations; nil: none.
+	Prompts *prompts.Library
+	// System is the default system prompt of conversations: "" or auto,
+	// none, or names (see prompts.Compose).
+	System string
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -48,6 +55,9 @@ type Server struct {
 
 	health  *health
 	started time.Time
+
+	pendMu  sync.Mutex
+	pending map[string]bool // sessions whose preamble waits for the message after the opener
 }
 
 // New builds the handler set. All endpoints speak JSON (except the debug
@@ -191,9 +201,11 @@ type chatRequest struct {
 	StreamOptions struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options"`
-	// WRAPI extensions: the conversation to use, and a time limit.
+	// WRAPI extensions: the conversation to use, a time limit, and the
+	// system prompt, role and context of a new conversation.
 	Session  string `json:"session"`
 	TimeoutS int    `json:"timeout_s"`
+	prompts.Choice
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -256,6 +268,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	job := request{
 		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model),
 		mode: engine.Auto, timeout: s.timeout(req.TimeoutS),
+		choice: req.Choice, ownSystem: slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
+			return m.Role == "system" || m.Role == "developer"
+		}),
 		prompt: func(sess *engine.Session) string {
 			prompt = chatPrompt(req.Messages, sess.Turns() > 0, tools, req.ToolChoice)
 			return prompt
@@ -451,6 +466,8 @@ type askRequest struct {
 	Ephemeral bool   `json:"ephemeral,omitempty"` // one-shot: no session, tab closed afterwards
 	Driver    string `json:"driver,omitempty"`
 	TimeoutS  int    `json:"timeout_s,omitempty"`
+	// The system prompt, role and context of a new conversation.
+	prompts.Choice
 }
 
 // prompt serves /v1/ask, /v1/say and /v1/followup. Streaming replies are
@@ -477,7 +494,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		}
 		a, sess, err := s.ask(r.Context(), request{
 			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode,
-			timeout: s.timeout(req.TimeoutS), onDelta: onDelta,
+			timeout: s.timeout(req.TimeoutS), onDelta: onDelta, choice: req.Choice,
 			prompt: func(*engine.Session) string { return req.Prompt },
 		})
 		if err != nil {
@@ -553,6 +570,7 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, err)
 		return
 	}
+	s.setPending(id, false)
 	respondJSON(w, http.StatusOK, map[string]string{"deleted": id})
 }
 
@@ -645,6 +663,7 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, err)
 		return
 	}
+	s.setPending(r.URL.Query().Get("session"), false)
 	respondJSON(w, http.StatusOK, map[string]string{"status": "reset"})
 }
 

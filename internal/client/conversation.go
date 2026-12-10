@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/prompts"
 )
 
 // Conversation is a conversation with the first usable one of some drivers.
@@ -22,6 +23,9 @@ type Conversation struct {
 	Timeout time.Duration // per reply
 	// OnSwitch hears about a move to another site.
 	OnSwitch func(from, to string, why error)
+	// Prompts go before the first message of each conversation, see
+	// prompts.Compose; the server's default applies when it is empty.
+	Prompts prompts.Choice
 
 	c       *Client
 	drivers []Driver
@@ -189,6 +193,7 @@ func (m *Conversation) post(ctx context.Context, path, prompt string) (*Answer, 
 	var out Answer
 	err := m.c.Call(ctx, "POST", path, map[string]any{
 		"prompt": prompt, "driver": m.Driver(), "session": m.session, "timeout_s": max(1, int(m.Timeout.Seconds())),
+		"system": m.Prompts.System, "role": m.Prompts.Role, "context": m.Prompts.Context,
 	}, &out)
 	return &out, err
 }

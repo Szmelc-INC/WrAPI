@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"wrapi/internal/prompts"
 )
 
 // Input is a parameter of a chain.
@@ -37,7 +39,9 @@ type Chain struct {
 	Stuck    int           `json:"stuck,omitempty"`  // equal results in a row that end the chain
 	Output   string        `json:"output,omitempty"` // step whose result is the output
 	Preamble string        `json:"-"`                // put before every prompt
-	Steps    []*Step       `json:"steps"`
+	// Prompts go before the first message of each conversation.
+	Prompts prompts.Choice `json:"prompts,omitzero"`
+	Steps   []*Step        `json:"steps"`
 }
 
 // What a step does.
@@ -70,6 +74,7 @@ type Step struct {
 	Optional bool              `json:"optional,omitempty"`
 	Timeout  time.Duration     `json:"timeout,omitempty"`
 	Steps    int               `json:"steps,omitempty"` // of an agent
+	Prompts  prompts.Choice    `json:"prompts,omitzero"`
 }
 
 // Forever reports whether the chain has no end of its own.
@@ -91,9 +96,9 @@ var (
 	comment     = regexp.MustCompile(`(?s)<!--.*?-->`)
 	fenceStart  = regexp.MustCompile("^[ ]{0,3}(`{3,}|~{3,})")
 	slugChars   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
-	// reference is {{name}}, {{name.ok}}, {{file:path}} with an optional
+	// reference is {{name}}, {{name.ok}}, {{file:path}}, {{prompt:kind/name}} with an optional
 	// "| text when empty".
-	reference = regexp.MustCompile(`\{\{[ \t]*(file:[^}|]+?|[\p{L}\p{N}][\p{L}\p{N}.-]*)[ \t]*(?:\|([^}]*))?\}\}`)
+	reference = regexp.MustCompile(`\{\{[ \t]*((?:file|prompt):[^}|]+?|[\p{L}\p{N}][\p{L}\p{N}.-]*)[ \t]*(?:\|([^}]*))?\}\}`)
 	anyBraces = regexp.MustCompile(`\{\{.*?\}\}`)
 )
 
@@ -221,7 +226,7 @@ func unquote(s string) string {
 	return s
 }
 
-var chainOptions = []string{"about", "inputs", "driver", "rounds", "until", "pause", "stuck", "output"}
+var chainOptions = []string{"about", "inputs", "driver", "rounds", "until", "pause", "stuck", "output", "system", "role", "context"}
 
 func (c *Chain) option(key, value string) (err error) {
 	switch key {
@@ -256,13 +261,28 @@ func (c *Chain) option(key, value string) (err error) {
 		c.Stuck, err = number(key, value, 2)
 	case "output":
 		c.Output = Slug(value)
+	case "system", "role", "context":
+		promptOption(&c.Prompts, key, value)
 	default:
 		return fmt.Errorf("unknown chain option %q (known: %s); text that is no option must not come first in a list", key, strings.Join(chainOptions, ", "))
 	}
 	return err
 }
 
-var stepOptions = []string{"do", "use", "with", "driver", "chat", "when", "expect", "tries", "each", "parallel", "max", "save", "append", "remember", "optional", "timeout", "steps"}
+var stepOptions = []string{"do", "use", "with", "driver", "chat", "when", "expect", "tries", "each", "parallel", "max", "save", "append", "remember", "optional", "timeout", "steps", "system", "role", "context"}
+
+// promptOption sets the system prompt, role or context of a chain or step.
+func promptOption(c *prompts.Choice, key, value string) {
+	value = unquote(value)
+	switch key {
+	case "system":
+		c.System = value
+	case "role":
+		c.Role = value
+	case "context":
+		c.Context = value
+	}
+}
 
 func (s *Step) option(key, value string) (err error) {
 	switch key {
@@ -312,6 +332,8 @@ func (s *Step) option(key, value string) (err error) {
 		s.Timeout, err = duration(key, value)
 	case "steps":
 		s.Steps, err = number(key, value, 1)
+	case "system", "role", "context":
+		promptOption(&s.Prompts, key, value)
 	default:
 		return fmt.Errorf("unknown option %q (known: %s); begin the prompt with a line of text before its own list", key, strings.Join(stepOptions, ", "))
 	}
@@ -374,7 +396,7 @@ func (c *Chain) validate() error {
 			if ref == nil || ref[0] != m {
 				return fmt.Errorf("%s: cannot read %s", where, m)
 			}
-			if strings.HasPrefix(ref[1], "file:") {
+			if strings.HasPrefix(ref[1], "file:") || strings.HasPrefix(ref[1], "prompt:") {
 				continue
 			}
 			if err := refer(where, ref[1]); err != nil {

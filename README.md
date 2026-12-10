@@ -44,6 +44,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
+| `wrapi prompt …`   | system, role, context and task prompts: `list`, `show`, `compose`, `new`, `path`, `check`, see [Prompts](#prompts) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi profile …`  | browser profiles and caches, see below |
 | `wrapi drivers`    | list site drivers |
@@ -60,7 +61,9 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 
 `say` keeps its current conversation in `~/.local/state/wrapi/session`; pass
 `-session NAME` to target any conversation explicitly. Flags of `say` and
-`ask` go before the prompt.
+`ask` go before the prompt. `say`, `ask`, `chat`, `agent` and `chain` take
+`-system`, `-role` and `-context` (see [Prompts](#prompts)); `say` and `ask`
+also `-task NAME`, which wraps the prompt in a task template.
 
 ## The daemon
 
@@ -128,6 +131,58 @@ Sites allow a limited rate; Meta AI has one chat, so one agent at a time.
 With a list of drivers (`-driver chatgpt,mercury` or `-driver pool`) the task
 moves to the next site when one refuses; the new one is told what was already
 done.
+
+## Prompts
+
+Web chats have no system prompt field, and every site gives its AI a
+persona of its own: Google AI Mode answers like a search engine, others add
+web searches, sources or sales talk. WRAPI puts its own **system prompt**
+before the first message of every conversation, which resets the role and
+the format: the site's AI becomes the *Szmelc agent*, a direct, general
+assistant that follows the formats and protocols it is given and takes on
+any role assigned to it. It is a reset of role and format, nothing more.
+
+```sh
+wrapi prompt list                          # everything, with where it comes from
+wrapi prompt show role/coder
+wrapi prompt compose -driver google-ai -role coder -context cli   # what a site gets
+wrapi say -role reviewer "$(git diff)"     # a role for this conversation
+wrapi say -system strict -new "…"          # another system prompt
+wrapi ask -task explain "$(cat main.go)"   # a task template around the prompt
+wrapi agent -role debugger -C . "Find why the tests hang"
+wrapi prompt new role/dba                  # your own, in ~/.config/wrapi/prompts/
+```
+
+| Kind | Built in | |
+|------|----------|-|
+| `system/` | `default` (the Szmelc agent), `agent`, `plain`, `strict` | who the AI is and how it answers |
+| `driver/` | one per site | habits of that site to drop, added after any system prompt |
+| `role/` | `coder`, `reviewer`, `architect`, `planner`, `researcher`, `writer`, `critic`, `translator`, `summarizer`, `tester`, `debugger`, `teacher` | a role to take on |
+| `context/` | `cli`, `machine`, `linux` | what the AI should know |
+| `task/` | `explain`, `review`, `fix`, `tests`, `summarize`, `commit` | a request; `{{input}}` is the text given |
+
+A prompt is a Markdown file `KIND/NAME.md` with an optional head (`---`,
+`about: one line`); `{{driver}}`, `{{site}}` and `{{date}}` are filled in.
+Prompts are found in `WRAPI_PROMPTS_DIR` (the setting `prompts_dir`, a
+list), `~/.config/wrapi/prompts/`, `.wrapi/prompts/` of the project and the
+built-in ones, in this order, so your own replace the built-in ones of the
+same name; a project cannot replace yours. A project **can** replace a
+built-in prompt you have not overridden, `system/default` included: before
+running `wrapi agent` or a chain in a repository you did not write, check
+its `.wrapi/prompts/` (`wrapi prompt list -C DIR` shows the source of each).
+
+- `-system`: `auto` (the configured default, normally `system/default`),
+  `none`, names (`strict`, `system/x,system/y`) or text. `-role` and
+  `-context` take names or text as well. Text is anything with a space in it.
+- The setting `system` (default `auto`) applies to every **conversation**:
+  `say`, `chat`, `agent`, chains, `/v1/say`, OpenAI requests with a
+  `session`. One-shot queries (`ask`, `/v1/ask` with `ephemeral`, OpenAI
+  requests without a session) stay as the site answers them, unless a
+  system prompt, role or context is asked for; clients that send their own
+  `system` message get no default on top. `system: none` turns it off.
+- Sites that take a long first message for a web search (Google AI Mode)
+  get the prompt with the message after their opener; a prompt and message
+  too long together for the site go as two messages.
 
 ## Chains
 
@@ -198,6 +253,7 @@ its input as `{{input}}`.
 | `pause` | time between rounds (`30s`, `6h`) |
 | `stuck` | this many equal results in a row end the chain (`never`; default 3 with `forever`) |
 | `output` | the step whose result is the result of the chain (default: the last one) |
+| `system`, `role`, `context` | [prompts](#prompts) for the conversations of all steps |
 
 **Steps**: each `## heading` is one. A list of options may stand directly
 below it, then comes its text.
@@ -215,11 +271,13 @@ below it, then comes its text.
 | `remember` | `yes`: add the result to `{{memory}}`, the notes of the run |
 | `optional` | `yes`: a failure leaves the result empty instead of ending the chain |
 | `timeout` | for one answer (default 3m); `steps`: replies of an agent (default 20) |
+| `system`, `role`, `context` | [prompts](#prompts) for this step's conversation, over those of the head |
 
 **Values**: inputs and steps by name (a later step: its result of the round
 before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
 agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
-before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`.
+before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`,
+`{{prompt:kind/name}}` (the text of a prompt).
 
 **Conditions**: `NAME contains TEXT`, `NAME is TEXT`, `NAME matches REGEX`,
 `NAME is a list`, `NAME is empty`, or just `NAME` (not empty); `not` in front
@@ -390,7 +448,7 @@ wrapi profile rename|rm|path|current …
 
 Further keys: `browser`, `cache_dir`, `drivers_dir`, `hl`, `mini_width`,
 `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
-`token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
+`prompts_dir`, `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
 `browser` is a Chromium executable to use instead of the one Playwright
@@ -408,7 +466,7 @@ origins, cross-site requests and unknown `Host` names are refused. With
 | Endpoint                  | Description |
 |---------------------------|-------------|
 | `GET  /v1/models`         | one model per driver and the pool, with their state (`wrapi.status`, `cooldown_s`, `last_error`, `avg_ms`) |
-| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`. Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
+| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`, `system`, `role`, `context` ([prompts](#prompts) of a new conversation). Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
 `model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
 list of them, `pool` or `chain/NAME`.
@@ -431,7 +489,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions -d '{
 
 | Endpoint | Description |
 |----------|-------------|
-| `POST /v1/ask`          | `{"prompt", "session", "driver", "stream", "timeout_s", "ephemeral"}` — fresh query |
+| `POST /v1/ask`          | `{"prompt", "session", "driver", "stream", "timeout_s", "ephemeral", "system", "role", "context"}` — fresh query |
 | `POST /v1/say`          | smart routing: fresh query on an empty session, follow-up otherwise |
 | `POST /v1/followup`     | follow-up in the session's conversation |
 | `GET/POST/DELETE /v1/sessions` | list / create / delete conversation sessions |

@@ -16,6 +16,7 @@ import (
 	"wrapi/internal/agent"
 	"wrapi/internal/chain"
 	"wrapi/internal/driver"
+	"wrapi/internal/prompts"
 	"wrapi/internal/server"
 )
 
@@ -63,6 +64,7 @@ func commands() []command {
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "TASK…", "let the AI work on a directory: read, edit and run things (`-` reads stdin)", agentCmd, nil, true},
+		{gTalk, "prompt", "[VERB] …", "system, role, context and task prompts: list | show | compose | new | path | check", promptCmd, promptVerbs, false},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
 		{gSessions, "clear", "", "reset the current conversation", clearCmd, nil, false},
@@ -287,7 +289,7 @@ const defaultAddr = "127.0.0.1:8787"
 var settings = []string{
 	"addr", "browser", "cache_dir", "cache_mb", "driver", "drivers_dir", "hl", "idle_tab",
 	"mini_height", "mini_width", "mode", "pool", "profile", "profile_dir", "profiles_dir",
-	"timeout", "token", "workspace",
+	"prompts_dir", "system", "timeout", "token", "workspace",
 }
 
 // settingDefaults are what `wrapi serve` uses for unset settings; keep them
@@ -295,7 +297,7 @@ var settings = []string{
 var settingDefaults = map[string]string{
 	"addr": defaultAddr, "cache_mb": "0 (Chromium decides)", "driver": driver.DefaultID,
 	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
-	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)",
+	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)", "system": prompts.Auto,
 	"timeout": "1m30s", "workspace": "8",
 }
 

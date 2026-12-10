@@ -16,6 +16,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
+	"wrapi/internal/prompts"
 	"wrapi/plugin"
 )
 
@@ -126,11 +127,12 @@ func TestRender(t *testing.T) {
 
 // site is a fake web AI.
 type site struct {
-	mu     sync.Mutex
-	log    []string
-	opened int
-	open   int
-	reply  func(driver, prompt string) (string, error)
+	mu      sync.Mutex
+	log     []string
+	opened  int
+	open    int
+	reply   func(driver, prompt string) (string, error)
+	choices []prompts.Choice // of the conversations opened
 }
 
 type fakeChat struct {
@@ -171,9 +173,10 @@ func (c *fakeChat) Close(bool) {
 func (s *site) runner(l *Library) *Runner {
 	return &Runner{
 		Lib: l,
-		Open: func(_ context.Context, driver string, _ time.Duration) (Chat, error) {
+		Open: func(_ context.Context, driver string, _ time.Duration, p prompts.Choice) (Chat, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			s.choices = append(s.choices, p)
 			s.opened++
 			s.open++
 			return &fakeChat{s: s, driver: driver}, nil
@@ -465,5 +468,33 @@ func TestJournal(t *testing.T) {
 	}
 	if list, err := j.List(); err != nil || len(list) != 0 {
 		t.Fatalf("%v %v", list, err)
+	}
+}
+
+func TestPrompts(t *testing.T) {
+	l := lib(map[string]string{
+		"p": "---\nsystem: strict\nrole: planner\n---\n## a\n{{prompt:task/x}} {{input}}\n## b\n- role: Be a pirate.\n- context: c1\n\nnext",
+	})
+	s := &site{reply: func(_, p string) (string, error) { return "ok " + p, nil }}
+	r := s.runner(l)
+	r.Prompts = &prompts.Library{Sources: []prompts.Source{{Label: "test", FS: fstest.MapFS{
+		"task/x.md":        {Data: []byte("---\nabout: x\n---\nDo X with")},
+		"system/strict.md": {Data: []byte("Strict.")},
+		"role/planner.md":  {Data: []byte("Plan.")},
+		"context/c1.md":    {Data: []byte("C one.")},
+	}}}}
+	r.Choice = prompts.Choice{Context: "Run context."}
+	if _, err := start(t, s, r, "p", map[string]string{"input": "this"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.log[0] != "Do X with this" {
+		t.Errorf("prompt: %q", s.log[0])
+	}
+	want := []prompts.Choice{
+		{System: "Strict.", Role: "Plan.", Context: "Run context."},
+		{System: "Strict.", Role: "Be a pirate.", Context: "Run context."},
+	}
+	if !reflect.DeepEqual(s.choices, want) {
+		t.Errorf("choices:\n%+v\nwant\n%+v", s.choices, want)
 	}
 }

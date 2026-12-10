@@ -19,6 +19,7 @@ import (
 	"wrapi/internal/agent"
 	"wrapi/internal/chain"
 	"wrapi/internal/client"
+	"wrapi/internal/prompts"
 	"wrapi/plugin"
 )
 
@@ -64,6 +65,7 @@ type chainFlags struct {
 	follow                  bool
 	all                     bool
 	bg                      bool
+	prompts                 *promptChoice
 }
 
 // pairs collects -i name=value.
@@ -107,6 +109,7 @@ func chainCmd(x *cli) error {
 	x.fs.BoolVar(&f.follow, "f", false, "log: keep following")
 	x.fs.BoolVar(&f.all, "all", false, "resume: every interrupted background run")
 	x.fs.BoolVar(&f.bg, "bg", false, "resume: in the background")
+	f.prompts = x.promptFlags()
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -375,6 +378,12 @@ func (x *cli) chainCreate(name, input string, f chainFlags) (chain.Record, error
 	if f.limit > 0 {
 		rec.Deadline = time.Now().Add(f.limit)
 	}
+	// Names become text now: a run keeps the prompts it began with.
+	choice, err := f.prompts.choice(f.dir)
+	if err != nil {
+		return rec, err
+	}
+	rec.Prompts = choice
 	if f.dir != "" {
 		abs, err := filepath.Abs(f.dir)
 		if err != nil {
@@ -407,12 +416,13 @@ func loadChain(l *chain.Library, name string) (*chain.Chain, error) {
 }
 
 // opener adapts the API client to chains.
-func opener(c *client.Client) func(context.Context, string, time.Duration) (chain.Chat, error) {
-	return func(ctx context.Context, driver string, timeout time.Duration) (chain.Chat, error) {
+func opener(c *client.Client) func(context.Context, string, time.Duration, prompts.Choice) (chain.Chat, error) {
+	return func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (chain.Chat, error) {
 		m, err := c.Converse(ctx, driver, stateDir(), timeout)
 		if err != nil {
 			return nil, err
 		}
+		m.Prompts = p
 		return m, nil
 	}
 }
@@ -529,6 +539,7 @@ func (x *cli) chainStart(ctx context.Context, j *chain.Journal, rec chain.Record
 	}
 	r := &chain.Runner{
 		Lib: l, Open: opener(x.api()), Write: rec.Write, RunID: rec.ID, Driver: rec.Driver, Rounds: rec.Rounds,
+		Prompts: promptLibrary(rec.Dir), Choice: rec.Prompts,
 		MaxAsks: rec.MaxAsks, Patience: rec.Patience,
 		Save: func(st *chain.State) error { return j.Save(rec.ID, st) },
 		OnEvent: func(e chain.Event) {
