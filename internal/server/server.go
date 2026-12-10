@@ -560,11 +560,12 @@ func (s *Server) handlePageHTML(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) debug(w http.ResponseWriter, r *http.Request, contentType string, get func(context.Context, *engine.Session) ([]byte, error)) {
-	sess, err := s.eng.Find(r.URL.Query().Get("session"))
+	sess, err := s.eng.ClaimExisting(r.URL.Query().Get("session"))
 	if err != nil {
 		respondErr(w, err)
 		return
 	}
+	defer s.eng.Release(sess)
 	ctx, cancel := context.WithTimeout(r.Context(), s.opt.Timeout)
 	defer cancel()
 	b, err := get(ctx, sess)

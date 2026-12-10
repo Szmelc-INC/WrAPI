@@ -486,13 +486,18 @@ func (e *Engine) Claim(id, driverID string) (*Session, error) {
 
 // ClaimExisting is Find for a request; Release it when done.
 func (e *Engine) ClaimExisting(id string) (*Session, error) {
-	s, err := e.Find(id)
-	if err != nil {
-		return nil, err
+	if id == "" {
+		id = "default"
 	}
+	// Look up and claim under one hold of e.mu, or a concurrent Claim for
+	// another driver could replace the session in between.
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	s, ok := e.sessions[id]
+	if !ok {
+		return nil, fmt.Errorf("session %q: %w", id, ErrNotFound)
+	}
 	s.claims++
-	e.mu.Unlock()
 	return s, nil
 }
 

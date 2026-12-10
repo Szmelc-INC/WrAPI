@@ -87,10 +87,11 @@ func (e *Engine) OpenLogin(ctx context.Context, driverID string) (loggedIn bool,
 	if spec.LoginURL == "" {
 		return false, "", "", fmt.Errorf("%w: driver %q needs no login", ErrConflict, spec.ID)
 	}
-	s, err := e.Session("login-"+spec.ID, spec.ID)
+	s, err := e.Claim("login-"+spec.ID, spec.ID)
 	if err != nil {
 		return false, "", "", err
 	}
+	defer e.Release(s)
 	err = e.use(ctx, s, func(r *run) error {
 		// Callers poll this: reloading would restart a login in progress.
 		if !strings.HasPrefix(r.page.URL(), spec.LoginURL) {
