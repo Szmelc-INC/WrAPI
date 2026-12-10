@@ -299,7 +299,7 @@ func (r *run) resume() error {
 // more messages.
 func (r *run) refused() error {
 	if r.visible(r.spec.LimitSelector) {
-		return fmt.Errorf("%s: %w", r.spec.Label, ErrLimit)
+		return fmt.Errorf("%s: %w%s", r.spec.Label, ErrLimit, r.notice(r.spec.LimitSelector))
 	}
 	if !r.visible(r.spec.LoggedOutSelector) {
 		return nil
@@ -724,6 +724,19 @@ func (r *run) visible(selector string) bool {
 	}
 	ok, err := r.page.Locator(selector).First().IsVisible()
 	return err == nil && ok
+}
+
+// notice is the text of the site's notice under selector, such as when a
+// limit ends, as " (text)"; "" when there is none.
+func (r *run) notice(selector string) string {
+	text, err := r.page.Locator(selector).First().InnerText(pw.LocatorInnerTextOptions{Timeout: pw.Float(1000)})
+	if text = strings.Join(strings.Fields(text), " "); err != nil || text == "" {
+		return ""
+	}
+	if runes := []rune(text); len(runes) > 200 {
+		text = string(runes[:200]) + "…"
+	}
+	return " (" + text + ")"
 }
 
 // inChat runs the driver's guard; drivers without one always pass.

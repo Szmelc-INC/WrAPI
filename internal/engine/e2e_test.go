@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	shipped "wrapi/drivers"
 	"wrapi/internal/profile"
 )
 
@@ -44,6 +46,7 @@ box.addEventListener('keydown', e => {
   add('me', '');
   if (text.includes('gate')) { login.style.display = 'block'; return; }
   if (text.includes('quota')) { limit.style.display = 'block'; return; }
+  if (text.includes('aimode')) { const c = document.createElement('div'); c.dataset.subtree = 'aimfl'; c.innerHTML = '<div><div><svg width=9 height=9></svg></div><div>You\u2019ve hit your AI Mode limit</div></div><div>Come back at <bdi>22:20 CET</bdi> to continue</div>'; document.body.append(c); return; }
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
@@ -117,6 +120,18 @@ func testChatSite(t *testing.T, mode string) {
 	spec("wrong", "?wrong")
 	guest := strings.Replace(guestSpec, "URL", site.URL+"/?guest", 1)
 	if err := os.WriteFile(filepath.Join(drivers, "guest.json"), []byte(guest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The limit notice of Google AI Mode, found by the shipped selector.
+	var google struct {
+		Limit string `json:"limit_selector"`
+	}
+	if raw, err := fs.ReadFile(shipped.FS, "google-ai-mode.json"); err != nil || json.Unmarshal(raw, &google) != nil || google.Limit == "" {
+		t.Fatalf("google-ai limit selector: %v", err)
+	}
+	limited, _ := json.Marshal(google.Limit)
+	glimit := strings.Replace(strings.Replace(guest, `"#limit"`, string(limited), 1), `"guest"`, `"glimit"`, 1)
+	if err := os.WriteFile(filepath.Join(drivers, "glimit.json"), []byte(glimit), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -255,6 +270,9 @@ func testChatSite(t *testing.T, mode string) {
 	}
 	if _, err := ask("guest", Fresh, "quota", nil); !errors.Is(err, ErrLimit) {
 		t.Fatalf("quota: %v", err)
+	}
+	if _, err := ask("glimit", Fresh, "aimode", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Come back at 22:20 CET") {
+		t.Fatalf("AI Mode limit: %v", err)
 	}
 	// A notice of the site is not an answer.
 	if _, err := ask("guest", Fresh, "starting up, come back", nil); !errors.Is(err, ErrUnavailable) {

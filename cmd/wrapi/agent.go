@@ -35,7 +35,7 @@ func (d *dirList) Set(v string) error {
 
 func agentCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses (default: the default site, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies")
 	replyTimeout := x.fs.Duration("reply-timeout", 2*time.Minute, "time limit for one reply")
