@@ -15,6 +15,7 @@
     "max_chars": 8192
   },
   "blocked_on_url": "/sorry/",
+  "limit_selector": "[data-subtree=\"aimfl\"]:has-text(\"AI Mode limit\")",
   "consent_js": "() => { const names = ['reject all', 'alle ablehnen', 'odrzuć wszystko', 'odrzucam wszystko', 'accept all', 'alle akzeptieren', 'zaakceptuj wszystko', 'akceptuję wszystko']; const btns = [...document.querySelectorAll('button')]; for (const name of names) { const b = btns.find(x => (x.innerText || '').trim().toLowerCase() === name); if (b) { b.click(); return name; } } return null; }",
   "state_js": "() => { const SKIP = '.DHPVt, a.gQWhZ, .ZIumpf, [data-key=\"aimhl\"], [data-xid=\"Gd7Hsc\"]'; const text = m => md(m, SKIP).replace(/\\[Highlight start\\]\\s*/g, '').replace(/\\s*\\[Highlight end\\](?:\\s+(?=[.,;:!?)]))?/g, '').trim(); const p = document.querySelectorAll('div[data-subtree=\"aimc\"]'); const aimc = p.length ? p[p.length-1] : null; if (!aimc) return { ready: false }; const turns = aimc.querySelectorAll('[data-scope-id=\"turn\"]'); const scope = turns.length ? turns[turns.length - 1] : aimc; const main = scope.querySelector('[data-container-id=\"main-col\"]') || scope; return { ready: true, text: text(main), complete: !!scope.querySelector('button[aria-label=\"Copy text\"]') }; }",
   "turn_count_js": "() => document.querySelectorAll('div[data-subtree=\"aimc\"] [data-scope-id=\"turn\"]').length",

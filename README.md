@@ -60,8 +60,10 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi completion bash\|zsh\|fish` | shell completion script |
 
 `say` keeps its current conversation in `~/.local/state/wrapi/session`; pass
-`-session NAME` to target any conversation explicitly. Flags of `say` and
-`ask` go before the prompt. `say`, `ask`, `chat`, `agent` and `chain` take
+`-session NAME` to target any conversation explicitly. Flags of `say`, `ask`
+and `agent` go before the prompt, or all together after it
+(`wrapi agent "…" -steps 60`); words with dashes inside the prompt stay text,
+and after `--` everything does. `say`, `ask`, `chat`, `agent` and `chain` take
 `-system`, `-role` and `-context` (see [Prompts](#prompts)); `say` and `ask`
 also `-task NAME`, which wraps the prompt in a task template.
 
@@ -130,7 +132,10 @@ Sites allow a limited rate; Meta AI has one chat, so one agent at a time.
 
 With a list of drivers (`-driver chatgpt,mercury` or `-driver pool`) the task
 moves to the next site when one refuses; the new one is told what was already
-done.
+done. Without `-driver` the list is the default site followed by the pool, so a
+usage limit of the default site (Google AI Mode has one) does not stop the
+task; chain steps and the MCP `agent` tool do the same. A named driver stays
+the only one.
 
 ## Prompts
 

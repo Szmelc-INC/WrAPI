@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -38,9 +39,14 @@ type Conversation struct {
 
 // Converse prepares a conversation; the site is first contacted by Send.
 // lockDir keeps two conversations out of the one chat of a single-tab site,
-// where they would read each other's messages.
+// where they would read each other's messages. An empty spec is the default
+// site followed by the pool, see Fallback.
 func (c *Client) Converse(ctx context.Context, spec, lockDir string, timeout time.Duration) (*Conversation, error) {
-	drivers, err := c.Pick(ctx, spec)
+	all, err := c.Drivers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	drivers, err := pick(all, Fallback(all, spec))
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +58,28 @@ func (c *Client) Converse(ctx context.Context, spec, lockDir string, timeout tim
 		return nil, err
 	}
 	return m, nil
+}
+
+// Fallback is the choice of sites for a conversation: spec when it names
+// any, else the default site and then the pool, so that a task goes on
+// elsewhere when the default site refuses (a usage limit, a bot wall).
+func Fallback(all []Driver, spec string) string {
+	if strings.TrimSpace(spec) != "" {
+		return spec
+	}
+	def, pool := "", ""
+	for _, d := range all {
+		if d.Default {
+			def = d.ID
+		}
+		if len(d.Members) > 0 {
+			pool = d.ID
+		}
+	}
+	if def == "" || pool == "" {
+		return spec
+	}
+	return def + "," + pool
 }
 
 // ready leaves out sites that are cooling down, unless the only one was asked

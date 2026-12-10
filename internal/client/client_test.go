@@ -36,7 +36,7 @@ func fake(t *testing.T, answer func(path, driver, prompt string) (int, string)) 
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/v1/models":
-			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true,"opener":"hi","max_prompt":900}},{"wrapi":{"id":"b","single_tab":true,"max_prompt":500}}]}`)
+			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true,"opener":"hi","max_prompt":900}},{"wrapi":{"id":"b","single_tab":true,"max_prompt":500}},{"wrapi":{"id":"pool","members":["a","b"]}}]}`)
 			return
 		case r.Method == "DELETE":
 			log = append(log, "DELETE")
@@ -99,5 +99,52 @@ func TestConversation(t *testing.T) {
 	}
 	if _, err := c.Converse(ctx, "b", dir, time.Minute); err != nil {
 		t.Fatalf("the lock outlived its conversation: %v", err)
+	}
+}
+
+func TestFallback(t *testing.T) {
+	all := []Driver{{ID: "a", Default: true}, {ID: "b"}, {ID: "pool", Members: []string{"b", "a"}}}
+	for spec, want := range map[string]string{"": "a,pool", " ": "a,pool", "b": "b", "pool": "pool"} {
+		if got := Fallback(all, spec); got != want {
+			t.Errorf("%q: %q, want %q", spec, got, want)
+		}
+	}
+	// Without a pool or a default there is nothing to add.
+	if got := Fallback(all[:2], ""); got != "" {
+		t.Errorf("no pool: %q", got)
+	}
+	if got := Fallback(all[1:], ""); got != "" {
+		t.Errorf("no default: %q", got)
+	}
+}
+
+// A conversation that names no site starts on the default one and moves on
+// when its usage limit is reached, at the very first message.
+func TestConversationFallsBack(t *testing.T) {
+	ctx := context.Background()
+	c, log := fake(t, func(path, driver, prompt string) (int, string) {
+		if driver == "a" {
+			return 429, "Google AI Mode: the site's usage limit is reached"
+		}
+		return 200, "re " + prompt
+	})
+	m, err := c.Converse(ctx, "", t.TempDir(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close(false)
+	if m.Driver() != "a" {
+		t.Fatalf("started on %s", m.Driver())
+	}
+	_, err = m.Send(ctx, "task")
+	if !Unusable(err) || !m.Switch(ctx, err) || m.Driver() != "b" {
+		t.Fatalf("no switch after %v", err)
+	}
+	if r, err := m.Send(ctx, "task"); err != nil || r.Text != "re task" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	want := []string{"ask a hi", "DELETE", "ask b task"}
+	if got := (*log)[:len(want)]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%q", *log)
 	}
 }

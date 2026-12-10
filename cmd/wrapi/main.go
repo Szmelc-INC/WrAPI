@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"wrapi/internal/agent"
@@ -32,8 +33,8 @@ type command struct {
 	summary string
 	run     func(*cli) error
 	words   []string // completions of the first argument
-	// literal commands take free text: flags must come first, so prompts
-	// may contain words starting with a dash.
+	// literal commands take free text that may contain words starting with
+	// a dash: flags come first, or all together at the end (see parse).
 	literal bool
 }
 
@@ -195,7 +196,9 @@ func (x *cli) withJSON() *cli {
 }
 
 // parse reads flags; except for literal commands they may be mixed with
-// positional arguments.
+// positional arguments. The text of a literal command keeps its dashes, but
+// flags of the command may follow it all together: wrapi agent "task"
+// --steps 9. After -- everything is text.
 func (x *cli) parse() error {
 	rest := x.raw
 	for {
@@ -206,13 +209,21 @@ func (x *cli) parse() error {
 			return usageError(err.Error())
 		}
 		rest = x.fs.Args()
-		if x.cmd.literal || len(rest) == 0 {
-			x.args = append(x.args, rest...)
+		if len(rest) == 0 {
 			break
 		}
 		if n := len(x.raw) - len(rest); n > 0 && x.raw[n-1] == "--" {
 			x.args = append(x.args, rest...)
 			break
+		}
+		if x.cmd.literal {
+			i := x.trailingFlags(rest)
+			x.args = append(x.args, rest[:i]...)
+			rest = rest[i:]
+			if len(rest) == 0 {
+				break
+			}
+			continue
 		}
 		x.args = append(x.args, rest[0])
 		rest = rest[1:]
@@ -221,6 +232,58 @@ func (x *cli) parse() error {
 		os.Setenv("NO_COLOR", "1")
 	}
 	return nil
+}
+
+// trailingFlags returns where the flags at the end of args begin: the
+// first word from which on everything is a flag of the command with its
+// value; len(args) when there are none.
+func (x *cli) trailingFlags(args []string) int {
+	for i := 1; i < len(args); i++ {
+		if args[i] == "--" {
+			break
+		}
+		if strings.HasPrefix(args[i], "-") && x.onlyFlags(args[i:]) {
+			return i
+		}
+	}
+	return len(args)
+}
+
+// onlyFlags reports whether args are nothing but flags of the command and
+// their values.
+func (x *cli) onlyFlags(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "-" || a == "--" || !strings.HasPrefix(a, "-") {
+			return false
+		}
+		name, _, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "=")
+		if name == "h" || name == "help" {
+			continue
+		}
+		f := x.fs.Lookup(name)
+		if f == nil {
+			return false
+		}
+		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); hasValue || ok && b.IsBoolFlag() {
+			continue
+		}
+		// Text such as "what does --timeout do" has no valid value.
+		if i++; i >= len(args) || !validValue(f.Value, args[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// validValue reports whether a flag of v's type takes s, without changing v.
+func validValue(v flag.Value, s string) bool {
+	t := reflect.TypeOf(v)
+	if t.Kind() != reflect.Pointer {
+		return true
+	}
+	fresh, ok := reflect.New(t.Elem()).Interface().(flag.Value)
+	return !ok || fresh.Set(s) == nil
 }
 
 func (x *cli) arg(i int) string {
