@@ -55,7 +55,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi mcp`        | MCP server for agent harnesses, see [Harnesses](#harnesses) |
 | `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others |
 | `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
-| `wrapi config`     | print the settings in effect |
+| `wrapi config`     | print every setting in effect and where it comes from: env, file or default |
 | `wrapi completion bash\|zsh\|fish` | shell completion script |
 
 `say` keeps its current conversation in `~/.local/state/wrapi/session`; pass

@@ -11,11 +11,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"wrapi/internal/agent"
 	"wrapi/internal/chain"
+	"wrapi/internal/driver"
+	"wrapi/internal/server"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -289,6 +290,18 @@ var settings = []string{
 	"timeout", "token", "workspace",
 }
 
+// settingDefaults are what `wrapi serve` uses for unset settings; keep them
+// in sync with its flags. Settings without an entry have no default.
+var settingDefaults = map[string]string{
+	"addr": defaultAddr, "cache_mb": "0 (Chromium decides)", "driver": driver.DefaultID,
+	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
+	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)",
+	"timeout": "1m30s", "workspace": "8",
+}
+
+// fromFile marks the settings that loadConfig took from the config file.
+var fromFile = map[string]bool{}
+
 func configDir() string {
 	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
 		return filepath.Join(v, "wrapi")
@@ -325,6 +338,7 @@ func loadConfig() error {
 		env := "WRAPI_" + strings.ToUpper(k)
 		if os.Getenv(env) == "" {
 			os.Setenv(env, fmt.Sprint(v))
+			fromFile[k] = true
 		}
 	}
 	return nil
@@ -334,26 +348,42 @@ func configCmd(x *cli) error {
 	if err := x.withJSON().parse(); err != nil {
 		return err
 	}
+	// values are the settings given explicitly; effective adds defaults.
 	values := map[string]string{}
+	type setting struct {
+		Value  string `json:"value"`
+		Source string `json:"source"` // env | file | default | unset
+	}
+	effective := map[string]setting{}
+	var rows [][]string
 	for _, k := range settings {
-		if v := os.Getenv("WRAPI_" + strings.ToUpper(k)); v != "" {
-			if k == "token" {
-				v = "(set)"
-			}
+		v, src := os.Getenv("WRAPI_"+strings.ToUpper(k)), "env"
+		switch {
+		case v != "" && fromFile[k]:
+			src = "file"
+		case v == "" && settingDefaults[k] != "":
+			v, src = settingDefaults[k], "default"
+		case v == "":
+			src = "unset"
+		}
+		if k == "token" && v != "" {
+			v = "(set)"
+		}
+		if src == "env" || src == "file" {
 			values[k] = v
 		}
+		effective[k] = setting{v, src}
+		show := v
+		if src != "env" && src != "file" {
+			show = paint(cDim, v)
+		}
+		rows = append(rows, []string{paint(cAcc, k), show, paint(cDim, src)})
 	}
 	if x.json {
-		return printJSON(map[string]any{"file": configPath(), "settings": values})
+		return printJSON(map[string]any{"file": configPath(), "settings": values, "effective": effective})
 	}
 	fmt.Printf("%s %s\n", paint(cDim, "file:"), configPath())
-	var rows [][]string
-	for k, v := range values {
-		rows = append(rows, []string{paint(cAcc, k), v})
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i][0] < rows[j][0] })
-	table(os.Stdout, []string{"SETTING", "VALUE"}, rows)
-	fmt.Printf("%s %s\n", paint(cDim, "available:"), strings.Join(settings, ", "))
+	table(os.Stdout, []string{"SETTING", "VALUE", "SOURCE"}, rows)
 	return nil
 }
 
