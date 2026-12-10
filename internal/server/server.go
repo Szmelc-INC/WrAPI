@@ -205,7 +205,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var sess *engine.Session
 	var err error
 	if req.Session != "" {
-		sess, err = s.eng.Session(req.Session, modelDriver(req.Model))
+		sess, err = s.eng.Claim(req.Session, modelDriver(req.Model))
 	} else {
 		sess, err = s.eng.Ephemeral(modelDriver(req.Model))
 	}
@@ -213,7 +213,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, err)
 		return
 	}
-	defer s.eng.Discard(sess)
+	defer s.eng.Release(sess)
 	prompt := string(req.Messages[last].Content)
 	if sess.Turns() == 0 && len(req.Messages) > 1 {
 		prompt = flattenTranscript(req.Messages)
@@ -345,15 +345,15 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		case req.Ephemeral && mode == engine.Fresh:
 			sess, err = s.eng.Ephemeral(req.Driver)
 		case mode == engine.Followup:
-			sess, err = s.eng.Find(req.Session)
+			sess, err = s.eng.ClaimExisting(req.Session)
 		default:
-			sess, err = s.eng.Session(req.Session, req.Driver)
+			sess, err = s.eng.Claim(req.Session, req.Driver)
 		}
 		if err != nil {
 			respondErr(w, err)
 			return
 		}
-		defer s.eng.Discard(sess)
+		defer s.eng.Release(sess)
 		timeout := s.opt.Timeout
 		if req.TimeoutS > 0 {
 			timeout = time.Duration(req.TimeoutS) * time.Second
