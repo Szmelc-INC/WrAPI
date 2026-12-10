@@ -166,7 +166,10 @@ A prompt is a Markdown file `KIND/NAME.md` with an optional head (`---`,
 Prompts are found in `WRAPI_PROMPTS_DIR` (the setting `prompts_dir`, a
 list), `~/.config/wrapi/prompts/`, `.wrapi/prompts/` of the project and the
 built-in ones, in this order, so your own replace the built-in ones of the
-same name; a project cannot replace yours.
+same name; a project cannot replace yours. A project **can** replace a
+built-in prompt you have not overridden, `system/default` included: before
+running `wrapi agent` or a chain in a repository you did not write, check
+its `.wrapi/prompts/` (`wrapi prompt list -C DIR` shows the source of each).
 
 - `-system`: `auto` (the configured default, normally `system/default`),
   `none`, names (`strict`, `system/x,system/y`) or text. `-role` and

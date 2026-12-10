@@ -21,36 +21,36 @@ its own (Google AI Mode answers like a search engine, others add sales talk,
 web searches or refusals of plain requests). A system prompt we send resets
 the role and the format, so that any site can take on a role we assign.
 
-- [ ] `internal/prompts`: a library of Markdown prompts, found in order in
-      `.wrapi/prompts/` of the project, `~/.config/wrapi/prompts/`
-      (`WRAPI_PROMPTS_DIR` adds directories) and the ones built into the binary.
-- [ ] Kinds by directory: `system/`, `role/`, `context/`, `task/`; any other
+- [x] `internal/prompts`: a library of Markdown prompts, found in order in
+      `WRAPI_PROMPTS_DIR`, `~/.config/wrapi/prompts/`, `.wrapi/prompts/` of
+      the project and the ones built into the binary.
+- [x] Kinds by directory: `system/`, `role/`, `context/`, `task/`; any other
       name works too. A head (`---`) with `about` for the list.
-- [ ] `system/default.md`: the Szmelc agent: a general assistant inside a
+- [x] `system/default.md`: the Szmelc agent: a general assistant inside a
       harness; no search-engine persona, no web search unless asked, direct
       answers in Markdown, follows the format and protocol it is given, takes
       on any role assigned to it.
-- [ ] `system/<driver>.md` per site, for the habits of that site (Google AI
+- [x] `driver/<driver>.md` per site, added after the system prompt, for the habits of that site (Google AI
       Mode: no search summaries or source lists; ChatGPT guest; Meta AI; …),
       falling back to `system/default.md`.
-- [ ] Roles: `coder`, `reviewer`, `architect`, `planner`, `researcher`,
+- [x] Roles: `coder`, `reviewer`, `architect`, `planner`, `researcher`,
       `writer`, `critic`, `translator`, `summarizer`, `tester`, `debugger`,
       `teacher`.
-- [ ] The server puts the system prompt (and any role and context prompts)
+- [x] The server puts the system prompt (and any role and context prompts)
       before the first message of a conversation, after the opener of sites
       that need one, in `/v1/ask`, `/v1/say` and `/v1/chat/completions`.
       A request that carries its own `system`/`developer` message gets no
       default on top.
-- [ ] Choice per request: `system` (`auto`: the driver's own, `none`, a
+- [x] Choice per request: `system` (`auto`: the driver's own, `none`, a
       prompt name or several, `a,b`), `role`, `context`; the config key
       `system` sets the default (`auto`).
-- [ ] The prompt and the message together stay within the site's
+- [x] The prompt and the message together stay within the site's
       `max_chars`; a unit test checks every driver.
-- [ ] CLI: `wrapi prompt list|show|new|path|check`; `-system`, `-role`,
+- [x] CLI: `wrapi prompt list|show|compose|new|path|check`; `-system`, `-role`,
       `-context` on `say`, `ask`, `chat`, `agent`, `chain run|start`.
-- [ ] Chains: `{{prompt:role/coder}}` in templates, `system:` and `role:` in
+- [x] Chains: `{{prompt:role/coder}}` in templates, `system:` and `role:` in
       the head and on steps.
-- [ ] MCP tools and the OpenAI endpoint take the same choices.
+- [x] MCP tools and the OpenAI endpoint take the same choices.
 
 ## 2. Local history of every conversation
 
