@@ -1,0 +1,170 @@
+# TODO
+
+The goal: `wrapi agent` and `wrapi chain` keep working on tasks of any size and
+any length, across many sites, with prompts we control, everything saved
+locally, extensible with our own functions, and able to take in inputs far
+larger than one message.
+
+"Endless" and "unbounded" are made concrete below: no step limit unless one is
+set, state saved after every step, a conversation that is restarted before it
+degrades, work split into parts that fit, and a run that comes back after a
+crash or a reboot.
+
+Each section is one pull request, in this order. A section is done when its
+boxes are ticked, the README, `wrapi help` and the shell completions describe
+it, and CI is green.
+
+## 1. Prompt library: system, role, context and task prompts
+
+Web chats have no system prompt field, and each site gives its AI a persona of
+its own (Google AI Mode answers like a search engine, others add sales talk,
+web searches or refusals of plain requests). A system prompt we send resets
+the role and the format, so that any site can take on a role we assign.
+
+- [ ] `internal/prompts`: a library of Markdown prompts, found in order in
+      `.wrapi/prompts/` of the project, `~/.config/wrapi/prompts/`
+      (`WRAPI_PROMPTS_DIR` adds directories) and the ones built into the binary.
+- [ ] Kinds by directory: `system/`, `role/`, `context/`, `task/`; any other
+      name works too. A head (`---`) with `about` for the list.
+- [ ] `system/default.md`: the Szmelc agent: a general assistant inside a
+      harness; no search-engine persona, no web search unless asked, direct
+      answers in Markdown, follows the format and protocol it is given, takes
+      on any role assigned to it.
+- [ ] `system/<driver>.md` per site, for the habits of that site (Google AI
+      Mode: no search summaries or source lists; ChatGPT guest; Meta AI; …),
+      falling back to `system/default.md`.
+- [ ] Roles: `coder`, `reviewer`, `architect`, `planner`, `researcher`,
+      `writer`, `critic`, `translator`, `summarizer`, `tester`, `debugger`,
+      `teacher`.
+- [ ] The server puts the system prompt (and any role and context prompts)
+      before the first message of a conversation, after the opener of sites
+      that need one, in `/v1/ask`, `/v1/say` and `/v1/chat/completions`.
+      A request that carries its own `system`/`developer` message gets no
+      default on top.
+- [ ] Choice per request: `system` (`auto`: the driver's own, `none`, a
+      prompt name or several, `a,b`), `role`, `context`; the config key
+      `system` sets the default (`auto`).
+- [ ] The prompt and the message together stay within the site's
+      `max_chars`; a unit test checks every driver.
+- [ ] CLI: `wrapi prompt list|show|new|path|check`; `-system`, `-role`,
+      `-context` on `say`, `ask`, `chat`, `agent`, `chain run|start`.
+- [ ] Chains: `{{prompt:role/coder}}` in templates, `system:` and `role:` in
+      the head and on steps.
+- [ ] MCP tools and the OpenAI endpoint take the same choices.
+
+## 2. Local history of every conversation
+
+- [ ] Every exchange that goes through the server is appended to
+      `~/.local/share/wrapi/history/<profile>/<session>.jsonl` (mode 0600):
+      time, session, the driver that answered (after failover), the prompt
+      as sent, the answer, sources, elapsed time, partial, error.
+- [ ] Ephemeral one-shot queries are kept too, in one file per day.
+- [ ] Size cap per file and in total (`history_mb`), oldest days go first;
+      `history: off` turns it off.
+- [ ] `wrapi history list|show ID|search REGEX|export ID [--format md|json]|rm ID|prune [--older 30d]|stats`,
+      all with `--json`.
+- [ ] `wrapi say -continue ID -driver X`: carry a conversation over to
+      another site, its history as context (summarized when too long).
+- [ ] An answer cache for one-shot queries (`cache: 10m`), off by default.
+- [ ] Agent and chain runs link to the sessions they used.
+
+## 3. Endless agent
+
+Chains already have endless rounds, resume after a reboot, stuck detection
+and patience. The agent gets what chains cannot do for it:
+
+- [ ] `-steps 0` and `-timeout 0`: no limit.
+- [ ] A new conversation every N turns (`-turns`, default by site) or when
+      the site says the chat is too long, with a hand-over: task, plan, notes,
+      what was done, the files touched. Web chats get worse as they grow.
+- [ ] `@plan` (a checklist the model keeps) and `@note` (its notes), kept by
+      the harness in `.wrapi/agent/<run>/` of the directory and sent with
+      every hand-over.
+- [ ] Runs saved after every step (`~/.local/state/wrapi/agents/`):
+      `wrapi agent ps|log|resume|stop`, `wrapi agent start` in the background
+      as a systemd unit, resumed after a reboot like chains.
+- [ ] `@delegate TASK`: a sub-agent in a fresh conversation, possibly on
+      another site, returns its summary; depth limit (`-depth`, 3).
+- [ ] `@ask QUESTION`: a plain question to another site without the protocol
+      (second opinion, research).
+- [ ] Patience as in chains: sites that refuse are waited for instead of
+      ending the run.
+- [ ] Bundled chain `solve`: plan, then an agent for each open item, check,
+      update the plan; `rounds: forever` until the plan is done.
+
+## 4. Big inputs: attachments and chunking
+
+Today `{{file:big}}` is silently shortened to fit one message.
+
+- [ ] `internal/chunk`: split text below a limit at headings, paragraphs,
+      lines or code blocks, with a little overlap; stable chunk ids.
+- [ ] Map-reduce: every chunk with the question, then the answers merged in
+      a tree until one fits; chunks spread over the sites of the pool in
+      parallel; every chunk saved so a long job resumes.
+- [ ] `-f FILE` (repeatable, `-` for stdin, directories and globs) on `say`,
+      `ask`, `chat`; small files go along in the message, large ones through
+      map-reduce.
+- [ ] `wrapi digest FILE… -q QUESTION`: map-reduce as a command.
+- [ ] Chains: `do: map` steps over files or values of any size; `{{file:x}}`
+      that does not fit becomes an error that names the option instead of a
+      silent cut.
+- [ ] Agent: `@read` pages through large files and says how many pages are
+      left; `@digest PATH QUESTION` for files too large to read.
+- [ ] PDFs and other documents through `pdftotext`/`pandoc` when installed.
+
+## 5. Choosing the best site by itself
+
+- [ ] `driver: auto`: score the sites of the pool by success rate, speed,
+      cool-down and whether the message fits their `max_chars`; never sites
+      outside the pool (Meta AI is a personal WhatsApp).
+- [ ] Health statistics kept on disk, so they survive restarts.
+- [ ] Driver specs say what a site is good at (`tags`: `code`, `search`,
+      `long`, `fast`, `reasoning`); a step or role asks for a tag
+      (`driver: auto:code`).
+- [ ] `wrapi drivers --rank` shows the scores.
+- [ ] Councils over different sites: `driver: each` runs a step once per
+      site of the pool and keeps every answer.
+
+## 6. Functions: our own tools, in any language
+
+Inspired by Shell-GPT functions, without Python: a function is one Markdown
+file, like a chain.
+
+- [ ] `~/.config/wrapi/functions/NAME.md` and `.wrapi/functions/`: a head
+      with `about`, `args` (name, type, description, required), `needs`
+      (`net`, `write`), `timeout`; the body is one fenced code block whose
+      language picks the interpreter (`sh`, `bash`, `js` (node), `go`,
+      `lua`, `ruby`, `perl`, `awk`, or a `#!` line).
+- [ ] Arguments arrive as JSON on stdin and as `ARG_<NAME>` variables, never
+      interpolated into the code. The function runs in the agent's sandbox.
+- [ ] Off unless enabled: `-fn a,b` or `functions:` in the config.
+- [ ] Agent `@fn NAME` with JSON or `key: value` lines; chains `do: fn`;
+      MCP tools; OpenAI tool emulation runs them server-side when asked.
+- [ ] `wrapi fn list|show|new|test NAME '{…}'|check`.
+- [ ] Bundled examples: `http-get` (net), `json-query`, `git-log`, `calc`,
+      `now`.
+
+## 7. Better at code
+
+- [ ] Project instructions: `AGENTS.md`, `CLAUDE.md`, `.wrapi/instructions.md`
+      are read and given to the agent.
+- [ ] A repository map: files with their top-level symbols (Go, JS/TS,
+      Python, Rust, C) in the first message and on request (`@map`).
+- [ ] `@patch`: unified diffs, applied with context matching and a clear
+      error naming the hunk that does not fit.
+- [ ] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
+- [ ] `@diff` and `@status` (read-only git), `@test` (the project's check,
+      `.wrapi/check.sh` or detected from the project).
+- [ ] A check after each round of edits, its failure sent back at once.
+- [ ] Roles `coder`, `reviewer`, `tester` used by the `build` chain.
+
+## Backlog
+
+- [ ] TUI (Go, bubbletea + lipgloss + bubbles + glamour, modeled on
+      ULTIMATE-TUI): conversations, runs, prompts and functions; command
+      palette, `:` commands, keybinds, help overlay, Markdown rendering.
+- [ ] `wrapi config set KEY VALUE` and a config file for prompts per driver.
+- [ ] Vector-free retrieval over the history (`wrapi history search` ranked
+      by term frequency) to feed `{{memory}}` of long runs.
+- [ ] Images and files as attachments for sites that accept uploads.
+- [ ] A web dashboard of runs and conversations on the server.
