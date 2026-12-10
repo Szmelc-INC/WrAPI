@@ -17,6 +17,7 @@ import (
 
 	"wrapi/internal/client"
 	"wrapi/internal/engine"
+	"wrapi/internal/prompts"
 )
 
 // --- HTTP ---
@@ -85,6 +86,8 @@ func (x *cli) prompt(say bool) error {
 	drv := x.fs.String("driver", "", "`driver` (site) to use; a list (a,b or pool) tries them in order")
 	sources := x.fs.Bool("sources", false, "print sources too")
 	timeout := x.fs.Int("timeout", 0, "request timeout in `seconds`")
+	pc := x.promptFlags()
+	task := x.fs.String("task", "", "wrap the prompt in a task prompt: a `name` (explain, review, fix, …) whose {{input}} it fills")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -95,7 +98,17 @@ func (x *cli) prompt(say bool) error {
 	if text == "" {
 		return usageError("usage: wrapi " + x.cmd.name + " PROMPT")
 	}
+	if *task != "" {
+		t, err := promptLibrary("").Get(prompts.Qualify(prompts.KindTask, *task))
+		if err != nil {
+			return err
+		}
+		text = prompts.Task(t.Text, text)
+	}
 	body := map[string]any{"prompt": text, "driver": *drv, "session": *session, "timeout_s": *timeout}
+	if err := pc.body("", body); err != nil {
+		return err
+	}
 	path := "/v1/ask"
 	switch {
 	case say:
@@ -477,7 +490,12 @@ func chatCmd(x *cli) error {
 	session := x.fs.String("session", "", "session `id` (default: the current one)")
 	drv := x.fs.String("driver", "", "`driver` (site) to use")
 	fresh := x.fs.Bool("new", false, "start a fresh session")
+	pc := x.promptFlags()
 	if err := x.parse(); err != nil {
+		return err
+	}
+	choice, err := pc.choice("")
+	if err != nil {
 		return err
 	}
 	id := *session
@@ -498,7 +516,7 @@ func chatCmd(x *cli) error {
 		return err
 	}
 	saveCurrentSession(out.Session)
-	runChat(x, out.Driver, out.Session)
+	runChat(x, out.Driver, out.Session, choice)
 	return nil
 }
 

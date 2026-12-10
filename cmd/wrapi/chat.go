@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"wrapi/internal/client"
+	"wrapi/internal/prompts"
 )
 
 const spinSet = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -23,6 +24,7 @@ type chatTUI struct {
 	termWidth int
 	noColor   bool
 	showSrc   bool
+	prompts   prompts.Choice
 }
 
 func (t *chatTUI) col(s, c string) string {
@@ -164,7 +166,10 @@ func (t *chatTUI) spin(stop <-chan struct{}) {
 // send posts the prompt to /v1/say with stream:true and renders live.
 func (t *chatTUI) send(prompt string) {
 	start := time.Now()
-	resp, err := t.x.request("POST", "/v1/say", map[string]any{"prompt": prompt, "session": t.session, "driver": t.driver, "stream": true})
+	resp, err := t.x.request("POST", "/v1/say", map[string]any{
+		"prompt": prompt, "session": t.session, "driver": t.driver, "stream": true,
+		"system": t.prompts.System, "role": t.prompts.Role, "context": t.prompts.Context,
+	})
 	if err != nil {
 		fmt.Println(t.col("  ✗ "+err.Error(), cErr))
 		return
@@ -221,8 +226,8 @@ func (t *chatTUI) send(prompt string) {
 }
 
 // runChat is the REPL loop.
-func runChat(x *cli, driver, session string) {
-	t := &chatTUI{x: x, driver: driver, session: session, noColor: !colorsFor(os.Stdout), showSrc: true}
+func runChat(x *cli, driver, session string, choice prompts.Choice) {
+	t := &chatTUI{x: x, driver: driver, session: session, noColor: !colorsFor(os.Stdout), showSrc: true, prompts: choice}
 	if v := os.Getenv("COLUMNS"); v != "" {
 		fmt.Sscanf(v, "%d", &t.termWidth)
 	}

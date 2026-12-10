@@ -69,6 +69,7 @@ its input as `{{input}}`.
 | `pause` | time between rounds (`30s`, `6h`) |
 | `stuck` | this many equal results in a row end the chain (`never`; default 3 with `forever`) |
 | `output` | the step whose result is the result of the chain (default: the last one) |
+| `system`, `role`, `context` | prompts for the conversations of all steps: names (`wrapi prompt list`) or text |
 
 **Steps**: each `## heading` is one. A list of options may stand directly
 below it, then comes its text.
@@ -80,6 +81,7 @@ below it, then comes its text.
 | `driver` | sites for this step |
 | `chat` | steps with the same chat name share a conversation |
 | `when` | condition; otherwise the step is skipped and keeps its last result |
+| `system`, `role`, `context` | prompts for this step's conversation, over those of the head |
 | `expect` | what the answer must be, else it is asked for again (`tries`, default 3): `contains X`, `matches REGEX`, `is X`, `is a list`, `is json` |
 | `each` | run once per list item (or line) of a value, as `{{item}}` number `{{n}}`; `max` (20) items, `parallel` (1–4) |
 | `save`, `append` | write the result to a file of the directory |
@@ -90,7 +92,7 @@ below it, then comes its text.
 **Values**: inputs and steps by name (a later step: its result of the round
 before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
 agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
-before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`.
+before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`, `{{prompt:kind/name}}`.
 
 **Conditions**: `NAME contains TEXT`, `NAME is TEXT`, `NAME matches REGEX`,
 `NAME is a list`, `NAME is empty`, or just `NAME` (not empty); `not` in front

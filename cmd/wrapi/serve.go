@@ -16,6 +16,7 @@ import (
 	"wrapi/internal/client"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
+	"wrapi/internal/prompts"
 	"wrapi/internal/server"
 )
 
@@ -84,11 +85,16 @@ func serveCmd(x *cli) error {
 	driversDir := fs.String("drivers", os.Getenv("WRAPI_DRIVERS_DIR"), "extra driver specs `directory`")
 	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id (default google-ai)")
 	pool := fs.String("pool", envStr("WRAPI_POOL", server.DefaultPool), "`drivers` that the name \"pool\" stands for, in order of preference")
+	system := fs.String("system", envStr("WRAPI_SYSTEM", prompts.Auto), "system prompt of new conversations: auto, none or prompt `names` (see wrapi prompt list)")
 	if err := x.parse(); err != nil {
 		return err
 	}
 	if len(x.args) > 0 {
 		return usageError("serve takes no arguments")
+	}
+	lib := serverPrompts()
+	if _, err := lib.Compose(prompts.Choice{System: *system}, prompts.Site{}); err != nil {
+		return fmt.Errorf("system: %w", err)
 	}
 	switch *mode {
 	case modeAuto:
@@ -149,7 +155,10 @@ func serveCmd(x *cli) error {
 	// Chains ask this server like any other client.
 	self := &client.Client{Addr: loopbackAddr(ln.Addr()), Token: token}
 	chains := &server.Chains{Library: library(""), Open: opener(self)}
-	api, err := server.New(e, server.Options{Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains})
+	api, err := server.New(e, server.Options{
+		Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains,
+		Prompts: lib, System: *system,
+	})
 	if err != nil {
 		_ = e.Close()
 		return err

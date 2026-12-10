@@ -151,7 +151,7 @@ func parseEdit(body string) ([]replacement, error) {
 // limit of the drivers.
 func (a *Agent) intro(task, listing string) string {
 	var b strings.Builder
-	b.WriteString(`NEW TASK. Ignore everything earlier in this chat; do not search the web.
+	b.WriteString(`NEW TASK. Any earlier task in this chat is over; do not search the web.
 You work on a directory through a script. You see and change it only through actions. Reply with one fenced code block per action and no other text. The first line inside the block is the action, the following lines are its raw body:
 @list PATH - list a directory
 @read PATH FROM-TO - show a file; the line range is optional

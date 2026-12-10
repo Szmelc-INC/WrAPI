@@ -10,6 +10,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
+	"wrapi/internal/prompts"
 )
 
 // Chat is a conversation with a web AI that can move between sites.
@@ -55,9 +56,15 @@ type Frame struct {
 
 // Runner carries out chains.
 type Runner struct {
-	Lib  *Library
-	Open func(ctx context.Context, driver string, timeout time.Duration) (Chat, error)
-	Work *agent.Workspace // nil: no directory
+	Lib *Library
+	// Open begins a conversation; p goes before its first message.
+	Open func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (Chat, error)
+	// Prompts finds {{prompt:…}} and the names of system prompts, roles and
+	// context (nil: names go to the server as they are).
+	Prompts *prompts.Library
+	// Choice overrides the prompts of the templates.
+	Choice prompts.Choice
+	Work   *agent.Workspace // nil: no directory
 	// Write lets steps save files and agents change them.
 	Write  bool
 	RunID  string
@@ -388,6 +395,16 @@ func (r *Runner) value(c *Chain, f *Frame, name string) string {
 // filled returns a lookup for render.
 func (r *Runner) filled(c *Chain, f *Frame, item string, n int) func(string) (string, error) {
 	return func(name string) (string, error) {
+		if name, ok := strings.CutPrefix(name, "prompt:"); ok {
+			if r.Prompts == nil {
+				return "", errors.New("there is no prompt library")
+			}
+			p, err := r.Prompts.Get(strings.TrimSpace(name))
+			if err != nil {
+				return "", err
+			}
+			return p.Text, nil
+		}
 		if file, ok := strings.CutPrefix(name, "file:"); ok {
 			if r.Work == nil {
 				return "", errors.New("there is no directory to read files from")
@@ -480,6 +497,17 @@ func (r *Runner) count() error {
 	return nil
 }
 
+// choice is what goes before the first message of a step's conversation:
+// the run's choice over the step's over the chain's, names turned into
+// text.
+func (r *Runner) choice(c *Chain, s *Step) (prompts.Choice, error) {
+	choice := c.Prompts.Over(s.Prompts).Over(r.Choice)
+	if r.Prompts == nil {
+		return choice, nil
+	}
+	return r.Prompts.ResolveChoice(choice)
+}
+
 func (r *Runner) driver(c *Chain, s *Step) string {
 	for _, d := range []string{r.Driver, s.Driver, c.Driver} {
 		if d != "" {
@@ -519,7 +547,11 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 		r.mu.Unlock()
 		switch {
 		case chat == nil:
-			fresh, err := r.Open(ctx, r.driver(c, s), s.Timeout)
+			choice, err := r.choice(c, s)
+			if err != nil {
+				return err
+			}
+			fresh, err := r.Open(ctx, r.driver(c, s), s.Timeout, choice)
 			if err != nil {
 				return err
 			}
@@ -661,7 +693,11 @@ func (m counted) Send(ctx context.Context, prompt string) (agent.Reply, error) {
 
 func (r *Runner) agent(ctx context.Context, c *Chain, s *Step, f *Frame, label string, fill func(string) (string, error)) (out string, ok bool, err error) {
 	err = r.patiently(ctx, c, f, label, func() error {
-		chat, err := r.Open(ctx, r.driver(c, s), s.Timeout)
+		choice, err := r.choice(c, s)
+		if err != nil {
+			return err
+		}
+		chat, err := r.Open(ctx, r.driver(c, s), s.Timeout, choice)
 		if err != nil {
 			return err
 		}
