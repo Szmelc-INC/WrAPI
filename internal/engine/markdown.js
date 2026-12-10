@@ -25,6 +25,11 @@ const md = (root, skip) => {
     const t = inline(el);
     const core = t.trim();
     if (!core) return t;
+    if (mark === '**' && core.includes(mark)) {
+      // Bold inside bold is still just bold.
+      const flat = core.split(mark).join('');
+      return flat.includes('\n') ? t : t.replace(core, () => mark + flat + mark);
+    }
     if (core.includes('\n')) return t;
     return t.replace(core, () => mark + core + mark);
   };

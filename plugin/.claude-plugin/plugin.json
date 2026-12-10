@@ -1,0 +1,10 @@
+{
+  "name": "wrapi",
+  "version": "0.8.0",
+  "description": "Web AIs (Google AI Mode, ChatGPT, …) as tools, and operation chains: Markdown templates of steps they carry out, once or forever",
+  "author": { "name": "Szmelc-INC" },
+  "homepage": "https://github.com/Szmelc-INC/WrAPI",
+  "repository": "https://github.com/Szmelc-INC/WrAPI",
+  "license": "MIT",
+  "keywords": ["mcp", "web-ai", "chains", "agents"]
+}

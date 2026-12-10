@@ -318,6 +318,43 @@ func (w *Workspace) write(arg, body string) (string, error) {
 	return fmt.Sprintf("wrote %s (%d lines)", p, strings.Count(body, "\n")), nil
 }
 
+// ReadFile returns a text file; one that does not exist is empty.
+func (w *Workspace) ReadFile(name string) (string, error) {
+	p, err := w.resolve(name)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	text, err := w.load(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return text, err
+}
+
+// WriteFile replaces a text file.
+func (w *Workspace) WriteFile(name, text string) error {
+	p, err := w.resolve(name)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if p == "." {
+		return errors.New("the path is missing")
+	}
+	return w.store(p, strings.TrimRight(text, "\n")+"\n")
+}
+
+// AppendFile adds a paragraph to a text file.
+func (w *Workspace) AppendFile(name, text string) error {
+	old, err := w.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if old = strings.TrimRight(old, "\n"); old != "" {
+		old += "\n\n"
+	}
+	return w.WriteFile(name, old+text)
+}
+
 func (w *Workspace) edit(arg, body string) (string, error) {
 	p, err := w.resolve(arg)
 	if err != nil {

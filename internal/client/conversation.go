@@ -1,0 +1,249 @@
+package client
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"wrapi/internal/agent"
+)
+
+// Conversation is a conversation with the first usable one of some drivers.
+// It is an agent.Model.
+type Conversation struct {
+	Timeout time.Duration // per reply
+	// OnSwitch hears about a move to another site.
+	OnSwitch func(from, to string, why error)
+
+	c       *Client
+	drivers []Driver
+	lockDir string
+	at      int
+	session string
+	begun   bool
+	unlock  func()
+}
+
+// Converse prepares a conversation; the site is first contacted by Send.
+// lockDir keeps two conversations out of the one chat of a single-tab site,
+// where they would read each other's messages.
+func (c *Client) Converse(ctx context.Context, spec, lockDir string, timeout time.Duration) (*Conversation, error) {
+	drivers, err := c.Pick(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	if drivers, err = ready(drivers); err != nil {
+		return nil, err
+	}
+	m := &Conversation{Timeout: timeout, c: c, drivers: drivers, lockDir: lockDir, at: -1}
+	if err := m.next(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// ready leaves out sites that are cooling down, unless the only one was asked
+// for by name.
+func ready(drivers []Driver) ([]Driver, error) {
+	if len(drivers) == 1 {
+		return drivers, nil
+	}
+	var out []Driver
+	wait := 0
+	for _, d := range drivers {
+		if d.Status != "cooling" {
+			out = append(out, d)
+		} else if wait == 0 || d.CooldownS < wait {
+			wait = d.CooldownS
+		}
+	}
+	if len(out) == 0 {
+		return nil, &Error{
+			Status: http.StatusTooManyRequests, Msg: "all of these sites are cooling down",
+			RetryAfter: time.Duration(max(1, wait)) * time.Second,
+		}
+	}
+	return out, nil
+}
+
+// Driver is the site in use.
+func (m *Conversation) Driver() string { return m.drivers[m.at].ID }
+
+// Session is the id of the conversation on the server.
+func (m *Conversation) Session() string { return m.session }
+
+// MaxPrompt is the longest message all drivers take (0: unknown).
+func (m *Conversation) MaxPrompt() int {
+	n := 0
+	for _, d := range m.drivers {
+		if d.MaxPrompt > 0 && (n == 0 || d.MaxPrompt < n) {
+			n = d.MaxPrompt
+		}
+	}
+	return n
+}
+
+// next moves on to the next driver that is free.
+func (m *Conversation) next() error {
+	m.release()
+	var busy error
+	for m.at+1 < len(m.drivers) {
+		m.at++
+		d := m.drivers[m.at]
+		if d.SingleTab {
+			unlock, err := lockDriver(m.lockDir, d.ID)
+			if err != nil {
+				busy = err
+				continue
+			}
+			m.unlock = unlock
+		}
+		m.session, m.begun = sessionID(), false
+		return nil
+	}
+	if busy != nil {
+		return busy
+	}
+	return errors.New("no further driver to switch to")
+}
+
+func (m *Conversation) release() {
+	if m.unlock != nil {
+		m.unlock()
+		m.unlock = nil
+	}
+}
+
+func sessionID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return "agent-" + hex.EncodeToString(b)
+}
+
+func lockDriver(dir, id string) (func(), error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "agent-"+url.PathEscape(id)+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("%w %s, which has only one chat", ErrBusy, id)
+	}
+	return func() { f.Close() }, nil
+}
+
+// Send implements agent.Model.
+func (m *Conversation) Send(ctx context.Context, prompt string) (agent.Reply, error) {
+	a, err := m.Ask(ctx, prompt)
+	if err != nil {
+		return agent.Reply{}, err
+	}
+	return agent.Reply{Text: a.Answer, Partial: a.Partial}, nil
+}
+
+// Ask sends the next message of the conversation.
+func (m *Conversation) Ask(ctx context.Context, prompt string) (*Answer, error) {
+	path := "/v1/followup"
+	if !m.begun {
+		path = "/v1/ask"
+		if opener := m.drivers[m.at].Opener; opener != "" {
+			// Some sites answer a long first message with search results.
+			if _, err := m.post(ctx, path, opener); err != nil {
+				return nil, err
+			}
+			m.begun, path = true, "/v1/followup"
+		}
+	}
+	a, err := m.post(ctx, path, prompt)
+	var api *Error
+	if err != nil && ctx.Err() == nil && errors.As(err, &api) {
+		switch {
+		case api.Status == http.StatusGatewayTimeout && m.begun:
+			// The prompt may have arrived although the answer did not: ask for
+			// the answer again instead of repeating the prompt.
+			a, err = m.post(ctx, path, "Your last reply did not arrive. Send it again.")
+		case api.Status == http.StatusGatewayTimeout, api.Status == http.StatusBadGateway:
+			// Not submitted, or a conversation that may not even have begun.
+			a, err = m.post(ctx, path, prompt)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.begun = true
+	return a, nil
+}
+
+func (m *Conversation) post(ctx context.Context, path, prompt string) (*Answer, error) {
+	var out Answer
+	err := m.c.Call(ctx, "POST", path, map[string]any{
+		"prompt": prompt, "driver": m.Driver(), "session": m.session, "timeout_s": max(1, int(m.Timeout.Seconds())),
+	}, &out)
+	return &out, err
+}
+
+// Restart makes the next message begin a new conversation on the same site.
+func (m *Conversation) Restart(ctx context.Context) error {
+	m.drop(ctx)
+	m.session, m.begun = sessionID(), false
+	return nil
+}
+
+// Switch moves to the next site when err means that this one is of no use
+// right now; it reports whether there was one.
+func (m *Conversation) Switch(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || !Unusable(err) {
+		return false
+	}
+	from := m.Driver()
+	m.drop(ctx)
+	if m.next() != nil {
+		return false
+	}
+	if m.OnSwitch != nil {
+		m.OnSwitch(from, m.Driver(), err)
+	}
+	return true
+}
+
+// Unusable reports whether err means that a site is of no use right now,
+// while another one may be.
+func Unusable(err error) bool {
+	var api *Error
+	if !errors.As(err, &api) {
+		return false
+	}
+	switch api.Status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusRequestEntityTooLarge, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout,
+		http.StatusNotFound: // the site lost the conversation
+		return true
+	}
+	return false
+}
+
+// drop deletes the conversation on the server, best effort.
+func (m *Conversation) drop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	_ = m.c.DeleteSession(ctx, m.session)
+}
+
+// Close ends the use of the site and, unless keep is set, the conversation.
+func (m *Conversation) Close(keep bool) {
+	if !keep {
+		m.drop(context.Background())
+	}
+	m.release()
+}

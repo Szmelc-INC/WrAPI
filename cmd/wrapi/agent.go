@@ -3,10 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,10 +14,11 @@ import (
 	"wrapi/internal/agent"
 )
 
-// Exit statuses of `wrapi agent`, for scripts.
+// Exit statuses of `wrapi agent` and `wrapi chain`, for scripts.
 const (
-	exitSteps    = 3 // step limit or timeout
+	exitSteps    = 3 // step limit, timeout or stopped
 	exitConfused = 4 // the model does not follow the protocol
+	exitStuck    = 5 // a chain makes no more progress
 )
 
 type dirList []string
@@ -37,7 +35,7 @@ func (d *dirList) Set(v string) error {
 
 func agentCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "`driver` (site) to use")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies")
 	replyTimeout := x.fs.Duration("reply-timeout", 2*time.Minute, "time limit for one reply")
@@ -79,20 +77,13 @@ func agentCmd(x *cli) error {
 		work.Sandbox = sandbox
 	}
 
-	model, err := x.webModel(*drv, *replyTimeout)
+	model, err := x.api().Converse(ctx, *drv, stateDir(), *replyTimeout)
 	if err != nil {
 		return err
 	}
-	unlock, err := model.lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if !*keep {
-		defer func() { _ = x.call("DELETE", "/v1/sessions?id="+url.QueryEscape(model.session), nil, nil) }()
-	}
+	defer func() { model.Close(*keep) }()
 
-	a := &agent.Agent{Model: model, Work: work, MaxSteps: *steps, MaxPrompt: model.maxPrompt}
+	a := &agent.Agent{Model: model, Work: work, MaxSteps: *steps, MaxPrompt: model.MaxPrompt()}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
 	a.OnEvent = func(e agent.Event) {
@@ -137,7 +128,11 @@ func printEvent(e agent.Event, steps int) {
 			fmt.Fprintf(os.Stderr, "      %s\n", paintTo(os.Stderr, cErr, printable(line)))
 		}
 	case "note":
-		fmt.Fprintf(os.Stderr, "%s %s\n", dim(fmt.Sprintf("%2d/%d", e.Step, steps)), dim("unusable reply, asking again"))
+		text := "unusable reply, asking again"
+		if e.Reply == "" {
+			text = printable(e.Text)
+		}
+		fmt.Fprintf(os.Stderr, "%s %s\n", dim(fmt.Sprintf("%2d/%d", e.Step, steps)), dim(text))
 	}
 }
 
@@ -153,108 +148,4 @@ func printable(s string) string {
 		return string(r[:99]) + "…"
 	}
 	return string(r)
-}
-
-// webModel is a conversation on the server as an agent.Model.
-type webModel struct {
-	x         *cli
-	driver    string
-	session   string
-	opener    string
-	maxPrompt int
-	singleTab bool
-	timeout   time.Duration
-	begun     bool
-}
-
-func (x *cli) webModel(driver string, timeout time.Duration) (*webModel, error) {
-	var out struct {
-		Data []struct {
-			ID    string `json:"id"`
-			Wrapi struct {
-				Default   bool   `json:"default"`
-				MaxPrompt int    `json:"max_prompt"`
-				Opener    string `json:"opener"`
-				SingleTab bool   `json:"single_tab"`
-			} `json:"wrapi"`
-		} `json:"data"`
-	}
-	if err := x.get("/v1/models", &out); err != nil {
-		return nil, err
-	}
-	for _, d := range out.Data {
-		if d.ID == driver || driver == "" && d.Wrapi.Default {
-			return &webModel{
-				x: x, driver: d.ID, session: fmt.Sprintf("agent-%d-%d", time.Now().Unix(), os.Getpid()),
-				opener: d.Wrapi.Opener, maxPrompt: d.Wrapi.MaxPrompt, singleTab: d.Wrapi.SingleTab, timeout: timeout,
-			}, nil
-		}
-	}
-	return nil, fmt.Errorf("unknown driver %q (see wrapi drivers)", driver)
-}
-
-// lock keeps two agents out of the one chat of a single-tab site, where
-// they would read each other's messages.
-func (m *webModel) lock() (func(), error) {
-	if !m.singleTab {
-		return func() {}, nil
-	}
-	path := filepath.Join(filepath.Dir(stateFilePath()), "agent-"+url.PathEscape(m.driver)+".lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("another agent is using %s, which has only one chat", m.driver)
-	}
-	return func() { f.Close() }, nil
-}
-
-func (m *webModel) Send(ctx context.Context, prompt string) (agent.Reply, error) {
-	if !m.begun && m.opener != "" {
-		// Some sites answer a long first message with search results.
-		if _, err := m.post(ctx, "/v1/ask", m.opener); err != nil {
-			return agent.Reply{}, err
-		}
-		m.begun = true
-	}
-	path := "/v1/followup"
-	if !m.begun {
-		path = "/v1/ask"
-	}
-	r, err := m.post(ctx, path, prompt)
-	var api *apiError
-	if err != nil && ctx.Err() == nil && errors.As(err, &api) && api.status == http.StatusGatewayTimeout {
-		// The prompt may have arrived although the answer did not: ask for
-		// the answer again instead of repeating the prompt.
-		r, err = m.post(ctx, "/v1/followup", "Your last reply did not arrive. Send it again.")
-	} else if err != nil && ctx.Err() == nil && api != nil && api.status == http.StatusBadGateway {
-		r, err = m.post(ctx, path, prompt) // not submitted
-	}
-	if err == nil {
-		m.begun = true
-	}
-	return r, err
-}
-
-// Restart drops the conversation.
-func (m *webModel) Restart(ctx context.Context) error {
-	if err := m.x.callCtx(ctx, "DELETE", "/v1/sessions?id="+url.QueryEscape(m.session), nil, nil); err != nil {
-		return err
-	}
-	m.session += "r"
-	m.begun = false
-	return nil
-}
-
-func (m *webModel) post(ctx context.Context, path, prompt string) (agent.Reply, error) {
-	var out apiAnswer
-	err := m.x.callCtx(ctx, "POST", path, map[string]any{
-		"prompt": prompt, "driver": m.driver, "session": m.session, "timeout_s": int(m.timeout.Seconds()),
-	}, &out)
-	return agent.Reply{Text: out.Answer, Partial: out.Partial}, err
 }

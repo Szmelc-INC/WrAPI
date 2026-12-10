@@ -1,0 +1,13 @@
+{
+  "name": "wrapi",
+  "owner": { "name": "Szmelc-INC" },
+  "metadata": { "description": "WRAPI: web AIs and operation chains for agent harnesses" },
+  "plugins": [
+    {
+      "name": "wrapi",
+      "source": "./plugin",
+      "description": "Web AIs as tools, and operation chains written in Markdown",
+      "category": "development"
+    }
+  ]
+}

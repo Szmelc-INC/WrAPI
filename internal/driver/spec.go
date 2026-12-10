@@ -7,6 +7,8 @@
 // new JSON file, no recompilation.
 package driver
 
+import "regexp"
+
 // StartSpec describes how a fresh conversation begins.
 type StartSpec struct {
 	// Strategy: "url" puts the prompt in the start URL (search-style sites);
@@ -69,6 +71,11 @@ type Spec struct {
 	// LimitSelector is visible only while the site refuses messages because
 	// a usage limit is reached.
 	LimitSelector string `json:"limit_selector,omitempty"`
+	// UnavailableRE matches answers that are really a notice of the site
+	// ("the model is starting"), not text of the AI.
+	UnavailableRE string `json:"unavailable_re,omitempty"`
+	// Unavailable is UnavailableRE, compiled (nil: none).
+	Unavailable *regexp.Regexp `json:"-"`
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.
 	Opener string `json:"opener,omitempty"`
