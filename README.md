@@ -662,6 +662,7 @@ How the pieces map to behaviour:
 | `turn_count_js`, `pane_text_js` | submit-detection signals (turn growth / pane text change) |
 | `consent_js` | click-through for popups/cookie walls |
 | `blocked_on_url` | bot-wall marker → HTTP 403 with a clear error |
+| `blocked_selector` | visible only on a bot check shown in place of the page (same URL) → HTTP 403, the next site of the list |
 | `cleanup` | strip prompt echo / disclaimers from the answer |
 | `resolve_goto_links` | decrypt `/goto?url=`-style redirects (Google) |
 | `limit_selector` | visible while a usage limit is reached → immediate, clear error (HTTP 429) |

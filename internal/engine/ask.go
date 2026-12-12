@@ -298,6 +298,9 @@ func (r *run) resume() error {
 // refused returns an error while the site wants a human first, or takes no
 // more messages.
 func (r *run) refused() error {
+	if r.blocked() {
+		return fmt.Errorf("%s: %w", r.spec.Label, ErrBlocked)
+	}
 	if r.visible(r.spec.LimitSelector) {
 		return fmt.Errorf("%s: %w%s", r.spec.Label, ErrLimit, r.notice(r.spec.LimitSelector))
 	}
@@ -495,7 +498,7 @@ func (r *run) stream() error {
 	last, seen, stable := "", false, 0
 	for r.ctx.Err() == nil {
 		r.sleep(pollEvery)
-		if b := r.spec.BlockedOnURL; b != "" && strings.Contains(r.page.URL(), b) {
+		if r.blocked() {
 			return ErrBlocked
 		}
 		// Some sites ask only after the first message.
@@ -707,7 +710,7 @@ func (r *run) open(target string) error {
 	}); err != nil {
 		return fmt.Errorf("goto: %w", err)
 	}
-	if b := r.spec.BlockedOnURL; b != "" && strings.Contains(r.page.URL(), b) {
+	if r.blocked() {
 		return ErrBlocked
 	}
 	return nil
@@ -720,10 +723,18 @@ func (r *run) waitVisible(selector string, wait time.Duration) error {
 	if err == nil {
 		return nil
 	}
-	if b := r.spec.BlockedOnURL; b != "" && strings.Contains(r.page.URL(), b) {
+	if r.blocked() {
 		return ErrBlocked
 	}
 	return fmt.Errorf("%s: element %q did not appear (page: %s): %w", r.spec.ID, selector, r.page.URL(), err)
+}
+
+// blocked tells whether the site shows its bot wall instead of the chat.
+func (r *run) blocked() bool {
+	if b := r.spec.BlockedOnURL; b != "" && strings.Contains(r.page.URL(), b) {
+		return true
+	}
+	return r.visible(r.spec.BlockedSelector)
 }
 
 func (r *run) visible(selector string) bool {
