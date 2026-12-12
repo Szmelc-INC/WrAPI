@@ -612,6 +612,9 @@ func (r *run) finish(mode string) (*Answer, error) {
 	if re := r.spec.Unavailable; re != nil && re.MatchString(a.Answer) {
 		return nil, fmt.Errorf("%s: %w: %s", r.spec.Label, ErrUnavailable, a.Answer)
 	}
+	if re := r.spec.Declined; re != nil && re.MatchString(a.Answer) {
+		return nil, fmt.Errorf("%s: %w (it showed web results instead of an answer)", r.spec.Label, ErrDeclined)
+	}
 	r.emit(a.Answer, true)
 
 	list, _ := m["sources"].([]any)

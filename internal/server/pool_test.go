@@ -76,6 +76,12 @@ func TestFailover(t *testing.T) {
 	if tried, err := run(false, map[string]error{"a": engine.ErrStopped}); !errors.Is(err, engine.ErrStopped) || len(tried) != 1 {
 		t.Fatalf("%q %v", tried, err)
 	}
+	if tried, err := run(false, map[string]error{"a": engine.ErrDeclined}); err != nil || len(tried) != 2 {
+		t.Fatalf("declined prompt did not move on: %q %v", tried, err)
+	}
+	if cooldown(engine.ErrDeclined) != 0 {
+		t.Fatal("one declined prompt cools the site down")
+	}
 	all := map[string]error{"a": engine.ErrNoAnswer, "b": engine.ErrNoAnswer, "c": engine.ErrLimit}
 	if tried, err := run(false, all); !errors.Is(err, engine.ErrLimit) || len(tried) != 3 {
 		t.Fatalf("%q %v", tried, err)

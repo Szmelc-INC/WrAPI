@@ -49,6 +49,8 @@ var (
 	ErrNoAnswer = errors.New("no answer arrived")
 	// ErrUnavailable means the site is up but its AI is not.
 	ErrUnavailable = errors.New("the AI is not available right now")
+	// ErrDeclined means the AI would not answer this prompt; the site is fine.
+	ErrDeclined = errors.New("the AI declined this prompt")
 	// ErrBadMode marks unknown window modes.
 	ErrBadMode = errors.New("invalid mode")
 	// ErrStopped is returned while the browser was stopped on purpose.

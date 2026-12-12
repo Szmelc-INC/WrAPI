@@ -117,6 +117,13 @@ func Parse(b []byte) (*Spec, error) {
 		}
 		s.Unavailable = re
 	}
+	if s.DeclinedRE != "" {
+		re, err := regexp.Compile(s.DeclinedRE)
+		if err != nil {
+			return nil, fmt.Errorf("declined_re: %w", err)
+		}
+		s.Declined = re
+	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50
 	}
