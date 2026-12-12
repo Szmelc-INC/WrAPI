@@ -46,6 +46,7 @@ box.addEventListener('keydown', e => {
   add('me', '');
   if (text.includes('gate')) { login.style.display = 'block'; return; }
   if (text.includes('quota')) { limit.style.display = 'block'; return; }
+  if (text.includes('grow')) { const d = add('ai', ''); window.busy = true; let n = 0; const t = setInterval(() => { d.textContent += 'word' + n + ' '; if (++n === 12) { clearInterval(t); window.busy = false; } }, 300); return; }
   if (text.includes('aimode')) { const c = document.createElement('div'); c.dataset.subtree = 'aimfl'; c.innerHTML = '<div><div><svg width=9 height=9></svg></div><div>You\u2019ve hit your AI Mode limit</div></div><div>Come back at <bdi>22:20 CET</bdi> to continue</div>'; document.body.append(c); return; }
   setTimeout(() => {
     const d = add('ai', 'Al');
@@ -62,7 +63,7 @@ const chatSpec = `{
  "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true},
  "guard_js": "() => !document.querySelector('#main').hidden && document.querySelector('#title').textContent === 'AI'",
  "consent_js": "() => { if (!window.late) { window.late = true; return null; } const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
- "state_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); const ai = all.slice(at + 1); return { ready: ai.length > 0, text: ai.map(a => md(a)).join('\\n'), turn: all[at].dataset.id }; }",
+ "state_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); const ai = all.slice(at + 1); return { ready: ai.length > 0, text: ai.map(a => md(a)).join('\\n'), turn: all[at].dataset.id, busy: !!window.busy }; }",
  "extract_js": "() => { const all = [...document.querySelectorAll('#log > div')]; const at = all.findLastIndex(d => d.className === 'me'); return { answer: all.slice(at + 1).map(a => md(a)).join('\\n'), sources: [], turns: at }; }"
 }`
 
@@ -172,6 +173,13 @@ func testChatSite(t *testing.T, mode string) {
 	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {
 		t.Fatalf("streamed %q", s)
 	}
+	// A site that stays busy while its answer grows streams it in parts.
+	var parts []string
+	a, err = ask("fake", Auto, "grow", func(d string) { parts = append(parts, d) })
+	want(a, err, "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11")
+	if len(parts) < 3 || strings.Join(parts, "") != a {
+		t.Fatalf("busy answer streamed as %q", parts)
+	}
 	// Concurrent requests share the tab one after another.
 	var wg sync.WaitGroup
 	for _, p := range []string{"one", "two", "three"} {
@@ -192,7 +200,7 @@ func testChatSite(t *testing.T, mode string) {
 		t.Fatal("typed into a chat that is not the AI one")
 	}
 	mu.Lock()
-	if len(sent) != 6 || sent[1].Text != "first\nsecond" {
+	if len(sent) != 7 || sent[1].Text != "first\nsecond" {
 		t.Fatalf("sent %v", sent)
 	}
 	for _, m := range sent {

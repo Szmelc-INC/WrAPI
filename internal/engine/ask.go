@@ -513,6 +513,11 @@ func (r *run) stream() error {
 			}
 		}
 		if st.busy || strings.TrimSpace(st.text) == "" {
+			// A busy site still writes its answer: stream what survived two
+			// polls, as below, but do not count it as settled.
+			if st.busy && strings.TrimSpace(st.text) != "" && last != "" {
+				r.emit(st.text[:runeFloor(st.text, commonPrefixLen(last, st.text))], false)
+			}
 			stable = 0
 			last = st.text
 			continue
