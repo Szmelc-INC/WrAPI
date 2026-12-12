@@ -48,6 +48,12 @@ func saveAnswer(root, path, text string, overwrite bool) (string, error) {
 	if !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("save: %s leads outside %s", path, root)
 	}
+	// Git runs its hooks and reads its config: no answer goes there.
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == ".git" {
+			return "", fmt.Errorf("save: %s is inside .git", path)
+		}
+	}
 	r, err := os.OpenRoot(root)
 	if err != nil {
 		return "", fmt.Errorf("save: %w", err)

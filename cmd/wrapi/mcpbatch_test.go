@@ -26,7 +26,7 @@ func TestSaveAnswer(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"../x.md", "/etc/x.md", filepath.Join(outside, "x.md"), "link/x.md", ".", ""} {
+	for _, bad := range []string{"../x.md", "/etc/x.md", filepath.Join(outside, "x.md"), "link/x.md", ".", "", ".git/hooks/pre-commit", "sub/.git/config"} {
 		if _, err := saveAnswer(root, bad, "x", true); err == nil {
 			t.Errorf("%q: saved outside the root", bad)
 		}
