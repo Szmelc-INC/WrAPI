@@ -50,7 +50,7 @@ box.addEventListener('keydown', e => {
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
-      ? '<p>Hi  <strong> <b>bo</b>ld</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <a href="https://example.com/">link</a></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      ? '<p>Hi  <strong> <b>bo</b>ld</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x^2</mi></mrow><annotation encoding="application/x-tex">x^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">x^2</span></span> <a href="https://example.com/">link</a></p><p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a+b</mi></mrow><annotation encoding="application/x-tex">a+b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">a+b</span></span></span></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
       : text.includes('alpha') ? 'ALPHA' : text, 300);
   }, 800);
 });
@@ -166,7 +166,7 @@ func testChatSite(t *testing.T, mode string) {
 	want(a, err, "first\nsecond")
 	var streamed strings.Builder
 	a, err = ask("fake", Auto, "rich", func(d string) { streamed.WriteString(d) })
-	want(a, err, "Hi **bold** $O(n)$ [link](https://example.com/)\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n```sh\na\n\nb\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
+	want(a, err, "Hi **bold** $O(n)$ $x^2$ [link](https://example.com/)\n\n$$a+b$$\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n```sh\na\n\nb\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
 	// The site replaced "Al" while streaming; nothing of the final text may
 	// be missing.
 	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {

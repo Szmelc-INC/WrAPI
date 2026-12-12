@@ -80,6 +80,11 @@ const md = (root, skip) => {
     const tag = n.tagName.toUpperCase();
     const tex = n.getAttribute('data-xpm-latex');
     if (tex) return n.getAttribute('data-xpm-math-type') === 'block' ? block('$$' + tex.trim() + '$$') : '$' + tex.trim() + '$';
+    if (n.classList.contains('katex')) {
+      // KaTeX renders math twice (MathML and HTML); its TeX source is the one copy worth keeping.
+      const src = n.querySelector('annotation[encoding="application/x-tex"]');
+      if (src) return n.closest('.katex-display') ? block('$$' + src.textContent.trim() + '$$') : '$' + src.textContent.trim() + '$';
+    }
     const cap = caption(n);
     if (cap !== null) { lang = cap; return ''; }
     switch (tag) {
