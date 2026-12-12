@@ -166,7 +166,7 @@ func (h *health) usable(ids []string) ([]string, error) {
 // another reports whether a different site might take the prompt that
 // failed with err.
 func another(err error) bool {
-	return cooldown(err) > 0 || errors.Is(err, engine.ErrTooLong)
+	return cooldown(err) > 0 || errors.Is(err, engine.ErrTooLong) || errors.Is(err, engine.ErrDeclined)
 }
 
 // failover calls try with one candidate after the other until one succeeds.

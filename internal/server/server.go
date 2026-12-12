@@ -761,7 +761,7 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusTooManyRequests
 	case errors.Is(err, engine.ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
-	case errors.Is(err, engine.ErrNotSubmitted):
+	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrDeclined):
 		status = http.StatusBadGateway
 	case errors.Is(err, engine.ErrBadMode):
 		status = http.StatusBadRequest

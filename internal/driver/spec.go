@@ -76,6 +76,11 @@ type Spec struct {
 	UnavailableRE string `json:"unavailable_re,omitempty"`
 	// Unavailable is UnavailableRE, compiled (nil: none).
 	Unavailable *regexp.Regexp `json:"-"`
+	// DeclinedRE matches answers in which the AI declined this one prompt
+	// (Google AI Mode showing web results instead); another site may answer it.
+	DeclinedRE string `json:"declined_re,omitempty"`
+	// Declined is DeclinedRE, compiled (nil: none).
+	Declined *regexp.Regexp `json:"-"`
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.
 	Opener string `json:"opener,omitempty"`
