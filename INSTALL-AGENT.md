@@ -17,7 +17,7 @@ your own context for the thinking.
 command -v wrapi && wrapi version
 ```
 
-Version 0.11.0 or newer: go to step 4.
+Version 0.11.1 or newer: go to step 4.
 
 ## 2. The binary
 
@@ -90,7 +90,8 @@ unless a browser is configured; give it a few minutes.
 ## 5. Connect yourself
 
 **Claude Code**: install the plugin. It brings the MCP server, the skills
-`delegate` and `chains` and the commands `/wrapi:delegate` and `/wrapi:chain`:
+`delegate` and `chains`, which the user can also call as `/wrapi:delegate`
+and `/wrapi:chains`:
 
 ```sh
 claude plugin marketplace add Szmelc-INC/WrAPI

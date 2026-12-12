@@ -334,7 +334,7 @@ need no directory and end by themselves. For Claude Code there is a
 ## Harnesses
 
 **Claude Code**: install the plugin. It brings the MCP server, the skills
-`delegate` and `chains`, and the commands `/wrapi:delegate` and `/wrapi:chain`:
+`delegate` and `chains`, also callable as `/wrapi:delegate` and `/wrapi:chains`:
 
 ```sh
 claude plugin marketplace add Szmelc-INC/WrAPI

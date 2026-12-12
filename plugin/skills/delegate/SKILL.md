@@ -1,6 +1,7 @@
 ---
 name: delegate
 description: Hand bulk, mechanical or exploratory work to free web AIs through WRAPI (Google AI Mode, ChatGPT, Mercury, Lumo and more) so that you, the operator, keep your context and effort for design, decisions and the code that matters. Use when a task has many similar parts, needs a lot of reading or typing but little judgment, needs web research, a second opinion, a first draft, or fan-out over files, items or questions; also when the user says delegate, offload, outsource, wrapi, cheap workers, or "save tokens".
+argument-hint: "[task] | check"
 ---
 
 # Delegate to WRAPI
@@ -10,6 +11,11 @@ read the web and never get tired, but they are weaker than you, see nothing
 of this conversation and may be wrong. You keep the thinking; they do the
 volume. A delegation succeeds only when the result is as good as if you had
 done it yourself, and costs you less.
+
+Called as `/wrapi:delegate` with `check` (or nothing): run `wrapi doctor
+--live` and report what is missing, with the fix for each failed line. With a
+task: say the split (what you keep, what you hand off) in one or two lines,
+brief and send the delegated parts, check every result, then finish the task.
 
 ## Keep, never delegate
 
