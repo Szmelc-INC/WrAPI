@@ -84,6 +84,7 @@ func commands() []command {
 		{gService, "daemon", "[VERB]", "run the server in the background: start | stop | status | logs | enable …", daemonCmd, daemonVerbs, false},
 		{gService, "serve", "", "run the HTTP server in the foreground", serveCmd, nil, false},
 		{gService, "status", "", "service, browser, window and sessions overview", statusCmd, nil, false},
+		{gService, "doctor", "", "check the installation, from the binary to a live answer (--live)", doctorCmd, nil, false},
 		{gService, "logs", "", "show the service journal", logsCmd, nil, false},
 		{gService, "start", "", "same as `daemon start`", systemdCmd, nil, false},
 		{gService, "stop", "", "same as `daemon stop`", systemdCmd, nil, false},

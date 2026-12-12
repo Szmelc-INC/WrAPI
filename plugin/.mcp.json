@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "wrapi": { "command": "wrapi", "args": ["mcp"] }
+    "wrapi": { "command": "wrapi", "args": ["mcp", "-root", "${CLAUDE_PROJECT_DIR}"] }
   }
 }

@@ -29,7 +29,23 @@ wrapi say "hello"                              # Google AI Mode, no login
 wrapi say -driver chatgpt "hello"              # ChatGPT as a guest, no login
 wrapi login meta-ai                            # once: scan the WhatsApp QR code
 wrapi say -driver meta-ai "hello"
+wrapi doctor --live                            # check everything, with the fix for what fails
 ```
+
+### Let your agent install it
+
+Paste this to Claude Code, Codex, Grok or any other agent:
+
+```text
+Install WRAPI for me and connect it to yourself: follow
+https://raw.githubusercontent.com/Szmelc-INC/WrAPI/main/INSTALL-AGENT.md
+step by step, ask me before installing system packages, finish when
+`wrapi doctor --live` has no failed line, and report what you did.
+```
+
+It builds the binary, starts the service, installs the Claude Code plugin
+(or registers the MCP server and skills of another harness) and checks the
+result. See [Delegation](#delegation) for what the agent can do with it.
 
 ## Commands
 
@@ -54,7 +70,8 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi cloud [VERB]` | free cloud, compute and hosting: `providers`, `show ID`, `tunnel [PORT]`, see [Cloud](#cloud) |
 | `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
 | `wrapi mcp`        | MCP server for agent harnesses, see [Harnesses](#harnesses) |
-| `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others |
+| `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others (MCP server and skills) |
+| `wrapi doctor`     | check the installation from the binary to a live answer (`--live`), with the fix for each failed check |
 | `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
 | `wrapi config`     | print every setting in effect and where it comes from: env, file or default |
 | `wrapi completion bash\|zsh\|fish` | shell completion script |
@@ -316,24 +333,64 @@ need no directory and end by themselves. For Claude Code there is a
 
 ## Harnesses
 
-Agent harnesses use WRAPI as an MCP server (stdio):
+**Claude Code**: install the plugin. It brings the MCP server, the skills
+`delegate` and `chains`, and the commands `/wrapi:delegate` and `/wrapi:chain`:
+
+```sh
+claude plugin marketplace add Szmelc-INC/WrAPI
+claude plugin install wrapi@wrapi
+```
+
+**Other harnesses** use WRAPI as an MCP server (stdio):
 
 ```sh
 wrapi harness                     # which ones are installed
-wrapi harness add claude          # runs that harness's own `mcp add`; --dry-run only prints it
+wrapi harness add codex           # runs that harness's own `mcp add`; --dry-run only prints it
 wrapi harness show                # JSON for harnesses without such a command
 ```
 
 Known: Claude Code, Codex, Grok, Gemini CLI, Antigravity, Qwen Code, Copilot
-CLI, Pi, Droid, OpenClaw. The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`,
-`wrapi_drivers` and `wrapi_chain_…`. `wrapi mcp -C DIR` adds `wrapi_agent`, confined
-to that directory and read-only unless `-write` is given; the same goes for
-chains. `wrapi mcp` starts the
-background service when no server answers (`-start=false` does not).
+CLI, Pi, Droid, OpenClaw. For Codex, Grok, Qwen (and Claude Code without the
+plugin) `harness add` also copies the skills, as `wrapi-delegate` and
+`wrapi-chains`, into the harness's skills directory; `remove` takes them away
+again, `--no-skills` leaves them out.
+
+The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`, `wrapi_drivers`,
+`wrapi_batch` and `wrapi_chain_…`. `wrapi mcp -C DIR` adds `wrapi_agent`,
+confined to that directory and read-only unless `-write` is given; the same
+goes for chains. The `save` options write into `-root DIR` (the plugin passes
+the project directory; default `-C`, else the working directory), never
+outside it. `wrapi mcp` starts the background service when no server answers
+(`-start=false` does not).
 
 Harnesses that take an OpenAI endpoint can also use `http://127.0.0.1:8787/v1`
 directly, function calls included. Sites limit the length of a message, so
 this suits clients with short system prompts only.
+
+## Delegation
+
+WRAPI turns free web AIs into a crew for an agent such as Claude Code: the
+agent keeps the plan, the design and the important code, and hands the
+volume to them. The skill `delegate` (plugin, or `wrapi-delegate` after
+`harness add`) teaches it what to hand off, how to write the brief and how to
+check the result.
+
+| Tool | For |
+|------|-----|
+| `wrapi_batch` | many independent prompts at once: a list, or a `template` with `{{item}}` and `items`. Up to 50, 3 in flight (`parallel` up to 6), each starting on another site of the pool and failing over to the rest |
+| `save`, `save_dir` | the answer goes to a file in the project and only its path and a preview come back, so long output stays out of the agent's context |
+| `wrapi_ask` / `wrapi_say` | one question, or a conversation with one helper |
+| `wrapi agent` | work on files in a sandbox; the agent runs it through its shell in the background (`-json`) |
+| chains | repeatable pipelines and loops, see [Chains](#chains) |
+
+```text
+wrapi_batch {"template": "Write table-driven Go tests for this function. Reply with one go block.\n\n{{item}}",
+             "items": ["func Add…", "func Sub…"], "save_dir": "drafts/tests"}
+```
+
+Everything sent goes to the site that answers: no secrets, no private code
+that must stay on the machine. Answers are drafts from weaker models; the
+agent checks them before it uses them.
 
 ## Several sites: the pool
 
@@ -750,7 +807,8 @@ internal/driver/    driver specs and registry
 internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
 internal/profile/   profile store, export/import
 internal/server/    native + OpenAI-compatible HTTP handlers
-plugin/             plugin for Claude Code, bundled chain templates
+plugin/             plugin for Claude Code: MCP config, skills, commands, bundled chain templates
+INSTALL-AGENT.md    step-by-step install for an AI agent
 tools/              DOM / Hyprland probe scripts (dev-only)
 ```
 

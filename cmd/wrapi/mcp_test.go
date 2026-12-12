@@ -9,7 +9,7 @@ import (
 func TestToolSchemas(t *testing.T) {
 	x := newCLI(command{name: "mcp"}, nil)
 	seen := map[string]bool{}
-	for _, tool := range x.mcpTools("", t.TempDir(), true) {
+	for _, tool := range x.mcpTools("", t.TempDir(), t.TempDir(), true) {
 		b, err := json.Marshal(tool.Schema)
 		if err != nil {
 			t.Fatal(err)
@@ -32,7 +32,7 @@ func TestToolSchemas(t *testing.T) {
 		}
 		seen[tool.Name] = true
 	}
-	if !seen["wrapi_agent"] || !seen["wrapi_chain_run"] {
+	if !seen["wrapi_agent"] || !seen["wrapi_chain_run"] || !seen["wrapi_batch"] {
 		t.Errorf("tools: %v", seen)
 	}
 }
