@@ -1,9 +1,16 @@
 ---
 name: chains
 description: Run, write, fix or combine WRAPI operation chains - Markdown templates whose steps web AIs (Google AI Mode, ChatGPT, Mercury, …) carry out, once, in loops or forever. Use when the user asks for a chain, a pipeline or loop of AI steps, an endless or background agent run, a research/review/council/debate pipeline, or a new chain template.
+argument-hint: "[chain or a+b] [input] | list | ps | stop RUN | new NAME"
 ---
 
 # WRAPI chains
+
+Called as `/wrapi:chains` without arguments: list the installed chains with
+what each is for. With a name (or names joined with `+`) and an input: run it
+and show the result; a chain that never ends is started in the background
+with its run id and `wrapi chain stop RUN`. Also `list`, `ps`, `stop RUN`,
+`new NAME`.
 
 Tools of the `wrapi` MCP server: `wrapi_chain_list`, `wrapi_chain_show`,
 `wrapi_chain_check`, `wrapi_chain_run` (waits), `wrapi_chain_start`,

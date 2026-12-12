@@ -17,8 +17,8 @@ from [INSTALL-AGENT.md](../INSTALL-AGENT.md).
 | `.mcp.json` | the MCP server: `wrapi_ask`, `wrapi_say`, `wrapi_batch`, `wrapi_drivers`, `wrapi_chain_…`; `save` options write into the project directory |
 | `skills/delegate` | what to hand off and what to keep, briefs, tools, checking results |
 | `skills/chains` | running, writing and combining chains |
-| `/wrapi:delegate` | split a task, delegate the volume, check, finish; `check` runs the doctor |
-| `/wrapi:chain` | run or manage a chain |
+| `/wrapi:delegate` | the `delegate` skill called by hand: split a task, delegate the volume, check, finish; `check` runs the doctor |
+| `/wrapi:chains` | the `chains` skill called by hand: run or manage a chain |
 | `chains/` | the bundled chain templates, compiled into the binary as well |
 
 The skills are compiled into the binary too: `wrapi harness add codex` (or
