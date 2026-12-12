@@ -1,6 +1,7 @@
 {
   "id": "brave",
   "label": "Brave Ask",
+  "blocked_selector": "a[href=\"/help/pow-captcha\"]",
   "start": {
     "strategy": "input",
     "url": "https://search.brave.com/ask",

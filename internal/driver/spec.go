@@ -63,8 +63,11 @@ type Spec struct {
 	Start        StartSpec    `json:"start"`
 	Followup     FollowupSpec `json:"followup"`
 	BlockedOnURL string       `json:"blocked_on_url,omitempty"` // /sorry/ style wall marker
-	LoginURL     string       `json:"login_url,omitempty"`      // where a human logs in once
-	LoginHint    string       `json:"login_hint,omitempty"`     // shown by `wrapi login`
+	// BlockedSelector is visible only while the site shows a bot check in
+	// place of its page (the URL stays the same).
+	BlockedSelector string `json:"blocked_selector,omitempty"`
+	LoginURL        string `json:"login_url,omitempty"`  // where a human logs in once
+	LoginHint       string `json:"login_hint,omitempty"` // shown by `wrapi login`
 	// LoggedOutSelector is visible only while a human has to do something
 	// first: log in, or accept the site's terms.
 	LoggedOutSelector string `json:"logged_out_selector,omitempty"`
