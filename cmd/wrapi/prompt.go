@@ -63,8 +63,12 @@ func (x *cli) promptFlags() *promptChoice {
 }
 
 // choice resolves the names of the flags with the prompts of the project in
-// dir, so that the server gets their text.
+// dir, so that the server gets their text. A nil choice (no flags, as when the
+// MCP server builds the request) resolves like empty flags.
 func (p *promptChoice) choice(dir string) (prompts.Choice, error) {
+	if p == nil {
+		p = &promptChoice{}
+	}
 	return promptLibrary(dir).ResolveChoice(prompts.Choice{System: p.system, Role: p.role, Context: p.context})
 }
 

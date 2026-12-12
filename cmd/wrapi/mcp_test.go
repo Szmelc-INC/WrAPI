@@ -1,9 +1,28 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+
+	"wrapi/internal/mcp"
 )
+
+// The MCP server builds chain requests without prompt flags; that must not
+// panic but reach the normal checks (here: the chain does not exist).
+func TestMCPChainWithoutPromptFlags(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x := newCLI(command{name: "mcp"}, nil)
+	for _, tool := range x.mcpTools("", t.TempDir(), t.TempDir(), true) {
+		if tool.Name != "wrapi_chain_run" && tool.Name != "wrapi_chain_start" {
+			continue
+		}
+		_, err := tool.Run(context.Background(), mcp.Call{Args: json.RawMessage(`{"chain":"no-such-chain-xyz","input":"x"}`)})
+		if err == nil {
+			t.Errorf("%s: no error for a missing chain", tool.Name)
+		}
+	}
+}
 
 // Clients validate the schemas and drop all tools over a single null.
 func TestToolSchemas(t *testing.T) {
