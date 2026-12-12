@@ -1,15 +1,27 @@
 # WRAPI plugin
 
-Web AIs as tools and operation chains for Claude Code (and, through
-`wrapi harness add`, for other harnesses).
+Free web AIs as a crew for Claude Code: delegate bulk work in parallel, run
+operation chains, keep your own context for the thinking.
 
 ```sh
 claude plugin marketplace add Szmelc-INC/WrAPI
 claude plugin install wrapi@wrapi
 ```
 
-It needs the `wrapi` binary on the `PATH`. It brings the MCP server
-(`.mcp.json`), the skill `chains`, the command `/wrapi:chain` and the bundled
-templates (`chains/`), which are compiled into the binary as well.
+It needs the `wrapi` binary on the `PATH` and its service (`wrapi daemon
+start`); `wrapi doctor --live` checks both. An agent can do the whole install
+from [INSTALL-AGENT.md](../INSTALL-AGENT.md).
+
+| Part | |
+|------|-|
+| `.mcp.json` | the MCP server: `wrapi_ask`, `wrapi_say`, `wrapi_batch`, `wrapi_drivers`, `wrapi_chain_…`; `save` options write into the project directory |
+| `skills/delegate` | what to hand off and what to keep, briefs, tools, checking results |
+| `skills/chains` | running, writing and combining chains |
+| `/wrapi:delegate` | split a task, delegate the volume, check, finish; `check` runs the doctor |
+| `/wrapi:chain` | run or manage a chain |
+| `chains/` | the bundled chain templates, compiled into the binary as well |
+
+The skills are compiled into the binary too: `wrapi harness add codex` (or
+grok, qwen) copies them for harnesses without plugins.
 
 Do not also run `wrapi harness add claude`: the tools would be there twice.
