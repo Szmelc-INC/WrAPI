@@ -94,7 +94,9 @@ inputs: web chats limit message length, and long answers are cut.
   (`chatgpt,mercury,lumo`), so a site that refuses or hits its usage limit
   hands over to the next. `wrapi_drivers` shows which are cooling down.
 - Parallel: `wrapi_batch` runs 3 at once by default (up to 6), each starting
-  on a different site. Split 50 items into batches of up to 50.
+  on a different site. It takes at most 50 prompts; send more in further
+  batches, and prefer `save_dir` for big ones, which keeps every answer that
+  arrived even if the call is cut off.
 - Context: send `save` / `save_dir` output to files for anything longer than
   you need to read; then read only the parts you need.
 - Hard or important sub-answers: ask two sites and compare; disagreement

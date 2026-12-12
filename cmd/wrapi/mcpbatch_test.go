@@ -96,7 +96,7 @@ func TestHarnessSkills(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".codex/skills/wrapi-delegate/SKILL.md"))
-	if err != nil || !strings.Contains(string(b), "\nname: wrapi-delegate\n") {
+	if err != nil || !strings.Contains(string(b), "\nname: wrapi-delegate\n") || !strings.Contains(string(b), "skill `wrapi-chains`") {
 		t.Fatalf("delegate skill: %v\n%.120s", err, b)
 	}
 	if gone, err := h.removeSkills(); err != nil || len(gone) != len(got) {
@@ -109,13 +109,15 @@ func TestHarnessSkills(t *testing.T) {
 
 func TestMCPRoot(t *testing.T) {
 	wd, _ := os.Getwd()
-	if r := mcpRoot("${CLAUDE_PROJECT_DIR}", ""); r != wd {
-		t.Errorf("unexpanded variable: %s", r)
-	}
-	if r := mcpRoot("", "/tmp"); r != "/tmp" {
-		t.Errorf("-C: %s", r)
-	}
-	if r := mcpRoot("/srv", "/tmp"); r != "/srv" {
-		t.Errorf("-root: %s", r)
+	for _, c := range []struct{ flag, env, dir, want string }{
+		{"${CLAUDE_PROJECT_DIR}", "", "", wd},
+		{"", "${CLAUDE_PROJECT_DIR}", "/tmp", "/tmp"},
+		{"", "", "/tmp", "/tmp"},
+		{"", "/env", "/tmp", "/env"},
+		{"/srv", "/env", "/tmp", "/srv"},
+	} {
+		if r := mcpRoot(c.flag, c.env, c.dir); r != c.want {
+			t.Errorf("%+v: %s", c, r)
+		}
 	}
 }

@@ -190,8 +190,8 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 			}
 			n = min(n, batchParallelN, len(jobs))
 			type result struct {
-				text, driver string
-				err          error
+				text, driver, receipt string
+				err                   error
 			}
 			results := make([]result, len(jobs))
 			var mu sync.Mutex
@@ -220,7 +220,13 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 					if err == nil && strings.TrimSpace(text) == "" {
 						err = errors.New("empty answer")
 					}
-					results[i] = result{text, out.Driver, err}
+					// Saved at once, so that finished answers survive a
+					// batch that is cancelled later.
+					var receipt string
+					if err == nil && a.SaveDir != "" {
+						receipt, err = saveAnswer(root, filepath.Join(a.SaveDir, fmt.Sprintf("%03d.md", i+1)), text, a.Overwrite)
+					}
+					results[i] = result{text, out.Driver, receipt, err}
 					mu.Lock()
 					finished++
 					c.Progress(fmt.Sprintf("%d/%d answered", finished, len(jobs)))
@@ -240,17 +246,11 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 					fmt.Fprintf(&b, "%s\nFAILED: %v\n\n", head, r.err)
 					continue
 				}
-				if a.SaveDir == "" {
+				if r.receipt != "" {
+					fmt.Fprintf(&b, "%s\n%s\n\n", head, r.receipt)
+				} else {
 					fmt.Fprintf(&b, "%s\n%s\n\n", head, strings.TrimSpace(r.text))
-					continue
 				}
-				receipt, err := saveAnswer(root, filepath.Join(a.SaveDir, fmt.Sprintf("%03d.md", i+1)), r.text, a.Overwrite)
-				if err != nil {
-					failed++
-					fmt.Fprintf(&b, "%s\nFAILED: %v\n\n", head, err)
-					continue
-				}
-				fmt.Fprintf(&b, "%s\n%s\n\n", head, receipt)
 			}
 			fmt.Fprintf(&b, "%d of %d answered", len(jobs)-failed, len(jobs))
 			if failed == len(jobs) {

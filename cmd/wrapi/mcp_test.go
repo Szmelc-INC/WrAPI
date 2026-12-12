@@ -27,6 +27,9 @@ func TestToolSchemas(t *testing.T) {
 				t.Errorf("%s: required %q is no property", tool.Name, r)
 			}
 		}
+		if tool.ReadOnly && (s.Properties["save"] != nil || s.Properties["save_dir"] != nil) {
+			t.Errorf("%s writes files but says it is read-only", tool.Name)
+		}
 		if seen[tool.Name] || tool.Description == "" || tool.Run == nil {
 			t.Errorf("%s: incomplete or twice", tool.Name)
 		}

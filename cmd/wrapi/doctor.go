@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -103,23 +104,30 @@ func doctorCmd(x *cli) error {
 		add("bubblewrap", "ok", "agent commands are sandboxed", "")
 	}
 
-	var found []string
+	var found, connected []string
 	for _, h := range harnesses {
 		if _, err := exec.LookPath(h.bin); err != nil {
 			continue
 		}
-		s := h.name
-		if dir := h.skillDir(); dir != "" {
-			if _, err := os.Stat(filepath.Join(dir, "wrapi-delegate", "SKILL.md")); err == nil {
-				s += " (skills)"
+		found = append(found, h.name)
+		how := h.connected()
+		if dir := h.skillDir(); dir != "" && h.name != "claude" {
+			if _, err := os.Stat(filepath.Join(dir, skillPrefix+"delegate", "SKILL.md")); err == nil {
+				how = strings.TrimPrefix(how+", skills", ", ")
 			}
 		}
-		found = append(found, s)
+		if how != "" {
+			connected = append(connected, h.name+" ("+how+")")
+		}
 	}
-	if len(found) == 0 {
+	switch {
+	case len(found) == 0:
 		add("harnesses", "warn", "none found", "see wrapi harness list")
-	} else {
-		add("harnesses", "ok", strings.Join(found, ", "), "")
+	case len(connected) == 0:
+		add("harnesses", "warn", "found "+strings.Join(found, ", ")+"; none connected that doctor can see",
+			"claude plugin install wrapi@wrapi, or wrapi harness add NAME")
+	default:
+		add("harnesses", "ok", "connected: "+strings.Join(connected, ", ")+"; found: "+strings.Join(found, ", "), "")
 	}
 
 	failed := 0
@@ -154,6 +162,38 @@ func doctorCmd(x *cli) error {
 		return fmt.Errorf("%d check(s) failed", failed)
 	}
 	return nil
+}
+
+// connected tells how WRAPI is registered with the harness, for those
+// whose configuration doctor can read; "" when not, or not known.
+func (h harness) connected() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	read := func(p string) string {
+		b, _ := os.ReadFile(filepath.Join(home, p))
+		return string(b)
+	}
+	switch h.name {
+	case "claude":
+		var how []string
+		if strings.Contains(read(".claude/plugins/installed_plugins.json"), `"wrapi@wrapi"`) {
+			how = append(how, "plugin")
+		}
+		var cfg struct {
+			MCPServers map[string]json.RawMessage `json:"mcpServers"`
+		}
+		if json.Unmarshal([]byte(read(".claude.json")), &cfg) == nil && cfg.MCPServers["wrapi"] != nil {
+			how = append(how, "mcp")
+		}
+		return strings.Join(how, ", ")
+	case "codex":
+		if strings.Contains(read(".codex/config.toml"), "[mcp_servers.wrapi]") {
+			return "mcp"
+		}
+	}
+	return ""
 }
 
 func resolved(p string) string {

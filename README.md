@@ -358,9 +358,9 @@ again, `--no-skills` leaves them out.
 The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`, `wrapi_drivers`,
 `wrapi_batch` and `wrapi_chain_…`. `wrapi mcp -C DIR` adds `wrapi_agent`,
 confined to that directory and read-only unless `-write` is given; the same
-goes for chains. The `save` options write into `-root DIR` (the plugin passes
-the project directory; default `-C`, else the working directory), never
-outside it. `wrapi mcp` starts the background service when no server answers
+goes for chains. The `save` options write into `-root DIR` (or
+`$WRAPI_MCP_ROOT`, which the plugin sets to the project directory; default
+`-C`, else the working directory), never outside it. `wrapi mcp` starts the background service when no server answers
 (`-start=false` does not).
 
 Harnesses that take an OpenAI endpoint can also use `http://127.0.0.1:8787/v1`
