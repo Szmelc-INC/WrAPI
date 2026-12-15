@@ -71,6 +71,7 @@ func commands() []command {
 		{gSessions, "clear", "", "reset the current conversation", clearCmd, nil, false},
 		{gSessions, "sessions", "", "list conversations (* marks the current one)", sessionsCmd, nil, false},
 		{gSessions, "rm", "ID", "delete a conversation", rmCmd, nil, false},
+		{gSessions, "history", "[VERB] …", "every exchange, kept on disk: list | show ID | search REGEX | export ID | rm ID | prune | stats | path", historyCmd, historyVerbs, false},
 
 		{gProfiles, "profile", "VERB …", "manage browser profiles (see `wrapi profile --help`)", profileCmd, profileVerbs, false},
 
@@ -351,15 +352,16 @@ const defaultAddr = "127.0.0.1:8787"
 // settings are the config file keys; each is also an environment variable
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
-	"addr", "browser", "cache_dir", "cache_mb", "driver", "drivers_dir", "hl", "idle_tab",
-	"mini_height", "mini_width", "mode", "pool", "profile", "profile_dir", "profiles_dir",
-	"prompts_dir", "system", "timeout", "token", "workspace",
+	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "history", "history_dir",
+	"history_mb", "hl", "idle_tab", "mini_height", "mini_width", "mode", "pool", "profile", "profile_dir",
+	"profiles_dir", "prompts_dir", "system", "timeout", "token", "workspace",
 }
 
 // settingDefaults are what `wrapi serve` uses for unset settings; keep them
 // in sync with its flags. Settings without an entry have no default.
 var settingDefaults = map[string]string{
-	"addr": defaultAddr, "cache_mb": "0 (Chromium decides)", "driver": driver.DefaultID,
+	"addr": defaultAddr, "cache": "0 (off)", "cache_mb": "0 (Chromium decides)", "driver": driver.DefaultID,
+	"history": "on", "history_dir": "(data dir)/history", "history_mb": fmt.Sprint(defaultHistoryMB),
 	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
 	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)", "system": prompts.Auto,
 	"timeout": "1m30s", "workspace": "8",

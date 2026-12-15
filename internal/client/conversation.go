@@ -27,6 +27,9 @@ type Conversation struct {
 	// Prompts go before the first message of each conversation, see
 	// prompts.Compose; the server's default applies when it is empty.
 	Prompts prompts.Choice
+	// Run is the agent or chain run the conversation belongs to; the
+	// history of the server keeps it with every exchange.
+	Run string
 
 	c       *Client
 	drivers []Driver
@@ -108,6 +111,9 @@ func ready(drivers []Driver) ([]Driver, error) {
 
 // Driver is the site in use.
 func (m *Conversation) Driver() string { return m.drivers[m.at].ID }
+
+// SetRun marks the messages of the conversation with a run, see Run.
+func (m *Conversation) SetRun(id string) { m.Run = id }
 
 // Session is the id of the conversation on the server.
 func (m *Conversation) Session() string { return m.session }
@@ -221,7 +227,7 @@ func (m *Conversation) post(ctx context.Context, path, prompt string) (*Answer, 
 	var out Answer
 	err := m.c.Call(ctx, "POST", path, map[string]any{
 		"prompt": prompt, "driver": m.Driver(), "session": m.session, "timeout_s": max(1, int(m.Timeout.Seconds())),
-		"system": m.Prompts.System, "role": m.Prompts.Role, "context": m.Prompts.Context,
+		"system": m.Prompts.System, "role": m.Prompts.Role, "context": m.Prompts.Context, "run": m.Run,
 	}, &out)
 	return &out, err
 }

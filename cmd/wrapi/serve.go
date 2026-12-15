@@ -86,7 +86,13 @@ func serveCmd(x *cli) error {
 	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id (default google-ai)")
 	pool := fs.String("pool", envStr("WRAPI_POOL", server.DefaultPool), "`drivers` that the name \"pool\" stands for, in order of preference")
 	system := fs.String("system", envStr("WRAPI_SYSTEM", prompts.Auto), "system prompt of new conversations: auto, none or prompt `names` (see wrapi prompt list)")
+	keep := fs.String("history", envStr("WRAPI_HISTORY", "on"), "keep every exchange on disk (see wrapi history): on|off")
+	answerCache := fs.Duration("cache", envDur("WRAPI_CACHE", 0), "reuse answers to identical one-shot queries for this `long` (0: never; not the HTTP cache)")
 	if err := x.parse(); err != nil {
+		return err
+	}
+	hist, err := historyStore(*keep)
+	if err != nil {
 		return err
 	}
 	if len(x.args) > 0 {
@@ -145,6 +151,14 @@ func serveCmd(x *cli) error {
 		return fmt.Errorf("engine start: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "wrapi: serving on %s (window=%s, profile=%s at %s)\n", ln.Addr(), *mode, name, dir)
+	if hist != nil {
+		fmt.Fprintf(os.Stderr, "wrapi: history in %s\n", hist.Root)
+		if gone, err := hist.Prune("", 0, time.Now()); err != nil {
+			fmt.Fprintf(os.Stderr, "wrapi: history: %v\n", err)
+		} else if len(gone) > 0 {
+			fmt.Fprintf(os.Stderr, "wrapi: history: over its cap, removed %d old conversations\n", len(gone))
+		}
+	}
 
 	var members []string
 	for _, id := range strings.Split(*pool, ",") {
@@ -157,7 +171,7 @@ func serveCmd(x *cli) error {
 	chains := &server.Chains{Library: library(""), Open: opener(self)}
 	api, err := server.New(e, server.Options{
 		Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains,
-		Prompts: lib, System: *system,
+		Prompts: lib, System: *system, History: hist, Cache: *answerCache,
 	})
 	if err != nil {
 		_ = e.Close()

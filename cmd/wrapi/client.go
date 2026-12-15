@@ -88,6 +88,10 @@ func (x *cli) prompt(say bool) error {
 	timeout := x.fs.Int("timeout", 0, "request timeout in `seconds`")
 	pc := x.promptFlags()
 	task := x.fs.String("task", "", "wrap the prompt in a task prompt: a `name` (explain, review, fix, …) whose {{input}} it fills")
+	var carry *string
+	if say {
+		carry = x.fs.String("continue", "", "carry conversation `ID` of the history over to a new one (on -driver), as its context; it becomes the current one")
+	}
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -109,8 +113,24 @@ func (x *cli) prompt(say bool) error {
 	if err := pc.body("", body); err != nil {
 		return err
 	}
+	carried := carry != nil && *carry != ""
+	if carried {
+		if *session != "" {
+			return usageError("-continue starts a conversation of its own; leave out -session")
+		}
+		from, err := x.carryOver(context.Background(), *carry, *drv, text)
+		if err != nil {
+			return err
+		}
+		if own, _ := body["context"].(string); strings.TrimSpace(own) != "" {
+			from = own + "\n\n" + from
+		}
+		body["context"], body["session"] = from, continueSession()
+	}
 	path := "/v1/ask"
 	switch {
+	case carried:
+		path = "/v1/say"
 	case say:
 		path = "/v1/say"
 		if *session == "" {
@@ -127,7 +147,7 @@ func (x *cli) prompt(say bool) error {
 	if err := x.post(path, body, &out); err != nil {
 		return err
 	}
-	if say && *session == "" && *drv == "" {
+	if say && *session == "" && (*drv == "" || carried) {
 		saveCurrentSession(out.Session)
 	}
 	if x.json {

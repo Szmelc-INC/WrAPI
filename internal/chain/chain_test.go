@@ -133,6 +133,7 @@ type site struct {
 	open    int
 	reply   func(driver, prompt string) (string, error)
 	choices []prompts.Choice // of the conversations opened
+	runs    []string         // that conversations were tagged with
 }
 
 type fakeChat struct {
@@ -161,6 +162,12 @@ func (c *fakeChat) Switch(_ context.Context, err error) bool {
 }
 func (c *fakeChat) MaxPrompt() int { return 2000 }
 func (c *fakeChat) Driver() string { return c.driver }
+func (c *fakeChat) Session() string { return "s-" + c.driver }
+func (c *fakeChat) SetRun(id string) {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	c.s.runs = append(c.s.runs, id)
+}
 func (c *fakeChat) Close(bool) {
 	c.s.mu.Lock()
 	defer c.s.mu.Unlock()
@@ -496,5 +503,28 @@ func TestPrompts(t *testing.T) {
 	}
 	if !reflect.DeepEqual(s.choices, want) {
 		t.Errorf("choices:\n%+v\nwant\n%+v", s.choices, want)
+	}
+}
+
+func TestSessionsReported(t *testing.T) {
+	l := lib(map[string]string{"a": "a({{input}})", "b": "b({{input}})"})
+	s := &site{reply: func(_, p string) (string, error) { return p, nil }}
+	r := s.runner(l)
+	r.RunID = "run-1"
+	var sessions []Event
+	r.OnEvent = func(e Event) {
+		if e.Type == "session" {
+			sessions = append(sessions, e)
+		}
+	}
+	if _, err := start(t, s, r, "a+b", map[string]string{"input": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	// Both steps talk to the same fake conversation: it is reported once.
+	if len(sessions) != 1 || sessions[0].Session != "s-" || !sessions[0].OK {
+		t.Errorf("session events = %+v", sessions)
+	}
+	if len(s.runs) != 2 || s.runs[0] != "run-1" {
+		t.Errorf("conversations tagged with %v", s.runs)
 	}
 }

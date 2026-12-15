@@ -430,6 +430,13 @@ func (e *Engine) SwitchProfile(name, dir string) error {
 	return nil
 }
 
+// Profile is the name of the active profile.
+func (e *Engine) Profile() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.profile
+}
+
 // BrowserState reports the active profile and whether Chromium runs.
 func (e *Engine) BrowserState() map[string]any {
 	e.mu.Lock()
