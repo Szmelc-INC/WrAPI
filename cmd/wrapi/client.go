@@ -100,8 +100,11 @@ func (x *cli) prompt(say bool) error {
 	if slices.Contains(*attached, "-") && len(x.args) == 1 && x.args[0] == "-" {
 		return usageError("stdin cannot be the prompt and a file at once")
 	}
-	if err := strayFile(x.args); err != nil {
-		return err
+	// After -- everything is text by request.
+	if !slices.Contains(x.raw, "--") {
+		if err := strayFile(x.args); err != nil {
+			return err
+		}
 	}
 	text, err := promptText(x.args)
 	if err != nil {
