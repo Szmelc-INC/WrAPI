@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"wrapi/internal/agent"
@@ -323,7 +324,11 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	if err := j.Finish(rec.ID, runs.Running, ""); err != nil {
 		return "", err
 	}
+	// Parts of a @digest report from several goroutines.
+	var logMu sync.Mutex
 	log := func(e agent.Event) {
+		logMu.Lock()
+		defer logMu.Unlock()
 		if e.Time.IsZero() {
 			e.Time = time.Now()
 		}
@@ -334,7 +339,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	}
 	// Each conversation the run uses is reported once, so that it can be
 	// found in the history.
-	seen := map[string]bool{}
+	seen := &seenSessions{m: map[string]bool{}}
 	open := func(ctx context.Context, spec string) (*trackedModel, error) {
 		m, err := x.api().Converse(ctx, orDefault(spec, rec.Driver), stateDir(), rec.Reply)
 		if err != nil {
@@ -573,15 +578,32 @@ func (x *cli) agentLog(id string, n int, follow bool) error {
 // used.
 type trackedModel struct {
 	*client.Conversation
-	seen map[string]bool
+	seen *seenSessions
 	on   func(session, driver string)
+}
+
+// seenSessions are the conversations reported so far; the models of a
+// @digest send at the same time.
+type seenSessions struct {
+	mu sync.Mutex
+	m  map[string]bool
+}
+
+// first reports whether a session is new, and notes it.
+func (s *seenSessions) first(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m[id] {
+		return false
+	}
+	s.m[id] = true
+	return true
 }
 
 func (m *trackedModel) Send(ctx context.Context, prompt string) (agent.Reply, error) {
 	session, driver := m.Session(), m.Driver()
 	reply, err := m.Conversation.Send(ctx, prompt)
-	if !m.seen[session] {
-		m.seen[session] = true
+	if m.seen.first(session) {
 		m.on(session, driver)
 	}
 	return reply, err

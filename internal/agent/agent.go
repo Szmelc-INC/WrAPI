@@ -119,6 +119,7 @@ type Agent struct {
 	st    State
 	turns int // messages in the current conversation
 	page  int // units a @read shows at most
+	evMu  sync.Mutex
 }
 
 var (
@@ -804,6 +805,9 @@ func (a *Agent) event(e Event) {
 	if a.OnEvent == nil {
 		return
 	}
+	// The parts of a @digest report from several goroutines.
+	a.evMu.Lock()
+	defer a.evMu.Unlock()
 	if e.Time.IsZero() {
 		e.Time = time.Now()
 	}

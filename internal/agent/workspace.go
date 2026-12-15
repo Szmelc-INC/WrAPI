@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"wrapi/internal/files"
@@ -25,6 +26,14 @@ type Workspace struct {
 	Sandbox  *Sandbox // nil: no commands
 
 	root *os.Root
+	// doc is the last document turned into text, so that reading it page
+	// by page converts it once; copies of the workspace share it.
+	doc *docCache
+}
+
+type docCache struct {
+	mu        sync.Mutex
+	key, text string
 }
 
 const (
@@ -62,7 +71,7 @@ func OpenWorkspace(dir string) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Workspace{Dir: abs, root: root}, nil
+	return &Workspace{Dir: abs, root: root, doc: &docCache{}}, nil
 }
 
 // Close releases the directory.
@@ -246,11 +255,26 @@ func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
 	if info.Size() > files.MaxFile {
 		return "", fmt.Errorf("the file is too large (%d bytes)", info.Size())
 	}
+	_, isDoc := files.Document(p)
+	key := fmt.Sprintf("%s\x00%d\x00%d", p, info.Size(), info.ModTime().UnixNano())
+	if isDoc && w.doc != nil {
+		w.doc.mu.Lock()
+		hit, text := w.doc.key == key, w.doc.text
+		w.doc.mu.Unlock()
+		if hit {
+			return text, nil
+		}
+	}
 	b, err := w.root.ReadFile(p)
 	if err != nil {
 		return "", err
 	}
 	text, err := files.Text(ctx, filepath.Base(p), b)
+	if err == nil && isDoc && w.doc != nil {
+		w.doc.mu.Lock()
+		w.doc.key, w.doc.text = key, text
+		w.doc.mu.Unlock()
+	}
 	if errors.Is(err, files.ErrBinary) {
 		return "", errors.New("not a text file")
 	}

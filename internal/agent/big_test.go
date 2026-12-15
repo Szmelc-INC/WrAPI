@@ -98,7 +98,12 @@ func TestDigestAction(t *testing.T) {
 		return h, nil
 	}
 	m := &flaky{replies: []any{reply("@digest big.log\nwhich errors happen most?"), reply("@done\nok")}}
-	a := &Agent{Model: m, Work: w, MaxPrompt: 3000, Open: open, Sites: []string{"x", "y"}}
+	notes := 0
+	a := &Agent{Model: m, Work: w, MaxPrompt: 3000, Open: open, Sites: []string{"x", "y"}, OnEvent: func(e Event) {
+		if e.Type == "note" {
+			notes++ // unguarded: events must come one at a time
+		}
+	}}
 	if !strings.Contains(a.intro("t", "", ""), "@digest PATH") {
 		t.Error("the intro does not offer @digest")
 	}
@@ -110,6 +115,9 @@ func TestDigestAction(t *testing.T) {
 	}
 	if parts < 5 || len(helpers) != digestParallel || fmt.Sprint(specs) != "[x,y y,x]" {
 		t.Fatalf("%d parts, %d chats on %q", parts, len(helpers), specs)
+	}
+	if notes == 0 {
+		t.Error("no progress of the digest")
 	}
 	for _, h := range helpers {
 		if !h.closed || h.restarts == 0 {

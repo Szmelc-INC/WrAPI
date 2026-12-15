@@ -87,14 +87,15 @@ func TestDigestCmd(t *testing.T) {
 			t.Errorf("%s", l)
 		}
 	}
-	// Run again: everything comes from the store; -fresh asks again.
+	// Run again: the parts come from the store, only the final prompt goes
+	// out; -fresh asks everything again.
 	run(big, "-q", "what fails?", "-o", out)
-	if len(*log) != asked {
+	if len(*log) != asked+1 {
 		t.Fatalf("%d more prompts", len(*log)-asked)
 	}
 	run(big, "-q", "what fails?", "-o", out, "-fresh")
-	if len(*log) != 2*asked {
-		t.Fatalf("fresh: %d more prompts", len(*log)-asked)
+	if len(*log) != 2*asked+1 {
+		t.Fatalf("fresh: %d more prompts", len(*log)-asked-1)
 	}
 }
 

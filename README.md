@@ -115,9 +115,10 @@ wrapi digest book.epub -q "translate into Polish" -join -o book.pl.md
   on from there.
 - **`-join`** (`digest`): no merging; the task is done part by part and the
   results come in order: translating, rewriting, reviewing each part.
-- **Resumable.** Every answer is kept in `~/.local/state/wrapi/digest/` (30
-  days) under the hash of its prompt: a job that stopped goes on where it was
-  when you run the same command again; `-fresh` asks anew. Sites that refuse
+- **Resumable.** The answers of the parts and merges are kept in
+  `~/.local/state/wrapi/digest/` (30 days) under the hash of their prompt: a
+  job that stopped goes on where it was when you run the same command again,
+  and only the last message is asked anew; `-fresh` asks everything anew. Sites that refuse
   are waited for, as in chains.
 - **Bounded.** `-max-parts` (200) refuses inputs that would need more
   messages; `digest` reports how many parts it read and asked.

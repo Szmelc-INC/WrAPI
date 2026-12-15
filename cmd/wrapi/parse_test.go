@@ -78,3 +78,19 @@ func TestFileFlag(t *testing.T) {
 		}
 	}
 }
+
+// A -f that stayed in the text is an error, unless it reads as text.
+func TestStrayFile(t *testing.T) {
+	for line, bad := range map[string]bool{
+		"explain -f typo.txt":           true,
+		"explain -f main.go digest.go":  true,
+		"explain --f=../nope/x":         true,
+		"what does -f mean":             false,
+		"tar -f is the archive, right?": false,
+		"explain this":                  false,
+	} {
+		if err := strayFile(strings.Fields(line)); (err != nil) != bad {
+			t.Errorf("%q: %v", line, err)
+		}
+	}
+}

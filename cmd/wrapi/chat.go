@@ -240,7 +240,7 @@ func (t *chatTUI) sendFiles(prompt string) {
 		return
 	}
 	extra := map[string]any{"system": t.prompts.System, "role": t.prompts.Role, "context": t.prompts.Context}
-	_, err = t.x.withFiles(ctx, prompt, inputs, orDefault(t.driver, "pool"), t.driver, extra, false, func(_ context.Context, p string) (string, error) {
+	_, err = t.x.withFiles(ctx, prompt, inputs, "pool", t.driver, extra, false, func(_ context.Context, p string) (string, error) {
 		t.send(p)
 		return "", nil
 	})

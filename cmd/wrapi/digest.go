@@ -56,8 +56,33 @@ func (f *fileFlag) Set(v string) error {
 
 func (x *cli) fileFlag() *fileFlag {
 	f := &fileFlag{}
-	x.fs.Var(f, "f", "attach a `file`: a path, directory, glob or - (stdin), repeatable; what does not fit one message is read part by part over the pool")
+	x.fs.Var(f, "f", "attach a `file`: a path, directory, glob in quotes ('*.go') or - (stdin), repeatable; what does not fit one message is read part by part over the pool")
 	return f
+}
+
+// strayFile finds a -f that parse left in the text of a literal command:
+// a file that does not exist, or a glob the shell expanded into several
+// words. "what does -f mean" stays text.
+func strayFile(args []string) error {
+	for i, a := range args {
+		name, value, has := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !strings.HasPrefix(a, "-") || name != "f" {
+			continue
+		}
+		if !has {
+			if i+1 >= len(args) {
+				continue
+			}
+			value = args[i+1]
+		}
+		if _, err := os.Stat(value); err == nil {
+			return usageError("-f " + value + ": quote globs (-f '*.go') or put -f before the prompt; the shell made several words of it")
+		}
+		if strings.ContainsAny(value, "/.") {
+			return usageError("-f " + value + ": no such file or directory (if it is part of the prompt, put the prompt after --)")
+		}
+	}
+	return nil
 }
 
 func digestStore() digest.DirStore { return digest.DirStore{Dir: filepath.Join(stateDir(), "digest")} }
@@ -256,6 +281,8 @@ func digestCmd(x *cli) error {
 	job := &digest.Job{
 		Question: question, Limit: fo.limit, Parallel: max(1, min(*parallel, batchParallelN)), Ask: fo.ask, Join: *join,
 		MaxParts: max(*maxParts, 0), Store: digestStore(), Fresh: *fresh, OnEvent: p.event,
+		// The answer itself is asked anew each time; only the parts are kept.
+		Final: func(ctx context.Context, prompt string) (string, error) { return fo.ask(ctx, 0, prompt) },
 	}
 	digestStore().Prune(digestKeep)
 	answer, err := job.Run(ctx, inputs)
