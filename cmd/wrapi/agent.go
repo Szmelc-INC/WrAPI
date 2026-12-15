@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/client"
 )
 
 // Exit statuses of `wrapi agent` and `wrapi chain`, for scripts.
@@ -88,10 +91,21 @@ func agentCmd(x *cli) error {
 	}
 	defer func() { model.Close(*keep) }()
 	model.Prompts = choice
+	model.Run = agentRunID()
 
-	a := &agent.Agent{Model: model, Work: work, MaxSteps: *steps, MaxPrompt: model.MaxPrompt()}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
+	// Each conversation the task uses is reported once, so that it can be
+	// found in the history.
+	tracked := &trackedModel{Conversation: model, seen: map[string]bool{}, on: func(session, driver string) {
+		switch {
+		case x.json:
+			_ = enc.Encode(map[string]any{"type": "session", "run": model.Run, "session": session, "driver": driver})
+		case !*quiet:
+			fmt.Fprintln(os.Stderr, paintTo(os.Stderr, cDim, fmt.Sprintf("run %s: conversation %s on %s (wrapi history show %s)", model.Run, session, driver, session)))
+		}
+	}}
+	a := &agent.Agent{Model: tracked, Work: work, MaxSteps: *steps, MaxPrompt: model.MaxPrompt()}
 	a.OnEvent = func(e agent.Event) {
 		switch {
 		case x.json:
@@ -114,6 +128,31 @@ func agentCmd(x *cli) error {
 		fmt.Println(summary)
 	}
 	return nil
+}
+
+// trackedModel reports each conversation of an agent the first time it is
+// used.
+type trackedModel struct {
+	*client.Conversation
+	seen map[string]bool
+	on   func(session, driver string)
+}
+
+func (m *trackedModel) Send(ctx context.Context, prompt string) (agent.Reply, error) {
+	session, driver := m.Session(), m.Driver()
+	reply, err := m.Conversation.Send(ctx, prompt)
+	if !m.seen[session] {
+		m.seen[session] = true
+		m.on(session, driver)
+	}
+	return reply, err
+}
+
+// agentRunID names an agent run in the history.
+func agentRunID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return "agent-run-" + hex.EncodeToString(b)
 }
 
 // printEvent shows progress on stderr; stdout carries only the summary.

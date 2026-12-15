@@ -54,19 +54,19 @@ the role and the format, so that any site can take on a role we assign.
 
 ## 2. Local history of every conversation
 
-- [ ] Every exchange that goes through the server is appended to
+- [x] Every exchange that goes through the server is appended to
       `~/.local/share/wrapi/history/<profile>/<session>.jsonl` (mode 0600):
       time, session, the driver that answered (after failover), the prompt
       as sent, the answer, sources, elapsed time, partial, error.
-- [ ] Ephemeral one-shot queries are kept too, in one file per day.
-- [ ] Size cap per file and in total (`history_mb`), oldest days go first;
+- [x] Ephemeral one-shot queries are kept too, in one file per day.
+- [x] Size cap per file and in total (`history_mb`), oldest days go first;
       `history: off` turns it off.
-- [ ] `wrapi history list|show ID|search REGEX|export ID [--format md|json]|rm ID|prune [--older 30d]|stats`,
+- [x] `wrapi history list|show ID|search REGEX|export ID [--format md|json]|rm ID|prune [--older 30d]|stats`,
       all with `--json`.
-- [ ] `wrapi say -continue ID -driver X`: carry a conversation over to
+- [x] `wrapi say -continue ID -driver X`: carry a conversation over to
       another site, its history as context (summarized when too long).
-- [ ] An answer cache for one-shot queries (`cache: 10m`), off by default.
-- [ ] Agent and chain runs link to the sessions they used.
+- [x] An answer cache for one-shot queries (`cache: 10m`), off by default.
+- [x] Agent and chain runs link to the sessions they used.
 
 ## 3. Endless agent
 

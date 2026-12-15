@@ -62,6 +62,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
 | `wrapi prompt …`   | system, role, context and task prompts: `list`, `show`, `compose`, `new`, `path`, `check`, see [Prompts](#prompts) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
+| `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
 | `wrapi profile …`  | browser profiles and caches, see below |
 | `wrapi drivers`    | list site drivers |
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
@@ -82,7 +83,9 @@ and `agent` go before the prompt, or all together after it
 (`wrapi agent "…" -steps 60`); words with dashes inside the prompt stay text,
 and after `--` everything does. `say`, `ask`, `chat`, `agent` and `chain` take
 `-system`, `-role` and `-context` (see [Prompts](#prompts)); `say` and `ask`
-also `-task NAME`, which wraps the prompt in a task template.
+also `-task NAME`, which wraps the prompt in a task template. `say -continue ID`
+carries a conversation of the [history](#history) over to a new one, on
+another site with `-driver X`.
 
 ## The daemon
 
@@ -405,6 +408,52 @@ The pool is the setting `pool` (default
 `google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
 see what you send.
 
+## History
+
+The server keeps every exchange that goes through it, whichever endpoint,
+client or site, in `~/.local/share/wrapi/history/<profile>/<session>.jsonl`
+(directories `0700`, files `0600`). One line per exchange: the time, the
+session, the site that answered (after failover), the prompt as sent and the
+system prompt that went before it, the answer, its sources, the time it took,
+whether it was cut short or came from the cache, and the error instead of an
+answer. One-shot queries share one file per day, `oneshot-YYYY-MM-DD.jsonl`.
+Deleting a conversation (`wrapi rm`) leaves its history alone.
+
+```sh
+wrapi history                        # the latest conversations
+wrapi history show say-chatgpt       # one of them, readable (-n 5: the last five exchanges)
+wrapi history search '(?i)postgres'  # every exchange that matches, in prompt, answer or error
+wrapi history export ID -format json -o talk.json   # or Markdown (the default)
+wrapi history stats                  # size, exchanges per site
+wrapi history prune -older 30d       # drop what did not change for 30 days
+wrapi history rm ID
+```
+
+All of them take `--json`, and `-profile NAME` limits them to one browser
+profile. An id may be the file name, the session id or an unambiguous prefix.
+The commands read the files directly, so they work without the server.
+
+**Size.** `history_mb` (default 256) caps the whole history: past it, the
+conversations that changed least recently go first, and a file over a tenth
+of the cap loses its oldest exchanges. `history: off` keeps nothing;
+`history_dir` moves it.
+
+**Carry a conversation over.** `wrapi say -continue ID -driver chatgpt "go on"`
+starts a new conversation on another site with the old one as its context:
+the transcript, with its older part summarized by that site when it does not
+fit in one message. The new conversation becomes the current one.
+
+**Answer cache.** `cache: 10m` reuses the answer to an identical one-shot
+query (same sites, prompts and text) for ten minutes; off by default, and
+answers cut short are never kept. Cached answers say `"cached": true`. This
+is not `cache_dir`/`cache_mb`, which are Chromium's HTTP cache.
+
+**Runs.** Agents and chains tag their messages with their run, so
+`wrapi history list -run ID` finds the conversations of a run. A chain logs a
+`session` event the first time it uses a conversation (`wrapi chain log`);
+`wrapi agent` prints its run id and each conversation it uses (`--json`:
+`{"type":"session",…}` lines).
+
 ## Cloud
 
 WRAPI's second pillar wraps **free cloud, compute and hosting** offers the
@@ -508,8 +557,9 @@ wrapi profile rename|rm|path|current …
 }
 ```
 
-Further keys: `browser`, `cache_dir`, `drivers_dir`, `hl`, `mini_width`,
-`mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
+Further keys: `browser`, `cache` (answer cache, see [History](#history)),
+`cache_dir`, `drivers_dir`, `history` (`on`/`off`), `history_dir`,
+`history_mb`, `hl`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
 `prompts_dir`, `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
@@ -528,7 +578,7 @@ origins, cross-site requests and unknown `Host` names are refused. With
 | Endpoint                  | Description |
 |---------------------------|-------------|
 | `GET  /v1/models`         | one model per driver and the pool, with their state (`wrapi.status`, `cooldown_s`, `last_error`, `avg_ms`) |
-| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`, `system`, `role`, `context` ([prompts](#prompts) of a new conversation). Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
+| `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`, `run`, `system`, `role`, `context` ([prompts](#prompts) of a new conversation). Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
 `model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
 list of them, `pool` or `chain/NAME`.
@@ -551,7 +601,7 @@ curl -s http://127.0.0.1:8787/v1/chat/completions -d '{
 
 | Endpoint | Description |
 |----------|-------------|
-| `POST /v1/ask`          | `{"prompt", "session", "driver", "stream", "timeout_s", "ephemeral", "system", "role", "context"}` — fresh query |
+| `POST /v1/ask`          | `{"prompt", "session", "driver", "stream", "timeout_s", "ephemeral", "system", "role", "context", "run"}` — fresh query; `run` names the agent or chain run that asks, for the [history](#history) |
 | `POST /v1/say`          | smart routing: fresh query on an empty session, follow-up otherwise |
 | `POST /v1/followup`     | follow-up in the session's conversation |
 | `GET/POST/DELETE /v1/sessions` | list / create / delete conversation sessions |
@@ -580,7 +630,8 @@ Answer shape (native):
 }
 ```
 
-`partial` is true when the timeout cut a growing answer short.
+`partial` is true when the timeout cut a growing answer short; `cached` when
+the answer cache gave it.
 
 Errors are `{"error": "…"}`: `401` the site needs a login (or the token is
 wrong), `403` bot wall or refused origin, `404` unknown session or driver,
@@ -807,6 +858,7 @@ internal/cloud/     free-cloud catalog (providers.json, compiled in) and tunnels
 drivers/            bundled site drivers (JSON, compiled in)
 internal/driver/    driver specs and registry
 internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
+internal/history/   the history of every exchange: store, caps, search, export
 internal/profile/   profile store, export/import
 internal/server/    native + OpenAI-compatible HTTP handlers
 plugin/             plugin for Claude Code: MCP config, skills, commands, bundled chain templates

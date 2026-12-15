@@ -731,6 +731,8 @@ func printChainEventTo(f *os.File, e chain.Event, dated bool) {
 		fmt.Fprintf(f, "%s %s\n", head, dim("next round"))
 	case "skip":
 		fmt.Fprintf(f, "%s %s\n", head, dim("skipped"))
+	case "session":
+		fmt.Fprintf(f, "%s %s\n", head, dim(fmt.Sprintf("conversation %s on %s (wrapi history show %s)", e.Session, printable(e.Text), e.Session)))
 	case "wait":
 		fmt.Fprintf(f, "%s %s\n", head, dim("waiting "+printable(e.Text)))
 	case "done":

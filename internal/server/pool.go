@@ -203,6 +203,11 @@ type request struct {
 	choice prompts.Choice
 	// ownSystem: the client sent its own system message.
 	ownSystem bool
+	// run is the agent or chain run that asks, for the history.
+	run string
+	// oneShot is the prompt of an ephemeral request, known before a
+	// session is chosen; it makes the answer cacheable.
+	oneShot string
 }
 
 // ask carries out a request. A conversation that has begun stays on its
@@ -225,9 +230,30 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			ids = []string{old.Driver}
 		}
 	}
+	key := ""
+	if req.ephemeral && req.oneShot != "" && s.cache != nil {
+		key = cacheKey(req)
+		if hit, ok := s.cache.get(key); ok {
+			a := hit.answer
+			if req.onDelta != nil {
+				req.onDelta(a.Answer)
+			}
+			sess := &engine.Session{ID: cachedSession, Driver: hit.driver}
+			s.record(req, exchange{sess: sess, prompt: req.oneShot}, &a, nil, 0, true)
+			return &a, sess, nil
+		}
+	}
 	if ids, err = s.health.usable(ids); err != nil {
 		return nil, nil, err
 	}
+	var ex exchange
+	asked := time.Now()
+	defer func() {
+		s.record(req, ex, a, err, time.Since(asked), false)
+		if err == nil && key != "" {
+			s.cache.put(key, a, sess.Driver)
+		}
+	}()
 	began := false
 	onDelta := req.onDelta
 	if onDelta != nil {
@@ -243,8 +269,9 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			return err
 		}
 		defer s.eng.Release(sess)
+		ex.sess = sess
 		start := time.Now()
-		a, err = s.send(ctx, req, sess, onDelta)
+		a, err = s.send(ctx, req, sess, onDelta, &ex)
 		if ctx.Err() == nil {
 			s.health.note(sess.Driver, err, time.Since(start))
 		}
@@ -258,12 +285,17 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 
 // send puts a request to one session, with the preamble in front when the
 // request begins its conversation.
-func (s *Server) send(ctx context.Context, req request, sess *engine.Session, onDelta func(string)) (*engine.Answer, error) {
+// What was sent goes to ex, for the history.
+func (s *Server) send(ctx context.Context, req request, sess *engine.Session, onDelta func(string), ex *exchange) (*engine.Answer, error) {
 	spec, err := s.eng.Drivers().Get(sess.Driver)
 	if err != nil {
 		return nil, err
 	}
 	prompt := req.prompt(sess)
+	ex.prompt, ex.system = prompt, ""
+	if isOpener(req.mode, sess.Turns(), spec.Opener, prompt) {
+		ex.prompt = "" // the client opened the conversation: no exchange of the user's
+	}
 	pre, err := s.preamble(req, spec)
 	if err != nil {
 		return nil, err
@@ -274,6 +306,11 @@ func (s *Server) send(ctx context.Context, req request, sess *engine.Session, on
 	}, prompt, pre)
 	if err != nil {
 		return nil, err
+	}
+	for _, m := range msgs {
+		if pre != "" && strings.Contains(m.text, pre) {
+			ex.system = pre
+		}
 	}
 	var a *engine.Answer
 	for _, m := range msgs {
@@ -303,4 +340,11 @@ func checkPool(drivers *driver.Registry, pool []string) error {
 		}
 	}
 	return nil
+}
+
+// isOpener reports whether prompt is the opener of a site that begins a
+// conversation, as clients like the agent send it.
+func isOpener(mode string, turns int, opener, prompt string) bool {
+	starting := mode == engine.Fresh || mode == engine.Auto && turns == 0
+	return starting && opener != "" && prompt == opener
 }

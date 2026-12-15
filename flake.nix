@@ -12,14 +12,14 @@
         pkgs = import nixpkgs { inherit system; };
         wrapi = pkgs.buildGoModule {
           pname = "wrapi";
-          version = "0.11.1";
+          version = "0.12.0";
           src = self;
           # Dependencies are vendored in-repo (go mod vendor), so no
           # separate vendor hash is needed.
           vendorHash = null;
           subPackages = [ "cmd/wrapi" ];
           CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" "-X main.version=0.11.1" ];
+          ldflags = [ "-s" "-w" "-X main.version=0.12.0" ];
           nativeBuildInputs = [ pkgs.installShellFiles pkgs.makeWrapper ];
           postInstall = ''
             install -Dm644 -t $out/share/wrapi/drivers ${self}/drivers/*.json

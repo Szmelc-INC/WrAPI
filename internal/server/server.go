@@ -24,6 +24,7 @@ import (
 	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
+	"wrapi/internal/history"
 	"wrapi/internal/profile"
 	"wrapi/internal/prompts"
 
@@ -45,6 +46,10 @@ type Options struct {
 	// System is the default system prompt of conversations: "" or auto,
 	// none, or names (see prompts.Compose).
 	System string
+	// History keeps every exchange on disk; nil: none.
+	History *history.Store
+	// Cache is how long answers to one-shot queries are reused (0: never).
+	Cache time.Duration
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -54,6 +59,7 @@ type Server struct {
 	mux *http.ServeMux
 
 	health  *health
+	cache   *answerCache
 	started time.Time
 
 	pendMu  sync.Mutex
@@ -66,7 +72,7 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	if err := checkPool(e.Drivers(), opt.Pool); err != nil {
 		return nil, err
 	}
-	s := &Server{eng: e, opt: opt, mux: http.NewServeMux(), health: newHealth(), started: time.Now()}
+	s := &Server{eng: e, opt: opt, mux: http.NewServeMux(), health: newHealth(), cache: newAnswerCache(opt.Cache), started: time.Now()}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	// OpenAI-compatible surface.
 	s.mux.HandleFunc("GET /v1/models", s.handleModels)
@@ -205,6 +211,7 @@ type chatRequest struct {
 	// system prompt, role and context of a new conversation.
 	Session  string `json:"session"`
 	TimeoutS int    `json:"timeout_s"`
+	Run      string `json:"run"`
 	prompts.Choice
 }
 
@@ -266,7 +273,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// one the transcript is flattened into a one-shot conversation.
 	prompt := ""
 	job := request{
-		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model),
+		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model), run: req.Run,
 		mode: engine.Auto, timeout: s.timeout(req.TimeoutS),
 		choice: req.Choice, ownSystem: slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
 			return m.Role == "system" || m.Role == "developer"
@@ -277,6 +284,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	if job.ephemeral {
+		job.oneShot = chatPrompt(req.Messages, false, tools, req.ToolChoice)
+	}
 	created := time.Now().Unix()
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
 	id := "chatcmpl-" + tag
@@ -466,6 +476,7 @@ type askRequest struct {
 	Ephemeral bool   `json:"ephemeral,omitempty"` // one-shot: no session, tab closed afterwards
 	Driver    string `json:"driver,omitempty"`
 	TimeoutS  int    `json:"timeout_s,omitempty"`
+	Run       string `json:"run,omitempty"` // the agent or chain run that asks, for the history
 	// The system prompt, role and context of a new conversation.
 	prompts.Choice
 }
@@ -492,11 +503,15 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		if req.Stream {
 			onDelta = func(d string) { line(map[string]any{"delta": d}) }
 		}
-		a, sess, err := s.ask(r.Context(), request{
+		job := request{
 			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode,
-			timeout: s.timeout(req.TimeoutS), onDelta: onDelta, choice: req.Choice,
+			timeout: s.timeout(req.TimeoutS), onDelta: onDelta, choice: req.Choice, run: req.Run,
 			prompt: func(*engine.Session) string { return req.Prompt },
-		})
+		}
+		if job.ephemeral {
+			job.oneShot = req.Prompt
+		}
+		a, sess, err := s.ask(r.Context(), job)
 		if err != nil {
 			if out.started {
 				line(map[string]any{"error": err.Error()})
@@ -508,6 +523,9 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		result := map[string]any{
 			"answer": a.Answer, "sources": a.Sources, "url": a.URL, "mode": a.Mode, "partial": a.Partial,
 			"session": sess.ID, "driver": sess.Driver, "elapsed_ms": time.Since(start).Milliseconds(),
+		}
+		if sess.ID == cachedSession {
+			result["cached"] = true
 		}
 		if req.Stream {
 			line(result)

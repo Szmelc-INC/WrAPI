@@ -19,18 +19,27 @@ type Chat interface {
 	agent.Switcher
 	MaxPrompt() int
 	Driver() string
+	// Session is the id of the conversation on the server, which the
+	// history knows it by.
+	Session() string
 	Close(keep bool)
 }
+
+// runTagger is a Chat that can mark its messages with the run.
+type runTagger interface{ SetRun(id string) }
 
 // Event reports progress of a run.
 type Event struct {
 	Time  time.Time `json:"time"`
-	Type  string    `json:"type"` // step | result | skip | wait | note | round | done | error
+	Type  string    `json:"type"` // step | result | skip | wait | note | session | round | done | error
 	Chain string    `json:"chain"`
 	Step  string    `json:"step,omitempty"`
 	Round int       `json:"round,omitempty"`
 	OK    bool      `json:"ok"`
 	Text  string    `json:"text,omitempty"`
+	// Session is a conversation the run began to use (type session), see
+	// wrapi history show.
+	Session string `json:"session,omitempty"`
 }
 
 // State is everything a run needs to go on after a restart.
@@ -82,6 +91,7 @@ type Runner struct {
 	state *State
 	mu    sync.Mutex // guards state, with all its frames, and chats
 	chats map[string]*running
+	seen  map[string]bool                                  // sessions reported, guarded by mu
 	evMu  sync.Mutex                                       // one event at a time
 	wait  func(ctx context.Context, d time.Duration) error // for tests
 }
@@ -551,7 +561,7 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 			if err != nil {
 				return err
 			}
-			fresh, err := r.Open(ctx, r.driver(c, s), s.Timeout, choice)
+			fresh, err := r.open(ctx, r.driver(c, s), s.Timeout, choice)
 			if err != nil {
 				return err
 			}
@@ -597,6 +607,7 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 			return "", err
 		}
 		reply, err := chat.Send(ctx, prompt)
+		r.used(c, f, label, chat)
 		if err != nil {
 			from := chat.Driver()
 			if !chat.Switch(ctx, err) {
@@ -681,14 +692,49 @@ func sleep(ctx context.Context, d time.Duration) error {
 // counted books the messages of an agent.
 type counted struct {
 	Chat
-	r *Runner
+	r     *Runner
+	c     *Chain
+	f     *Frame
+	label string
 }
 
 func (m counted) Send(ctx context.Context, prompt string) (agent.Reply, error) {
 	if err := m.r.count(); err != nil {
 		return agent.Reply{}, err
 	}
-	return m.Chat.Send(ctx, prompt)
+	reply, err := m.Chat.Send(ctx, prompt)
+	m.r.used(m.c, m.f, m.label, m.Chat)
+	return reply, err
+}
+
+// open begins a conversation that belongs to the run.
+func (r *Runner) open(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (Chat, error) {
+	chat, err := r.Open(ctx, driver, timeout, p)
+	if err == nil && r.RunID != "" {
+		if t, ok := chat.(runTagger); ok {
+			t.SetRun(r.RunID)
+		}
+	}
+	return chat, err
+}
+
+// used reports a conversation the first time the run sends to it, so that
+// its log leads to the history.
+func (r *Runner) used(c *Chain, f *Frame, label string, chat Chat) {
+	id := chat.Session()
+	if id == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.seen == nil {
+		r.seen = map[string]bool{}
+	}
+	fresh := !r.seen[id]
+	r.seen[id] = true
+	r.mu.Unlock()
+	if fresh {
+		r.event(Event{Type: "session", Chain: c.Name, Step: label, Round: f.Round, OK: true, Session: id, Text: chat.Driver()})
+	}
 }
 
 func (r *Runner) agent(ctx context.Context, c *Chain, s *Step, f *Frame, label string, fill func(string) (string, error)) (out string, ok bool, err error) {
@@ -697,7 +743,7 @@ func (r *Runner) agent(ctx context.Context, c *Chain, s *Step, f *Frame, label s
 		if err != nil {
 			return err
 		}
-		chat, err := r.Open(ctx, r.driver(c, s), s.Timeout, choice)
+		chat, err := r.open(ctx, r.driver(c, s), s.Timeout, choice)
 		if err != nil {
 			return err
 		}
@@ -717,7 +763,7 @@ func (r *Runner) agent(ctx context.Context, c *Chain, s *Step, f *Frame, label s
 		}
 		work := *r.Work
 		work.ReadOnly = !r.Write
-		a := &agent.Agent{Model: counted{chat, r}, Work: &work, MaxSteps: s.Steps, MaxPrompt: limit}
+		a := &agent.Agent{Model: counted{Chat: chat, r: r, c: c, f: f, label: label}, Work: &work, MaxSteps: s.Steps, MaxPrompt: limit}
 		a.OnEvent = func(e agent.Event) {
 			if e.Type == "action" {
 				r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, OK: true, Text: strings.TrimSpace("@" + e.Action.Tool + " " + e.Action.Arg)})
