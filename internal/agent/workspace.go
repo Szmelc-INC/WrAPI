@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"wrapi/internal/files"
 )
 
 // Workspace carries out actions on one directory. File access goes through
@@ -32,15 +33,8 @@ const (
 	maxHits    = 100
 )
 
-// secretGlobs never leave the machine: whatever the model reads goes to the
-// site's operator.
-var secretGlobs = []string{
-	".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.kdbx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
-	".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials", "credentials.json",
-}
-
 // skipDirs are left out of listings below the top and of searches.
-var skipDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "__pycache__": true, "target": true, "vendor": true}
+var skipDirs = files.SkipDirs
 
 // OpenWorkspace opens dir. Directories that contain the home directory are
 // refused: a sandbox around everything is none.
@@ -80,7 +74,7 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 	case "list":
 		return w.list(a.Arg)
 	case "read":
-		return w.read(a.Arg)
+		return w.read(ctx, a.Arg)
 	case "search":
 		return w.search(ctx, a.Arg)
 	case "write", "edit":
@@ -97,14 +91,9 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 	return "", fmt.Errorf("unknown action @%s", a.Tool)
 }
 
-func secret(name string) bool {
-	for _, g := range secretGlobs {
-		if ok, _ := path.Match(g, strings.ToLower(name)); ok {
-			return name != ".env.example" && name != ".env.sample"
-		}
-	}
-	return false
-}
+// secret reports whether a file name may hold secrets: whatever the model
+// reads goes to the site's operator.
+func secret(name string) bool { return files.Secret(name) }
 
 // resolve cleans a path given by the model and applies the policy.
 func (w *Workspace) resolve(p string) (string, error) {
@@ -201,9 +190,11 @@ func (w *Workspace) load(p string) (string, error) {
 	return string(b), nil
 }
 
-func (w *Workspace) read(arg string) (string, error) {
-	from, to := 1, 0
-	p, err := w.resolve(arg)
+// Lines returns the lines of a file that a read asks for: "PATH" or "PATH
+// FROM-TO" (to 0: the end). Documents such as PDFs are turned into text.
+func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []string, from, to int, err error) {
+	from = 1
+	p, err = w.resolve(arg)
 	if m := rangeArg.FindStringSubmatch(arg); m != nil && (err != nil || !exists(filepath.Join(w.Dir, p))) {
 		p, err = w.resolve(m[1])
 		from, _ = strconv.Atoi(m[2])
@@ -213,25 +204,107 @@ func (w *Workspace) read(arg string) (string, error) {
 		}
 	}
 	if err != nil {
-		return "", err
+		return "", nil, 0, 0, err
 	}
-	text, err := w.load(p)
+	text, err := w.loadText(ctx, p)
 	if err != nil {
-		return "", err
+		return "", nil, 0, 0, err
 	}
-	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	from = max(from, 1)
 	if to <= 0 || to > len(lines) {
 		to = len(lines)
 	}
 	if from > to {
-		return "", fmt.Errorf("the file has %d lines", len(lines))
+		return "", nil, 0, 0, fmt.Errorf("the file has %d lines", len(lines))
+	}
+	return filepath.ToSlash(p), lines, from, to, nil
+}
+
+func (w *Workspace) read(ctx context.Context, arg string) (string, error) {
+	_, lines, from, to, err := w.Lines(ctx, arg)
+	if err != nil {
+		return "", err
 	}
 	head := ""
 	if from > 1 || to < len(lines) {
 		head = fmt.Sprintf("[lines %d-%d of %d]\n", from, to, len(lines))
 	}
 	return head + strings.Join(lines[from-1:to], "\n"), nil
+}
+
+// loadText reads a file to show it, up to files.MaxFile; documents are
+// converted.
+func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
+	info, err := w.root.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("not a regular file")
+	}
+	if info.Size() > files.MaxFile {
+		return "", fmt.Errorf("the file is too large (%d bytes)", info.Size())
+	}
+	b, err := w.root.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	text, err := files.Text(ctx, filepath.Base(p), b)
+	if errors.Is(err, files.ErrBinary) {
+		return "", errors.New("not a text file")
+	}
+	return text, err
+}
+
+// Text returns a text file or document of the directory, under the same
+// rules as the model's reads.
+func (w *Workspace) Text(ctx context.Context, name string) (string, error) {
+	p, err := w.resolve(name)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	text, err := w.loadText(ctx, p)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	return text, nil
+}
+
+// Files expands a path, directory or glob of the directory into the files
+// it stands for, leaving out what reads may not see.
+func (w *Workspace) Files(ctx context.Context, pattern string) ([]string, error) {
+	pattern = strings.TrimSpace(pattern)
+	if filepath.IsAbs(pattern) {
+		rel, err := filepath.Rel(w.Dir, pattern)
+		if err != nil {
+			return nil, err
+		}
+		pattern = rel
+	}
+	pattern = filepath.ToSlash(filepath.Clean(pattern))
+	if !filepath.IsLocal(pattern) && pattern != "." {
+		return nil, errors.New("the path is outside the directory")
+	}
+	if !strings.ContainsAny(pattern, "*?[") {
+		if _, err := w.resolve(pattern); err != nil {
+			return nil, err
+		}
+	}
+	names, err := files.Walk(ctx, w.root.FS(), pattern)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, n := range names {
+		if _, err := w.resolve(n); err == nil {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s: no files that may be read", pattern)
+	}
+	return out, nil
 }
 
 func (w *Workspace) search(ctx context.Context, pattern string) (string, error) {

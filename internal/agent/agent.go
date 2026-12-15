@@ -7,8 +7,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
+
+	"wrapi/internal/digest"
 )
 
 // Reply is one answer of the model.
@@ -109,9 +112,13 @@ type Agent struct {
 	Patience time.Duration
 	// Sleep waits; tests replace it.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Digests keeps the answers of @digest, so that a digest that stopped
+	// goes on where it was; nil: not kept.
+	Digests digest.Store
 
 	st    State
 	turns int // messages in the current conversation
+	page  int // units a @read shows at most
 }
 
 var (
@@ -142,8 +149,12 @@ const (
 	maxConfused  = 4
 	keptLog      = 200   // actions kept in the state
 	keptNotes    = 20000 // UTF-16 units of notes kept
-	askAgain     = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note or @done."
-	nextAction   = "Reply only with the next action in a fenced code block, or @done when the task is finished and checked."
+	askAgain     = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note, @digest or @done."
+	// digestParallel is the number of chats a @digest uses at once.
+	digestParallel = 2
+	// digestParts bounds the messages of one @digest.
+	digestParts = 300
+	nextAction  = "Reply only with the next action in a fenced code block, or @done when the task is finished and checked."
 )
 
 // Run works on the task until the model reports it done and returns its
@@ -409,6 +420,14 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 	type result struct{ head, text string }
 	var results []result
 	note := ""
+	// Reads of one reply share the message that carries the results.
+	reads := 0
+	for _, act := range actions {
+		if act.Tool == "read" {
+			reads++
+		}
+	}
+	a.page = max((a.MaxPrompt-Units(nextAction)-300)/max(reads, 1)-150, 500)
 	for i, act := range actions {
 		if act.Tool == "done" {
 			note = "@done was ignored: look at the results first and send it alone. "
@@ -464,6 +483,10 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 		return a.ask(ctx, act.Arg, act.Body)
 	case "delegate":
 		return a.delegate(ctx, act.Arg, act.Body)
+	case "read":
+		return a.read(ctx, act.Arg)
+	case "digest":
+		return a.digest(ctx, act.Arg, act.Body)
 	}
 	text, err := a.Work.Do(ctx, act)
 	if err == nil && (act.Tool == "write" || act.Tool == "edit") {
@@ -586,7 +609,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 	helper := &Agent{
 		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns,
 		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
-		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent,
+		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests,
 	}
 	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)
 	a.touch(helper.st.Touched...)
@@ -594,6 +617,180 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 		return "", fmt.Errorf("the helper did not finish: %w", err)
 	}
 	return "The helper reports: " + summary, nil
+}
+
+// read shows the lines a @read asks for, as many as fit a page, and says
+// how to go on.
+func (a *Agent) read(ctx context.Context, arg string) (string, error) {
+	p, lines, from, to, err := a.Work.Lines(ctx, arg)
+	if err != nil {
+		return "", err
+	}
+	page := a.page
+	if page <= 0 {
+		page = max(a.MaxPrompt/2, 500)
+	}
+	end, size := from-1, 0
+	for end < to {
+		u := Units(lines[end]) + 1
+		if end >= from && size+u > page {
+			break
+		}
+		size += u
+		end++
+	}
+	body := strings.Join(lines[from-1:end], "\n")
+	cut := ""
+	if Units(body) > page {
+		// One line longer than a page.
+		body = Clip(body, page)
+		cut = "; the line is longer than a page and was cut"
+	}
+	switch {
+	case end < to:
+		per := end - from + 1
+		left := to - end
+		next := fmt.Sprintf("@read %s %d-%d", p, end+1, min(end+per, to))
+		head := fmt.Sprintf("[lines %d-%d of %d%s; %d more lines, about %d pages; next: %s]", from, end, len(lines), cut, left, (left+per-1)/per, next)
+		if a.Open != nil && from == 1 && to == len(lines) && len(lines) > per*4 {
+			head = strings.TrimSuffix(head, "]") + "; for a question about the whole file use @digest]"
+		}
+		return head + "\n" + body, nil
+	case from > 1 || to < len(lines) || cut != "":
+		return fmt.Sprintf("[lines %d-%d of %d%s]\n", from, end, len(lines), cut) + body, nil
+	}
+	return body, nil
+}
+
+// digest answers a question about files too large to read, through other
+// conversations: map-reduce.
+func (a *Agent) digest(ctx context.Context, pattern, question string) (string, error) {
+	pattern, question = strings.TrimSpace(pattern), strings.TrimSpace(question)
+	if pattern == "" || question == "" {
+		return "", errors.New("write the path on the action line and the question in the body")
+	}
+	if a.Open == nil {
+		return "", errors.New("@digest is not available in this run")
+	}
+	names, err := a.Work.Files(ctx, pattern)
+	if err != nil {
+		return "", err
+	}
+	var inputs []digest.Input
+	for _, n := range names {
+		text, err := a.Work.Text(ctx, n)
+		if err != nil {
+			if len(names) == 1 {
+				return "", err
+			}
+			continue // binaries in a directory
+		}
+		inputs = append(inputs, digest.Input{Name: n, Text: text})
+	}
+	if len(inputs) == 0 {
+		return "", fmt.Errorf("%s: no text files", pattern)
+	}
+	models := make([]Model, digestParallel)
+	used := make([]bool, digestParallel)
+	defer func() {
+		for _, m := range models {
+			if m != nil {
+				closeModel(m)
+			}
+		}
+	}()
+	first, err := a.open(ctx, "digest", "")
+	if err != nil {
+		return "", err
+	}
+	models[0] = first
+	limit := a.MaxPrompt
+	if p, ok := first.(prompter); ok && p.MaxPrompt() > 0 {
+		limit = p.MaxPrompt()
+	}
+	var mu sync.Mutex
+	job := &digest.Job{
+		Question: question, Limit: limit, Parallel: digestParallel, MaxParts: digestParts, Store: a.Digests,
+		Ask: func(ctx context.Context, w int, prompt string) (string, error) {
+			mu.Lock()
+			m := models[w]
+			again := used[w]
+			used[w] = true
+			mu.Unlock()
+			if m == nil {
+				var err error
+				if m, err = a.open(ctx, "digest", ""); err != nil {
+					return "", err
+				}
+				mu.Lock()
+				models[w] = m
+				mu.Unlock()
+			} else if again {
+				// Every part in a conversation of its own.
+				if err := m.Restart(ctx); err != nil {
+					return "", err
+				}
+			}
+			return a.patiently(ctx, m, prompt)
+		},
+		OnEvent: func(e digest.Event) {
+			if e.Done == e.Total || e.Done%10 == 0 {
+				a.event(Event{Type: "note", Step: a.st.Step, OK: true, Text: fmt.Sprintf("@digest %s: %s %d/%d", pattern, e.Phase, e.Done, e.Total)})
+			}
+		},
+	}
+	answer, err := job.Run(ctx, inputs)
+	if err != nil {
+		return "", err
+	}
+	st := job.Stats()
+	if st.Parts == 0 {
+		return answer, nil
+	}
+	return fmt.Sprintf("[%d files in %d parts]\n%s", len(inputs), st.Parts, answer), nil
+}
+
+// patiently sends a prompt, moving to other sites and waiting for those
+// that refuse for a while.
+func (a *Agent) patiently(ctx context.Context, m Model, prompt string) (string, error) {
+	backoff, waited := FirstBackoff, time.Duration(0)
+	for {
+		reply, err := m.Send(ctx, prompt)
+		if err == nil {
+			return reply.Text, nil
+		}
+		if ctx.Err() != nil {
+			return "", err
+		}
+		if s, ok := m.(Switcher); ok && s.Switch(ctx, err) {
+			continue
+		}
+		d, ok := time.Duration(0), false
+		if a.Passing != nil {
+			d, ok = a.Passing(err)
+		}
+		if !ok {
+			return "", err
+		}
+		if d <= 0 {
+			d = backoff
+		}
+		if a.Patience > 0 && waited+d > a.Patience {
+			return "", fmt.Errorf("%w (gave up after waiting %s)", err, waited.Round(time.Second))
+		}
+		if err := a.sleep(ctx, d); err != nil {
+			return "", err
+		}
+		waited += d
+		backoff = min(backoff*2, LongestBackoff)
+		if r, ok := m.(rewinder); ok {
+			if err := r.Rewind(ctx); err != nil {
+				return "", err
+			}
+		} else if err := m.Restart(ctx); err != nil {
+			return "", err
+		}
+	}
 }
 
 func (a *Agent) event(e Event) {

@@ -94,23 +94,23 @@ and patience. The agent gets what chains cannot do for it:
 
 ## 4. Big inputs: attachments and chunking
 
-Today `{{file:big}}` is silently shortened to fit one message.
+Until 0.14.0 `{{file:big}}` was silently shortened to fit one message.
 
-- [ ] `internal/chunk`: split text below a limit at headings, paragraphs,
+- [x] `internal/chunk`: split text below a limit at headings, paragraphs,
       lines or code blocks, with a little overlap; stable chunk ids.
-- [ ] Map-reduce: every chunk with the question, then the answers merged in
+- [x] Map-reduce: every chunk with the question, then the answers merged in
       a tree until one fits; chunks spread over the sites of the pool in
       parallel; every chunk saved so a long job resumes.
-- [ ] `-f FILE` (repeatable, `-` for stdin, directories and globs) on `say`,
+- [x] `-f FILE` (repeatable, `-` for stdin, directories and globs) on `say`,
       `ask`, `chat`; small files go along in the message, large ones through
       map-reduce.
-- [ ] `wrapi digest FILE… -q QUESTION`: map-reduce as a command.
-- [ ] Chains: `do: map` steps over files or values of any size; `{{file:x}}`
+- [x] `wrapi digest FILE… -q QUESTION`: map-reduce as a command.
+- [x] Chains: `do: map` steps over files or values of any size; `{{file:x}}`
       that does not fit becomes an error that names the option instead of a
       silent cut.
-- [ ] Agent: `@read` pages through large files and says how many pages are
+- [x] Agent: `@read` pages through large files and says how many pages are
       left; `@digest PATH QUESTION` for files too large to read.
-- [ ] PDFs and other documents through `pdftotext`/`pandoc` when installed.
+- [x] PDFs and other documents through `pdftotext`/`pandoc` when installed.
 
 ## 5. Choosing the best site by itself
 

@@ -402,7 +402,8 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 			}
 			return m, nil
 		},
-		Save: func(st agent.State) error { return j.Save(rec.ID, st) },
+		Save:    func(st agent.State) error { return j.Save(rec.ID, st) },
+		Digests: digestStore(),
 		Keep: func(name, text string) error {
 			if rec.ReadOnly {
 				return os.WriteFile(j.Path(rec.ID, name), []byte(text+"\n"), 0o600)

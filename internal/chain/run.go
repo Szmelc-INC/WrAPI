@@ -10,6 +10,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
+	"wrapi/internal/digest"
 	"wrapi/internal/prompts"
 )
 
@@ -61,6 +62,9 @@ type Frame struct {
 	Items  map[int]string            `json:"items,omitempty"` // finished items of the step
 	Sub    map[string]*Frame         `json:"sub,omitempty"`   // chains the step uses
 	Pipe   map[string]map[int]string `json:"pipe,omitempty"`  // finished parts of "use: a+b"
+	// Parts are the answers of a map step so far, by the hash of their
+	// prompt.
+	Parts map[string]string `json:"parts,omitempty"`
 }
 
 // Runner carries out chains.
@@ -230,7 +234,7 @@ func (r *Runner) chain(ctx context.Context, c *Chain, f *Frame, path string) (ou
 			}
 			r.mu.Lock()
 			f.Step++
-			f.Items, f.Sub, f.Pipe = nil, nil, nil
+			f.Items, f.Sub, f.Pipe, f.Parts = nil, nil, nil, nil
 			r.mu.Unlock()
 			if err := r.save(); err != nil {
 				return f.Prev, false, err
@@ -453,6 +457,8 @@ func (r *Runner) once(ctx context.Context, c *Chain, s *Step, f *Frame, path, it
 		out, ok, err = r.commands(ctx, s, fill)
 	case DoUse:
 		out, ok, err = r.use(ctx, c, s, f, path, n, fill)
+	case DoMap:
+		out, err = r.mapOver(ctx, c, s, f, label, fill)
 	}
 	if err != nil {
 		return "", false, err
@@ -548,7 +554,7 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 		key = path + "/" + s.Chat
 	}
 	out := ""
-	return out, r.patiently(ctx, c, f, label, func() error {
+	err := r.patiently(ctx, c, f, label, func() error {
 		r.mu.Lock()
 		chat := r.chats[key]
 		delete(r.chats, key)
@@ -583,6 +589,7 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 		r.mu.Unlock()
 		return nil
 	})
+	return out, err
 }
 
 // talk sends the prompt of a step until the answer is as expected.
@@ -677,6 +684,136 @@ func sleep(ctx context.Context, d time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// --- map ---
+
+// parts keeps the answers of a map step in the state of the run, so that a
+// resumed run does not ask again.
+type parts struct {
+	r *Runner
+	f *Frame
+}
+
+func (p parts) Get(key string) (string, bool) {
+	p.r.mu.Lock()
+	defer p.r.mu.Unlock()
+	v, ok := p.f.Parts[key]
+	return v, ok
+}
+
+func (p parts) Put(key, text string) error {
+	p.r.mu.Lock()
+	if p.f.Parts == nil {
+		p.f.Parts = map[string]string{}
+	}
+	p.f.Parts[key] = text
+	p.r.mu.Unlock()
+	return p.r.save()
+}
+
+// mapOver asks the question of a step about texts of any size: each part
+// in a conversation of its own, the answers merged until one is left.
+func (r *Runner) mapOver(ctx context.Context, c *Chain, s *Step, f *Frame, label string, fill func(string) (string, error)) (string, error) {
+	body := s.Body
+	if c.Preamble != "" {
+		body = c.Preamble + "\n\n" + body
+	}
+	question, err := render(body, 0, fill)
+	if err != nil {
+		return "", err
+	}
+	var inputs []digest.Input
+	if anyBraces.MatchString(s.Over) {
+		text, err := render(s.Over, 0, fill)
+		if err != nil {
+			return "", err
+		}
+		inputs = append(inputs, digest.Input{Name: strings.Trim(s.Over, "{} \t"), Text: text})
+	} else {
+		if r.Work == nil {
+			return "", errors.New("there is no directory to read files from")
+		}
+		names, err := r.Work.Files(ctx, s.Over)
+		if err != nil {
+			return "", err
+		}
+		for _, n := range names {
+			text, err := r.Work.Text(ctx, n)
+			if err != nil {
+				if len(names) == 1 {
+					return "", err
+				}
+				continue // binaries of a directory
+			}
+			inputs = append(inputs, digest.Input{Name: n, Text: text})
+		}
+	}
+	empty := true
+	for _, in := range inputs {
+		empty = empty && strings.TrimSpace(in.Text) == ""
+	}
+	if empty {
+		return "", fmt.Errorf("over: %s holds no text", s.Over)
+	}
+	choice, err := r.choice(c, s)
+	if err != nil {
+		return "", err
+	}
+	driver := r.driver(c, s)
+	limit := 0
+	err = r.patiently(ctx, c, f, label, func() error {
+		probe, err := r.open(ctx, driver, s.Timeout, choice)
+		if err != nil {
+			return err
+		}
+		limit = probe.MaxPrompt()
+		probe.Close(false)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if limit < 1 {
+		limit = defaultPrompt
+	}
+	job := &digest.Job{
+		Question: question, Limit: limit, Parallel: s.Parallel, Join: s.Join, Store: parts{r, f},
+		Ask: func(ctx context.Context, _ int, prompt string) (string, error) {
+			out := ""
+			err := r.patiently(ctx, c, f, label, func() error {
+				chat, err := r.open(ctx, driver, s.Timeout, choice)
+				if err != nil {
+					return err
+				}
+				defer chat.Close(false)
+				for {
+					if err := r.count(); err != nil {
+						return err
+					}
+					reply, err := chat.Send(ctx, prompt)
+					r.used(c, f, label, chat)
+					if err != nil {
+						if chat.Switch(ctx, err) {
+							continue
+						}
+						return err
+					}
+					out = reply.Text
+					return nil
+				}
+			})
+			return out, err
+		},
+		OnEvent: func(e digest.Event) {
+			what := "part"
+			if e.Phase == "reduce" {
+				what = fmt.Sprintf("merge %d,", e.Level)
+			}
+			r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, OK: true, Text: fmt.Sprintf("%s %d/%d", what, e.Done, e.Total)})
+		},
+	}
+	return job.Run(ctx, inputs)
 }
 
 // --- other kinds of steps ---

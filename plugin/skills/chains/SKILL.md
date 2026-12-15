@@ -83,7 +83,8 @@ below it, then comes its text.
 
 | Option | |
 |--------|-|
-| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in) |
+| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in), `map` (the text is a question about `over`, read part by part) |
+| `over` | what a `map` step reads, of any size: a path, directory or glob of the directory, or a value (`{{notes}}`); `join: yes` keeps the answers of the parts in order instead of merging them |
 | `use` | run another chain on the text: `use: critique`, or a pipe `use: a + b`; `with: name = value, …` sets its other inputs |
 | `driver` | sites for this step |
 | `chat` | steps with the same chat name share a conversation |
@@ -100,6 +101,8 @@ below it, then comes its text.
 before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
 agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
 before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`, `{{prompt:kind/name}}`.
+Values too long for a message are shortened, files never: a `{{file:…}}` that
+does not fit is an error; read such a file with a `do: map` step.
 
 **Conditions**: `NAME contains TEXT`, `NAME is TEXT`, `NAME matches REGEX`,
 `NAME is a list`, `NAME is empty`, or just `NAME` (not empty); `not` in front

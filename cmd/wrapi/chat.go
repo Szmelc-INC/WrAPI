@@ -4,10 +4,12 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ type chatTUI struct {
 	noColor   bool
 	showSrc   bool
 	prompts   prompts.Choice
+	files     []string // attached to the next message
 }
 
 func (t *chatTUI) col(s, c string) string {
@@ -225,13 +228,37 @@ func (t *chatTUI) send(prompt string) {
 	}
 }
 
+// sendFiles sends a prompt with the attached files: in the message when
+// they fit, otherwise read in parts over the pool first.
+func (t *chatTUI) sendFiles(prompt string) {
+	paths := t.files
+	t.files = nil
+	ctx := context.Background()
+	inputs, err := loadFiles(ctx, paths, nil)
+	if err != nil {
+		fmt.Println(t.col("  ✗ "+err.Error(), cErr))
+		return
+	}
+	extra := map[string]any{"system": t.prompts.System, "role": t.prompts.Role, "context": t.prompts.Context}
+	_, err = t.x.withFiles(ctx, prompt, inputs, orDefault(t.driver, "pool"), t.driver, extra, false, func(_ context.Context, p string) (string, error) {
+		t.send(p)
+		return "", nil
+	})
+	if err != nil {
+		fmt.Println(t.col("  ✗ "+err.Error(), cErr))
+	}
+}
+
 // runChat is the REPL loop.
-func runChat(x *cli, driver, session string, choice prompts.Choice) {
-	t := &chatTUI{x: x, driver: driver, session: session, noColor: !colorsFor(os.Stdout), showSrc: true, prompts: choice}
+func runChat(x *cli, driver, session string, choice prompts.Choice, attached []string) {
+	t := &chatTUI{x: x, driver: driver, session: session, noColor: !colorsFor(os.Stdout), showSrc: true, prompts: choice, files: attached}
 	if v := os.Getenv("COLUMNS"); v != "" {
 		fmt.Sscanf(v, "%d", &t.termWidth)
 	}
 	t.banner()
+	if len(t.files) > 0 {
+		fmt.Printf("  %s %s\n\n", t.col("attached to the first message:", cAcc), strings.Join(t.files, ", "))
+	}
 
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
@@ -251,6 +278,10 @@ func runChat(x *cli, driver, session string, choice prompts.Choice) {
 			continue
 		}
 		fmt.Printf("%s\n\n", t.col("  ╭─ you", cYou))
+		if len(t.files) > 0 {
+			t.sendFiles(prompt)
+			continue
+		}
 		t.send(prompt)
 	}
 	fmt.Println(t.col("  bye 👋", cDim))
@@ -266,6 +297,7 @@ func (t *chatTUI) command(cmd string) bool {
 			{"/new", "start a fresh session"},
 			{"/clear", "reset the current conversation"},
 			{"/driver ID", "switch AI driver (starts a new session)"},
+			{"/file PATH…", "attach files, directories or globs to the next message"},
 			{"/sources", "toggle source display"},
 			{"/session", "show session info"},
 			{"/exit", "quit"},
@@ -307,6 +339,21 @@ func (t *chatTUI) command(cmd string) bool {
 		t.session = out.Session
 		saveCurrentSession(t.session)
 		fmt.Printf("  %s %s\n\n", t.col("switched to:", cAcc), t.col(t.driver, cAccB))
+	case "/file", "/files":
+		if len(fields) == 1 {
+			if len(t.files) == 0 {
+				fmt.Printf("  %s\n\n", t.col("no files attached; /file PATH… attaches them to the next message", cDim))
+			} else {
+				fmt.Printf("  %s %s\n\n", t.col("attached:", cAcc), strings.Join(t.files, ", "))
+			}
+			break
+		}
+		if slices.Contains(fields[1:], "-") {
+			fmt.Println(t.col("  stdin is the chat itself; name a file", cErr))
+			break
+		}
+		t.files = append(t.files, fields[1:]...)
+		fmt.Printf("  %s %s\n\n", t.col("attached to the next message:", cAcc), strings.Join(t.files, ", "))
 	case "/sources":
 		t.showSrc = !t.showSrc
 		fmt.Printf("  %s %s\n\n", t.col("sources:", cAcc), t.col(fmt.Sprintf("%v", t.showSrc), cAcc))

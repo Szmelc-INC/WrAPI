@@ -57,3 +57,24 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+// -f repeats, also after the text of a literal command.
+func TestFileFlag(t *testing.T) {
+	for _, c := range []struct {
+		line  string
+		args  []string
+		files []string
+	}{
+		{"explain this -f main.go -f digest.go", []string{"explain", "this"}, []string{"main.go", "digest.go"}},
+		{"-f *.go sum it up", []string{"sum", "it", "up"}, []string{"*.go"}},
+		{"what does -f mean", []string{"what", "does", "-f", "mean"}, []string{}},
+		{"- -f main.go", []string{"-"}, []string{"main.go"}},
+	} {
+		x := newCLI(command{name: "say", literal: true}, strings.Fields(c.line))
+		x.fs.SetOutput(io.Discard)
+		f := x.fileFlag()
+		if err := x.parse(); err != nil || !reflect.DeepEqual(x.args, c.args) || !reflect.DeepEqual([]string(*f), c.files) {
+			t.Errorf("%q: args %q files %q, %v", c.line, x.args, *f, err)
+		}
+	}
+}
