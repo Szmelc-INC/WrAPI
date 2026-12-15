@@ -293,6 +293,9 @@ func (s *Server) send(ctx context.Context, req request, sess *engine.Session, on
 	}
 	prompt := req.prompt(sess)
 	ex.prompt, ex.system = prompt, ""
+	if isOpener(req.mode, sess.Turns(), spec.Opener, prompt) {
+		ex.prompt = "" // the client opened the conversation: no exchange of the user's
+	}
 	pre, err := s.preamble(req, spec)
 	if err != nil {
 		return nil, err
@@ -337,4 +340,11 @@ func checkPool(drivers *driver.Registry, pool []string) error {
 		}
 	}
 	return nil
+}
+
+// isOpener reports whether prompt is the opener of a site that begins a
+// conversation, as clients like the agent send it.
+func isOpener(mode string, turns int, opener, prompt string) bool {
+	starting := mode == engine.Fresh || mode == engine.Auto && turns == 0
+	return starting && opener != "" && prompt == opener
 }

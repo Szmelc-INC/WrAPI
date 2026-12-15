@@ -92,3 +92,25 @@ func TestAnswerCache(t *testing.T) {
 		t.Error("the key is not stable")
 	}
 }
+
+func TestIsOpener(t *testing.T) {
+	const op = "Reply only with the word READY."
+	for _, c := range []struct {
+		mode   string
+		turns  int
+		opener string
+		prompt string
+		want   bool
+	}{
+		{engine.Fresh, 0, op, op, true},
+		{engine.Auto, 0, op, op, true},
+		{engine.Auto, 2, op, op, false},
+		{engine.Followup, 1, op, op, false},
+		{engine.Fresh, 0, op, "hello", false},
+		{engine.Fresh, 0, "", "", false},
+	} {
+		if got := isOpener(c.mode, c.turns, c.opener, c.prompt); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}

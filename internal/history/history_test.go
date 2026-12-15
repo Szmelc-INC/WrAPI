@@ -101,6 +101,15 @@ func TestAppendAndRead(t *testing.T) {
 	if _, err := s.Find("main", "nope"); err == nil {
 		t.Error("Find(nope) found something")
 	}
+	if _, err := s.FindExact("main", "onesh"); err == nil {
+		t.Error("FindExact took a prefix")
+	}
+	if c, err := s.FindExact("", "s1"); err != nil || c.ID != "s1" {
+		t.Errorf("FindExact(s1) = %+v, %v", c, err)
+	}
+	if latest, err := s.Latest("", 1); err != nil || len(latest) != 1 {
+		t.Errorf("Latest(1) = %+v, %v", latest, err)
+	}
 
 	hits, err := s.Search("", regexp.MustCompile(`(?i)LIMIT|one shot`))
 	if err != nil || len(hits) != 2 {

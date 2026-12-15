@@ -396,12 +396,20 @@ func contains(list []string, s string) bool {
 }
 
 // List sums up the conversations of a profile ("": of all), the latest first.
-func (s *Store) List(profile string) ([]Conversation, error) {
+func (s *Store) List(profile string) ([]Conversation, error) { return s.Latest(profile, 0) }
+
+// Latest sums up the n conversations of a profile ("": of all) that changed
+// last (0: all), the latest first. Only those files are read.
+func (s *Store) Latest(profile string, n int) ([]Conversation, error) {
 	dirs, err := s.scope(profile)
 	if err != nil {
 		return nil, err
 	}
-	var out []Conversation
+	type found struct {
+		profile string
+		file
+	}
+	var all []found
 	for _, d := range dirs {
 		ents, err := os.ReadDir(d)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -418,15 +426,59 @@ func (s *Store) List(profile string) ([]Conversation, error) {
 			if err != nil {
 				continue
 			}
-			c, err := summarize(filepath.Base(d), filepath.Join(d, e.Name()), info.Size())
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, c)
+			all = append(all, found{filepath.Base(d), file{filepath.Join(d, e.Name()), info.Size(), info.ModTime()}})
 		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].mod.After(all[j].mod) })
+	if n > 0 && len(all) > n {
+		all = all[:n]
+	}
+	out := make([]Conversation, 0, len(all))
+	for _, f := range all {
+		c, err := summarize(f.profile, f.path, f.size)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
 	return out, nil
+}
+
+// exact finds a conversation by its file name or the name of its session
+// without reading the whole history.
+func (s *Store) exact(profile, id string) (Conversation, bool, error) {
+	dirs, err := s.scope(profile)
+	if err != nil {
+		return Conversation{}, false, err
+	}
+	for _, d := range dirs {
+		p := filepath.Join(d, Name(id)+Ext)
+		info, err := os.Stat(p)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		c, err := summarize(filepath.Base(d), p, info.Size())
+		return c, err == nil, err
+	}
+	return Conversation{}, false, nil
+}
+
+// FindExact is Find without prefixes, for what cannot be undone.
+func (s *Store) FindExact(profile, id string) (Conversation, error) {
+	if c, ok, err := s.exact(profile, id); ok || err != nil {
+		return c, err
+	}
+	all, err := s.List(profile)
+	if err != nil {
+		return Conversation{}, err
+	}
+	for _, c := range all {
+		if c.Session == id {
+			return c, nil
+		}
+	}
+	return Conversation{}, fmt.Errorf("%w: %q (give the whole id, see wrapi history list)", ErrNotFound, id)
 }
 
 // ErrNotFound means that no conversation matches an id.
@@ -435,6 +487,9 @@ var ErrNotFound = errors.New("no such conversation in the history")
 // Find returns the conversation with the given id: its file name, its
 // session id, or a prefix of one that matches no other.
 func (s *Store) Find(profile, id string) (Conversation, error) {
+	if c, ok, err := s.exact(profile, id); ok || err != nil {
+		return c, err
+	}
 	all, err := s.List(profile)
 	if err != nil {
 		return Conversation{}, err

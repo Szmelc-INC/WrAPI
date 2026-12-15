@@ -110,7 +110,7 @@ func historyCmd(x *cli) error {
 		}
 		removed := []string{}
 		for _, id := range rest {
-			c, err := h.Find(*prof, id)
+			c, err := h.FindExact(*prof, id)
 			if err == nil {
 				err = h.Remove(c)
 			}
@@ -172,7 +172,11 @@ func when(t time.Time) string {
 }
 
 func (x *cli) historyList(h *history.Store, prof, run, drv string, n int) error {
-	all, err := h.List(prof)
+	read := 0
+	if run == "" && drv == "" && n > 0 {
+		read = n + 1 // one more tells that there are more
+	}
+	all, err := h.Latest(prof, read)
 	if err != nil {
 		return err
 	}
