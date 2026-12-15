@@ -37,7 +37,9 @@ type (
 	// worse (0: unknown).
 	turnLimiter interface{ MaxTurns() int }
 	// rewinder goes back to the first of its sites, after they all refused.
-	rewinder interface{ Rewind(ctx context.Context) error }
+	rewinder interface {
+		Rewind(ctx context.Context) error
+	}
 	// prompter tells the longest message its sites take (0: unknown).
 	prompter interface{ MaxPrompt() int }
 	closer   interface{ Close(keep bool) }
@@ -46,13 +48,16 @@ type (
 // Event reports progress.
 type Event struct {
 	Time   time.Time `json:"time"`
-	Type   string    `json:"type"` // action | result | note | wait | handover | done
+	Type   string    `json:"type"` // action | result | note | wait | handover | done | session
 	Step   int       `json:"step"`
 	Depth  int       `json:"depth,omitempty"` // of a helper (@delegate)
 	Action *Action   `json:"action,omitempty"`
 	OK     bool      `json:"ok"`
 	Text   string    `json:"text,omitempty"`
 	Reply  string    `json:"reply,omitempty"` // the unusable reply of a note
+	// Session is the conversation of a "session" event, which the program
+	// around the agent reports.
+	Session string `json:"session,omitempty"`
 }
 
 // State is what a task needs to go on in another conversation or after a

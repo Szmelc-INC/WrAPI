@@ -8,12 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"wrapi/internal/agent"
@@ -451,11 +448,6 @@ func (x *cli) chainExec(id string, quiet bool) error {
 	return nil
 }
 
-var (
-	errStopped     = errors.New("stopped")
-	errInterrupted = fmt.Errorf("interrupted: %w", errStopped)
-)
-
 // chainRun carries out a stored run until it ends, is stopped or gets a
 // signal.
 func (x *cli) chainRun(ctx context.Context, id string, onEvent func(chain.Event)) (string, error) {
@@ -469,61 +461,15 @@ func (x *cli) chainRun(ctx context.Context, id string, onEvent func(chain.Event)
 		return "", err
 	}
 	defer unlock()
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(signals)
-	if !rec.Deadline.IsZero() {
-		var end context.CancelFunc
-		ctx, end = context.WithDeadline(ctx, rec.Deadline)
-		defer end()
-	}
-	go func() {
-		for ctx.Err() == nil {
-			if j.StopRequested(id) {
-				cancel(errStopped)
-			}
-			select {
-			case <-ctx.Done():
-			case sig := <-signals:
-				if sig == os.Interrupt {
-					cancel(errStopped)
-				} else {
-					// Shutdown or logout: `chain resume --all` goes on with it.
-					cancel(errInterrupted)
-				}
-			case <-time.After(time.Second):
-			}
-		}
-	}()
+	ctx, end := supervise(ctx, func() bool { return j.StopRequested(id) }, rec.Deadline)
+	defer end()
 
 	out, err := x.chainStart(ctx, j, rec, st, onEvent)
-	status, text := chain.Done, out
-	if err != nil {
-		status, text = chain.Failed, err.Error()
-		switch {
-		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			status, text = chain.Stopped, "the time is up"
-			err = fmt.Errorf("%w: %s", errStopped, text)
-		case ctx.Err() != nil:
-			status, text, err = chain.Stopped, "", errStopped
-			if context.Cause(ctx) == errInterrupted {
-				status, err = chain.Lost, errInterrupted
-			}
-		}
-	}
+	status, text, err := settle(ctx, out, err)
 	if ferr := j.Finish(id, status, text); err == nil {
 		err = ferr
 	}
-	if rec.Notify != "" {
-		cmd := exec.Command("/bin/sh", "-c", rec.Notify)
-		cmd.Env = append(os.Environ(), "WRAPI_RUN="+id, "WRAPI_CHAIN="+rec.Chain, "WRAPI_STATUS="+status, "WRAPI_TEXT="+agent.Clip(text, 1500))
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if nerr := cmd.Run(); nerr != nil {
-			fmt.Fprintln(os.Stderr, "wrapi: -notify:", nerr)
-		}
-	}
+	notifyEnd(rec.Notify, "WRAPI_RUN="+id, "WRAPI_CHAIN="+rec.Chain, "WRAPI_STATUS="+status, "WRAPI_TEXT="+clipEnv(text))
 	return out, err
 }
 
@@ -576,26 +522,9 @@ func (x *cli) chainBackground(id string) error {
 	if err := journal().MarkBackground(id); err != nil {
 		return err
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
 	unit := "wrapi-chain-" + id
-	args := []string{
-		"--user", "--collect", "--quiet", "--unit=" + unit, "--description=WRAPI chain " + id,
-		"-p", "Restart=on-failure", "-p", "RestartSec=15", "-p", "RestartPreventExitStatus=1 2 3 4 5",
-	}
-	for _, kv := range os.Environ() {
-		// The settings of this call, by name: values may be secret and
-		// command lines are public.
-		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "WRAPI_") || key == "PATH" || key == "XDG_STATE_HOME" || key == "XDG_CONFIG_HOME" {
-			args = append(args, "--setenv="+key)
-		}
-	}
-	args = append(args, "--", exe, "chain", "resume", "--no-color", "-q", "--addr", x.addr, id)
-	if out, err := exec.Command("systemd-run", args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("systemd-run: %s (run it in the foreground with: wrapi chain resume %s)", firstLine(string(out), err), id)
+	if err := x.background(unit, "WRAPI chain "+id, "chain", "resume", "--no-color", "-q", "--addr", x.addr, id); err != nil {
+		return err
 	}
 	return x.done(map[string]string{"id": id, "unit": unit}, fmt.Sprintf("%s %s  %s", paint(cAccB, "started"), id, paint(cDim, "wrapi chain log -f "+id)))
 }

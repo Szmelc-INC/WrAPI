@@ -2,19 +2,20 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
+	"wrapi/internal/runs"
 )
 
 // Exit statuses of `wrapi agent` and `wrapi chain`, for scripts.
@@ -23,6 +24,26 @@ const (
 	exitConfused = 4 // the model does not follow the protocol
 	exitStuck    = 5 // a chain makes no more progress
 )
+
+var agentVerbs = []string{"run", "start", "ps", "log", "resume", "stop", "rm"}
+
+func agentHelp(w io.Writer) {
+	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Verbs"))
+	var rows [][]string
+	for _, r := range [][2]string{
+		{"[run] TASK", "work on the task here and now (default); Ctrl-C stops, `resume` goes on"},
+		{"start TASK", "work on it in the background; survives crashes and reboots"},
+		{"ps", "runs and how they stand"},
+		{"log ID", "what happened in a run (-n lines, -f follows)"},
+		{"stop ID", "stop a run; it can be resumed"},
+		{"resume ID|--all", "go on in a new chat with a hand-over (--all: background runs that were interrupted); --bg: in the background"},
+		{"rm ID", "forget a run"},
+	} {
+		rows = append(rows, []string{"  " + paint(cAcc, r[0]), r[1]})
+	}
+	table(w, nil, rows)
+	fmt.Fprintf(w, "\n  %s\n", paint(cDim, "A task that begins with one of these words needs quotes or --: wrapi agent -- start the server and …"))
+}
 
 type dirList []string
 
@@ -36,96 +57,422 @@ func (d *dirList) Set(v string) error {
 	return err
 }
 
+func agentJournal() *agent.Journal { return &agent.Journal{Dir: filepath.Join(stateDir(), "agents")} }
+
+// agentVerb tells a verb from the first word of a task: verbs that take a
+// run need its id, the others something to work on.
+func agentVerb(args []string, all bool) (verb string, rest []string) {
+	if len(args) == 0 {
+		return "", nil
+	}
+	isRun := func(s string) bool { return strings.HasPrefix(s, agent.RunPrefix) && runs.ValidID(s) }
+	switch v := args[0]; v {
+	case "ps":
+		if len(args) == 1 {
+			return v, nil
+		}
+	case "log", "stop", "rm":
+		if len(args) == 2 && isRun(args[1]) {
+			return v, args[1:]
+		}
+	case "resume":
+		if len(args) == 2 && isRun(args[1]) || len(args) == 1 && all {
+			return v, args[1:]
+		}
+	case "run", "start":
+		if len(args) > 1 {
+			return v, args[1:]
+		}
+	}
+	return "run", args
+}
+
 func agentCmd(x *cli) error {
 	x.client()
 	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses (default: the default site, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
-	steps := x.fs.Int("steps", 30, "stop after this many replies")
+	steps := x.fs.Int("steps", 30, "stop after this many replies (0: no limit)")
+	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, -1: never)")
+	depth := x.fs.Int("depth", agent.DefaultDepth, "how deep helpers (@delegate) may nest (0: no helpers)")
 	replyTimeout := x.fs.Duration("reply-timeout", 2*time.Minute, "time limit for one reply")
-	timeout := x.fs.Duration("timeout", 30*time.Minute, "time limit for the whole task")
+	timeout := x.fs.Duration("timeout", 30*time.Minute, "time limit for the whole task (0: no limit, the default of start)")
+	patience := x.fs.Duration("patience", 2*time.Hour, "how long to wait for sites that refuse or are down (0: forever, the default of start)")
 	runTimeout := x.fs.Duration("run-timeout", 2*time.Minute, "time limit for one command")
 	readOnly := x.fs.Bool("read-only", false, "do not change anything in the directory")
 	noRun := x.fs.Bool("no-run", false, "do not run commands")
 	network := x.fs.Bool("net", false, "let commands use the network, local services included")
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
-	keep := x.fs.Bool("keep", false, "keep the conversation afterwards (see wrapi sessions)")
+	keep := x.fs.Bool("keep", false, "keep the conversations afterwards (see wrapi sessions)")
+	notify := x.fs.String("notify", "", "`command` to run at the end (WRAPI_RUN, WRAPI_STATUS and WRAPI_TEXT are set)")
 	quiet := x.fs.Bool("q", false, "print only the summary")
+	lines := x.fs.Int("n", 40, "log: number of lines")
+	follow := x.fs.Bool("f", false, "log: keep following")
+	all := x.fs.Bool("all", false, "resume: every interrupted background run")
+	bg := x.fs.Bool("bg", false, "resume: in the background")
 	pc := x.promptFlags()
 	if err := x.parse(); err != nil {
 		return err
 	}
-	choice, err := pc.choice(*dir)
-	if err != nil {
-		return err
+	set := map[string]bool{}
+	x.fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	verb, rest := agentVerb(x.args, *all)
+	if slices.Contains(x.raw, "--") {
+		verb, rest = "run", x.args // wrapi agent -- start the server …
 	}
-	task, err := promptText(x.args)
+	j := agentJournal()
+	switch verb {
+	case "ps":
+		return x.agentPS()
+	case "log":
+		return x.agentLog(rest[0], *lines, *follow)
+	case "stop":
+		if err := j.RequestStop(rest[0]); err != nil {
+			return err
+		}
+		return x.done(map[string]string{"stopping": rest[0]}, "stopping "+rest[0])
+	case "rm":
+		if err := j.Remove(rest[0]); err != nil {
+			return err
+		}
+		return x.done(map[string]string{"removed": rest[0]}, "removed "+rest[0])
+	case "resume":
+		switch {
+		case len(rest) == 0:
+			return x.agentResumeAll()
+		case *bg:
+			return x.agentBackground(rest[0])
+		}
+		return x.agentExec(rest[0], *quiet)
+	}
+
+	task, err := promptText(rest)
 	if err != nil {
 		return err
 	}
 	if task == "" {
-		return usageError("usage: wrapi agent [flags] TASK   (- reads it from stdin)")
+		return usageError("usage: wrapi agent [flags] [run|start] TASK   (- reads it from stdin; see wrapi agent --help)")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, *timeout)
-	defer cancel()
-
+	background := verb == "start"
+	choice, err := pc.choice(*dir)
+	if err != nil {
+		return err
+	}
 	work, err := agent.OpenWorkspace(*dir)
 	if err != nil {
 		return err
 	}
-	defer work.Close()
-	work.ReadOnly = *readOnly
+	work.Close()
 	if !*noRun {
-		sandbox := &agent.Sandbox{Net: *network, RO: ro, Timeout: *runTimeout}
-		if err := sandbox.Check(ctx); err != nil {
+		if err := (&agent.Sandbox{}).Check(context.Background()); err != nil {
 			return fmt.Errorf("%w; install it, or use --no-run to work without commands", err)
 		}
-		work.Sandbox = sandbox
 	}
-
-	model, err := x.api().Converse(ctx, *drv, stateDir(), *replyTimeout)
-	if err != nil {
+	rec := agent.Record{
+		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, Depth: max(*depth, 0),
+		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
+		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Keep: *keep, Notify: *notify, Prompts: choice,
+	}
+	if background && !set["patience"] {
+		rec.Patience = 0
+	}
+	if *timeout > 0 && (!background || set["timeout"]) {
+		rec.Deadline = time.Now().Add(*timeout)
+	}
+	if rec, err = j.Create(rec); err != nil {
 		return err
 	}
-	defer func() { model.Close(*keep) }()
-	model.Prompts = choice
-	model.Run = agentRunID()
+	if background {
+		return x.agentBackground(rec.ID)
+	}
+	return x.agentExec(rec.ID, *quiet)
+}
 
+// agentExec carries out a stored run in this process.
+func (x *cli) agentExec(id string, quiet bool) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
-	// Each conversation the task uses is reported once, so that it can be
-	// found in the history.
-	tracked := &trackedModel{Conversation: model, seen: map[string]bool{}, on: func(session, driver string) {
-		switch {
-		case x.json:
-			_ = enc.Encode(map[string]any{"type": "session", "run": model.Run, "session": session, "driver": driver})
-		case !*quiet:
-			fmt.Fprintln(os.Stderr, paintTo(os.Stderr, cDim, fmt.Sprintf("run %s: conversation %s on %s (wrapi history show %s)", model.Run, session, driver, session)))
-		}
-	}}
-	a := &agent.Agent{Model: tracked, Work: work, MaxSteps: *steps, MaxPrompt: model.MaxPrompt()}
-	a.OnEvent = func(e agent.Event) {
+	steps := 0
+	if rec, _, err := agentJournal().Load(id); err == nil {
+		steps = rec.Steps
+	}
+	out, err := x.agentRun(context.Background(), id, func(e agent.Event) {
 		switch {
 		case x.json:
 			_ = enc.Encode(e)
-		case !*quiet:
-			printEvent(e, *steps)
+		case !quiet:
+			printEventTo(os.Stderr, e, steps, false)
 		}
-	}
-	summary, err := a.Run(ctx, task)
+	})
 	if err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			err = fmt.Errorf("%w: the task took longer than %s", agent.ErrSteps, *timeout)
-		}
 		if x.json {
-			_ = enc.Encode(map[string]any{"type": "error", "text": err.Error()})
+			_ = enc.Encode(map[string]any{"type": "error", "run": id, "text": err.Error()})
+		}
+		if !quiet && !errors.Is(err, agent.ErrConfused) {
+			fmt.Fprintf(os.Stderr, "%s wrapi agent resume %s\n", paintTo(os.Stderr, cDim, "go on with:"), id)
 		}
 		return err
 	}
 	if !x.json {
-		fmt.Println(summary)
+		fmt.Println(out)
+	}
+	return nil
+}
+
+// agentRun carries out a stored run until it ends, is stopped or gets a
+// signal.
+func (x *cli) agentRun(ctx context.Context, id string, onEvent func(agent.Event)) (string, error) {
+	j := agentJournal()
+	rec, st, err := j.Load(id)
+	if err != nil {
+		return "", err
+	}
+	unlock, err := j.Lock(id)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if st != nil && st.Summary != "" {
+		return st.Summary, j.Finish(id, runs.Done, st.Summary) // done before
+	}
+	ctx, end := supervise(ctx, func() bool { return j.StopRequested(id) }, rec.Deadline)
+	defer end()
+
+	out, err := x.agentStart(ctx, j, rec, st, onEvent)
+	status, text, err := settle(ctx, out, err)
+	if ferr := j.Finish(id, status, text); err == nil {
+		err = ferr
+	}
+	notifyEnd(rec.Notify, "WRAPI_RUN="+id, "WRAPI_STATUS="+status, "WRAPI_TEXT="+clipEnv(text))
+	return out, err
+}
+
+func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record, st *agent.State, onEvent func(agent.Event)) (string, error) {
+	work, err := agent.OpenWorkspace(rec.Dir)
+	if err != nil {
+		return "", err
+	}
+	defer work.Close()
+	work.ReadOnly = rec.ReadOnly
+	if !rec.NoRun {
+		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Timeout: rec.Command}
+		if err := sandbox.Check(ctx); err != nil {
+			return "", fmt.Errorf("%w; install it, or use --no-run to work without commands", err)
+		}
+		work.Sandbox = sandbox
+	}
+	if err := j.Finish(rec.ID, runs.Running, ""); err != nil {
+		return "", err
+	}
+	log := func(e agent.Event) {
+		if e.Time.IsZero() {
+			e.Time = time.Now()
+		}
+		if err := j.Log(rec.ID, e); err != nil {
+			fmt.Fprintln(os.Stderr, "wrapi:", err)
+		}
+		onEvent(e)
+	}
+	// Each conversation the run uses is reported once, so that it can be
+	// found in the history.
+	seen := map[string]bool{}
+	open := func(ctx context.Context, spec string) (*trackedModel, error) {
+		m, err := x.api().Converse(ctx, orDefault(spec, rec.Driver), stateDir(), rec.Reply)
+		if err != nil {
+			return nil, err
+		}
+		m.Prompts, m.Run = rec.Prompts, rec.ID
+		return &trackedModel{Conversation: m, seen: seen, on: func(session, driver string) {
+			log(agent.Event{Type: "session", OK: true, Session: session, Text: driver})
+		}}, nil
+	}
+	var model *trackedModel
+	err = wait(ctx, rec.Patience, log, func() (err error) {
+		model, err = open(ctx, "")
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	defer func() { model.Close(rec.Keep) }()
+
+	depth := rec.Depth
+	if depth == 0 {
+		depth = -1 // no helpers
+	}
+	a := &agent.Agent{
+		Model: model, Work: work, MaxSteps: rec.Steps, MaxPrompt: model.MaxPrompt(), Turns: rec.Turns,
+		MaxDepth: depth, Patience: rec.Patience, OnEvent: log,
+		Passing: func(err error) (time.Duration, bool) { return client.RetryAfter(err, 0), client.Passing(err) },
+		Open: func(ctx context.Context, spec string) (agent.Model, error) {
+			m, err := open(ctx, spec)
+			if err != nil {
+				return nil, err
+			}
+			return m, nil
+		},
+		Save: func(st agent.State) error { return j.Save(rec.ID, st) },
+		Keep: func(name, text string) error {
+			if rec.ReadOnly {
+				return os.WriteFile(j.Path(rec.ID, name), []byte(text+"\n"), 0o600)
+			}
+			// In the directory, next to the work, but not in its history.
+			if err := work.WriteFile(".wrapi/agent/.gitignore", "*"); err != nil {
+				return err
+			}
+			return work.WriteFile(".wrapi/agent/"+rec.ID+"/"+name, text)
+		},
+	}
+	if st != nil {
+		return a.Resume(ctx, *st)
+	}
+	return a.Run(ctx, rec.Task)
+}
+
+// wait repeats an attempt while it fails for reasons that pass, at most
+// patience in all (0: no limit).
+func wait(ctx context.Context, patience time.Duration, log func(agent.Event), attempt func() error) error {
+	backoff, waited := client.FirstBackoff, time.Duration(0)
+	for {
+		err := attempt()
+		if err == nil || ctx.Err() != nil || !client.Passing(err) {
+			return err
+		}
+		d := client.RetryAfter(err, backoff)
+		if patience > 0 && waited+d > patience {
+			return fmt.Errorf("%w (gave up after waiting %s)", err, waited)
+		}
+		log(agent.Event{Type: "wait", Text: fmt.Sprintf("%s: %v", d.Round(time.Second), err)})
+		if err := sleep(ctx, d); err != nil {
+			return err
+		}
+		waited += d
+		backoff = min(backoff*2, client.LongestBackoff)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// agentBackground hands a run to a transient systemd service.
+func (x *cli) agentBackground(id string) error {
+	j := agentJournal()
+	if _, _, err := j.Load(id); err != nil {
+		return err
+	}
+	if err := j.MarkBackground(id); err != nil {
+		return err
+	}
+	unit := "wrapi-" + id
+	if err := x.background(unit, "WRAPI agent "+id, "agent", "resume", "--no-color", "-q", "--addr", x.addr, id); err != nil {
+		return err
+	}
+	return x.done(map[string]string{"id": id, "unit": unit}, fmt.Sprintf("%s %s  %s", paint(cAccB, "started"), id, paint(cDim, "wrapi agent log -f "+id)))
+}
+
+func (x *cli) agentResumeAll() error {
+	list, err := agentJournal().List()
+	if err != nil {
+		return err
+	}
+	var started []string
+	var errs []error
+	for _, s := range list {
+		// Foreground runs ended with their terminal; their user decides.
+		if s.Status == runs.Lost && agentJournal().Background(s.ID) {
+			if err := x.background("wrapi-"+s.ID, "WRAPI agent "+s.ID, "agent", "resume", "--no-color", "-q", "--addr", x.addr, s.ID); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			started = append(started, s.ID)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if len(started) == 0 {
+		return x.done([]string{}, "no interrupted runs")
+	}
+	return x.done(started, "resumed "+strings.Join(started, ", "))
+}
+
+func (x *cli) agentPS() error {
+	list, err := agentJournal().List()
+	if err != nil {
+		return err
+	}
+	if x.json {
+		return printJSON(list)
+	}
+	var rows [][]string
+	for _, s := range list {
+		status := s.Status
+		switch s.Status {
+		case runs.Running:
+			status = paint(cAccB, status)
+		case runs.Failed, runs.Lost:
+			status = paint(cErr, status)
+		}
+		steps := fmt.Sprint(s.Step)
+		if s.Steps > 0 {
+			steps += fmt.Sprintf("/%d", s.Steps)
+		}
+		text := s.Text
+		if text == "" || s.Status == runs.Running {
+			text = s.Task
+		}
+		rows = append(rows, []string{paint(cAcc, s.ID), status, steps, fmt.Sprint(s.Chats), fmt.Sprint(s.Open), humanTime(s.Updated), paint(cDim, printable(firstOf(text)))})
+	}
+	table(os.Stdout, []string{"RUN", "STATUS", "STEP", "CHATS", "OPEN", "UPDATED", "TASK / RESULT"}, rows)
+	return nil
+}
+
+func (x *cli) agentLog(id string, n int, follow bool) error {
+	j := agentJournal()
+	rec, _, err := j.Load(id)
+	if err != nil {
+		return err
+	}
+	show := func(list []agent.Event) {
+		for _, e := range list {
+			if x.json {
+				_ = json.NewEncoder(os.Stdout).Encode(e)
+			} else {
+				printEventTo(os.Stdout, e, rec.Steps, true)
+			}
+		}
+	}
+	list, err := j.Events(id, n)
+	if err != nil {
+		return err
+	}
+	show(list)
+	for follow {
+		var last time.Time
+		if len(list) > 0 {
+			last = list[len(list)-1].Time
+		}
+		time.Sleep(time.Second)
+		more, err := j.Events(id, 500)
+		if err != nil {
+			return err
+		}
+		if at := slices.IndexFunc(more, func(e agent.Event) bool { return e.Time.After(last) }); at >= 0 {
+			show(more[at:])
+			list = more
+			continue
+		}
+		if s, err := j.Get(id); err != nil || s.Status != runs.Running && s.Status != runs.Queued {
+			return err
+		}
 	}
 	return nil
 }
@@ -148,36 +495,51 @@ func (m *trackedModel) Send(ctx context.Context, prompt string) (agent.Reply, er
 	return reply, err
 }
 
-// agentRunID names an agent run in the history.
-func agentRunID() string {
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	return "agent-run-" + hex.EncodeToString(b)
-}
-
-// printEvent shows progress on stderr; stdout carries only the summary.
-func printEvent(e agent.Event, steps int) {
-	dim := func(s string) string { return paintTo(os.Stderr, cDim, s) }
+// printEventTo shows progress; helpers are indented.
+func printEventTo(f *os.File, e agent.Event, steps int, dated bool) {
+	dim := func(s string) string { return paintTo(f, cDim, s) }
+	head := fmt.Sprintf("%3d", e.Step)
+	if steps > 0 {
+		head = fmt.Sprintf("%2d/%d", e.Step, steps)
+	}
+	head = dim(head)
+	if dated {
+		head = dim(e.Time.Local().Format("01-02 15:04:05")) + " " + head
+	}
+	pad := strings.Repeat("  ", e.Depth)
+	if e.Depth > 0 {
+		head += " " + dim(pad+"↳")
+	}
 	switch e.Type {
 	case "action":
 		what := e.Action.Arg
 		if what == "" {
 			what, _, _ = strings.Cut(strings.TrimSpace(e.Action.Body), "\n")
 		}
-		fmt.Fprintf(os.Stderr, "%s %s %s\n", dim(fmt.Sprintf("%2d/%d", e.Step, steps)), paintTo(os.Stderr, cAccB, e.Action.Tool), printable(what))
+		fmt.Fprintf(f, "%s %s %s\n", head, paintTo(f, cAccB, e.Action.Tool), printable(what))
 	case "result":
 		line, _, _ := strings.Cut(strings.TrimSpace(e.Text), "\n")
 		if e.OK {
-			fmt.Fprintf(os.Stderr, "      %s\n", dim(printable(line)))
+			fmt.Fprintf(f, "      %s%s\n", pad, dim(printable(line)))
 		} else {
-			fmt.Fprintf(os.Stderr, "      %s\n", paintTo(os.Stderr, cErr, printable(line)))
+			fmt.Fprintf(f, "      %s%s\n", pad, paintTo(f, cErr, printable(line)))
 		}
 	case "note":
 		text := "unusable reply, asking again"
 		if e.Reply == "" {
 			text = printable(e.Text)
 		}
-		fmt.Fprintf(os.Stderr, "%s %s\n", dim(fmt.Sprintf("%2d/%d", e.Step, steps)), dim(text))
+		fmt.Fprintf(f, "%s %s\n", head, dim(text))
+	case "session":
+		fmt.Fprintf(f, "%s %s\n", head, dim(fmt.Sprintf("conversation %s on %s (wrapi history show %s)", e.Session, printable(e.Text), e.Session)))
+	case "wait":
+		fmt.Fprintf(f, "%s %s\n", head, dim("waiting "+printable(e.Text)))
+	case "handover":
+		fmt.Fprintf(f, "%s %s\n", head, paintTo(f, cAcc, printable(e.Text)))
+	case "done":
+		if dated {
+			fmt.Fprintf(f, "%s done: %s\n", head, printable(firstOf(e.Text)))
+		}
 	}
 }
 
