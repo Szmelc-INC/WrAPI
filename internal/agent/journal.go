@@ -19,25 +19,25 @@ const RunPrefix = "agent-"
 
 // Record describes a run; it does not change after its start.
 type Record struct {
-	ID       string        `json:"id"`
-	Task     string        `json:"task"`
-	Dir      string        `json:"dir"`
-	Driver   string        `json:"driver,omitempty"`
-	Steps    int           `json:"steps"` // 0: no limit
-	Turns    int           `json:"turns,omitempty"`
-	Depth    int           `json:"depth"`
-	Reply    time.Duration `json:"reply_timeout"`
-	Command  time.Duration `json:"run_timeout"`
-	Patience time.Duration `json:"patience"` // 0: no limit
-	ReadOnly bool          `json:"read_only,omitempty"`
-	NoRun    bool          `json:"no_run,omitempty"`
-	Net      bool          `json:"net,omitempty"`
-	RO       []string      `json:"ro,omitempty"`
-	Keep     bool          `json:"keep,omitempty"` // the conversations
-	Deadline time.Time     `json:"deadline,omitzero"`
-	Notify   string        `json:"notify,omitempty"` // command to run at the end
+	ID       string         `json:"id"`
+	Task     string         `json:"task"`
+	Dir      string         `json:"dir"`
+	Driver   string         `json:"driver,omitempty"`
+	Steps    int            `json:"steps"` // 0: no limit
+	Turns    int            `json:"turns,omitempty"`
+	Depth    int            `json:"depth"`
+	Reply    time.Duration  `json:"reply_timeout"`
+	Command  time.Duration  `json:"run_timeout"`
+	Patience time.Duration  `json:"patience"` // 0: no limit
+	ReadOnly bool           `json:"read_only,omitempty"`
+	NoRun    bool           `json:"no_run,omitempty"`
+	Net      bool           `json:"net,omitempty"`
+	RO       []string       `json:"ro,omitempty"`
+	Keep     bool           `json:"keep,omitempty"`   // the conversations
+	Timeout  time.Duration  `json:"timeout"`          // for each run or resume; 0: no limit
+	Notify   string         `json:"notify,omitempty"` // command to run at the end
 	Prompts  prompts.Choice `json:"prompts,omitzero"`
-	Created  time.Time     `json:"created"`
+	Created  time.Time      `json:"created"`
 }
 
 // Status is how a run stands.
@@ -71,6 +71,9 @@ func (j *Journal) Load(id string) (Record, *State, error) {
 	}
 	return rec, st, nil
 }
+
+// Update stores new limits of a run.
+func (j *Journal) Update(rec Record) error { return j.store().Update(rec.ID, rec) }
 
 // Path is a file of a run.
 func (j *Journal) Path(id, file string) string { return j.store().Path(id, file) }

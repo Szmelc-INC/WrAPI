@@ -85,6 +85,20 @@ func Fallback(all []Driver, spec string) string {
 	return def + "," + pool
 }
 
+// Sites names the sites a spec stands for, after Fallback: a pool is its
+// members.
+func Sites(all []Driver, spec string) ([]string, error) {
+	drivers, err := pick(all, Fallback(all, spec))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(drivers))
+	for i, d := range drivers {
+		out[i] = d.ID
+	}
+	return out, nil
+}
+
 // ready leaves out sites that are cooling down, unless the only one was asked
 // for by name.
 func ready(drivers []Driver) ([]Driver, error) {

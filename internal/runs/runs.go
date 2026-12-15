@@ -70,6 +70,14 @@ func (s *Store) Create(id string, record any) error {
 	return s.Finish(id, Queued, "")
 }
 
+// Update replaces the record of a run, for limits changed on resume.
+func (s *Store) Update(id string, record any) error {
+	if err := s.Exists(id); err != nil {
+		return err
+	}
+	return WriteJSON(s.Path(id, "run.json"), record)
+}
+
 // Record reads the record of a run.
 func (s *Store) Record(id string, record any) error {
 	if !ValidID(id) {

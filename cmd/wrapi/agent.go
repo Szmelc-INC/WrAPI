@@ -91,11 +91,11 @@ func agentCmd(x *cli) error {
 	x.client()
 	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses (default: the default site, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
-	steps := x.fs.Int("steps", 30, "stop after this many replies (0: no limit)")
+	steps := x.fs.Int("steps", 30, "stop after this many replies in all (0: no limit; resume takes a new one)")
 	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, -1: never)")
 	depth := x.fs.Int("depth", agent.DefaultDepth, "how deep helpers (@delegate) may nest (0: no helpers)")
 	replyTimeout := x.fs.Duration("reply-timeout", 2*time.Minute, "time limit for one reply")
-	timeout := x.fs.Duration("timeout", 30*time.Minute, "time limit for the whole task (0: no limit, the default of start)")
+	timeout := x.fs.Duration("timeout", 30*time.Minute, "time limit for the task, again on each resume (0: no limit, the default of start)")
 	patience := x.fs.Duration("patience", 2*time.Hour, "how long to wait for sites that refuse or are down (0: forever, the default of start)")
 	runTimeout := x.fs.Duration("run-timeout", 2*time.Minute, "time limit for one command")
 	readOnly := x.fs.Bool("read-only", false, "do not change anything in the directory")
@@ -137,9 +137,35 @@ func agentCmd(x *cli) error {
 		}
 		return x.done(map[string]string{"removed": rest[0]}, "removed "+rest[0])
 	case "resume":
-		switch {
-		case len(rest) == 0:
+		if len(rest) == 0 {
 			return x.agentResumeAll()
+		}
+		if set["steps"] || set["timeout"] || set["patience"] || set["turns"] || set["depth"] {
+			// New limits for the rest of the run.
+			rec, _, err := j.Load(rest[0])
+			if err != nil {
+				return err
+			}
+			if set["steps"] {
+				rec.Steps = max(*steps, 0)
+			}
+			if set["timeout"] {
+				rec.Timeout = max(*timeout, 0)
+			}
+			if set["patience"] {
+				rec.Patience = max(*patience, 0)
+			}
+			if set["turns"] {
+				rec.Turns = *turns
+			}
+			if set["depth"] {
+				rec.Depth = max(*depth, 0)
+			}
+			if err := j.Update(rec); err != nil {
+				return err
+			}
+		}
+		switch {
 		case *bg:
 			return x.agentBackground(rest[0])
 		}
@@ -176,8 +202,8 @@ func agentCmd(x *cli) error {
 	if background && !set["patience"] {
 		rec.Patience = 0
 	}
-	if *timeout > 0 && (!background || set["timeout"]) {
-		rec.Deadline = time.Now().Add(*timeout)
+	if !background || set["timeout"] {
+		rec.Timeout = max(*timeout, 0)
 	}
 	if rec, err = j.Create(rec); err != nil {
 		return err
@@ -235,7 +261,11 @@ func (x *cli) agentRun(ctx context.Context, id string, onEvent func(agent.Event)
 	if st != nil && st.Summary != "" {
 		return st.Summary, j.Finish(id, runs.Done, st.Summary) // done before
 	}
-	ctx, end := supervise(ctx, func() bool { return j.StopRequested(id) }, rec.Deadline)
+	var deadline time.Time
+	if rec.Timeout > 0 {
+		deadline = time.Now().Add(rec.Timeout)
+	}
+	ctx, end := supervise(ctx, func() bool { return j.StopRequested(id) }, deadline)
 	defer end()
 
 	out, err := x.agentStart(ctx, j, rec, st, onEvent)
@@ -287,12 +317,38 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		}}, nil
 	}
 	var model *trackedModel
-	err = wait(ctx, rec.Patience, log, func() (err error) {
+	var sites []string
+	err = wait(ctx, rec.Patience, log, func() error {
+		all, err := x.api().Drivers(ctx)
+		if err != nil {
+			return err
+		}
+		if sites, err = client.Sites(all, rec.Driver); err != nil {
+			return err
+		}
 		model, err = open(ctx, "")
 		return err
 	})
 	if err != nil {
 		return "", err
+	}
+	// The model may name only the sites of the run: others may be private
+	// (Meta AI is a WhatsApp account).
+	allowed := func(spec string) error {
+		all, err := x.api().Drivers(ctx)
+		if err != nil {
+			return err
+		}
+		named, err := client.Sites(all, spec)
+		if err != nil {
+			return err
+		}
+		for _, n := range named {
+			if !slices.Contains(sites, n) {
+				return fmt.Errorf("%s is not one of the sites of this run: %s", n, strings.Join(sites, ", "))
+			}
+		}
+		return nil
 	}
 	defer func() { model.Close(rec.Keep) }()
 
@@ -304,7 +360,13 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		Model: model, Work: work, MaxSteps: rec.Steps, MaxPrompt: model.MaxPrompt(), Turns: rec.Turns,
 		MaxDepth: depth, Patience: rec.Patience, OnEvent: log,
 		Passing: func(err error) (time.Duration, bool) { return client.RetryAfter(err, 0), client.Passing(err) },
+		Sites:   sites,
 		Open: func(ctx context.Context, spec string) (agent.Model, error) {
+			if spec != "" {
+				if err := allowed(spec); err != nil {
+					return nil, err
+				}
+			}
 			m, err := open(ctx, spec)
 			if err != nil {
 				return nil, err

@@ -95,6 +95,8 @@ type Agent struct {
 	// Open begins a conversation for @ask and @delegate on a site or list of
 	// sites ("": the choice of the run); nil: those actions are not offered.
 	Open func(ctx context.Context, driver string) (Model, error)
+	// Sites are those Open takes by name, for the intro.
+	Sites []string
 	// Depth is that of a helper; MaxDepth limits helpers of helpers
 	// (default 3).
 	Depth, MaxDepth int
@@ -583,7 +585,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 	}
 	helper := &Agent{
 		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns,
-		Open: a.Open, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
+		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
 		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent,
 	}
 	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)

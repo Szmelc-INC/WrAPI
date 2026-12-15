@@ -184,6 +184,9 @@ You work on a directory through a script. You see and change it only through act
 		if a.Depth < a.MaxDepth || a.MaxDepth == 0 {
 			b.WriteString("@delegate SITE - body: a self-contained subtask for a helper agent on the same directory; you get its summary; SITE is optional\n")
 		}
+		if len(a.Sites) > 0 {
+			b.WriteString("SITE is one of: " + strings.Join(a.Sites, ", ") + "\n")
+		}
 	}
 	b.WriteString("@done - body: summary for the user, only after you checked the work\nExample of a reply:\n")
 	if a.Work.ReadOnly {

@@ -119,14 +119,18 @@ wrapi agent -json - < task.txt | jq -r 'select(.type=="done").text'
 
 Progress goes to stderr, the summary to stdout; `-q` drops the progress and
 `-json` prints one event per line instead. Exit status: `0` done, `1` error,
-`2` usage, `3` step limit (`-steps`) or `-timeout` reached, `4` the model does
-not follow the protocol.
+`2` usage, `3` step limit (`-steps`) or `-timeout` reached, or stopped, `4` the
+model does not follow the protocol.
 
 | Action | |
 |--------|-|
 | `@list` `@read` `@search` | look around (line ranges, regular expressions) |
 | `@write` `@edit` | replace a file, or exact lines of it |
 | `@run` | shell commands in the sandbox |
+| `@plan` | the model's checklist (`- [ ] step`), kept by the harness |
+| `@note` | a note to itself: findings, decisions, what is left |
+| `@ask [SITE]` | a plain question to another AI, without the protocol: a second opinion, research |
+| `@delegate [SITE]` | a subtask for a helper agent in a chat of its own, which returns its summary |
 | `@done` | finish with a summary |
 
 An action is a fenced block: `@tool argument` on the first line, the raw body
@@ -156,6 +160,50 @@ done. Without `-driver` the list is the default site followed by the pool, so a
 usage limit of the default site (Google AI Mode has one) does not stop the
 task; chain steps and the MCP `agent` tool do the same. A named driver stays
 the only one.
+
+### Long and endless tasks
+
+```sh
+wrapi agent -steps 0 -timeout 0 -C . "Port the parser to the new API"   # no limits
+wrapi agent start -C ~/src/app "Make every test pass, one package at a time"
+wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume ID
+```
+
+- **No limits**: `-steps 0` and `-timeout 0`. `start` has no time limit unless
+  `-timeout` is given. Steps count over the whole run, `-timeout` again on
+  every resume; `resume -steps N` (or `-timeout`, `-patience`, `-turns`,
+  `-depth`) sets new limits for the rest of the run.
+- **New chats with a hand-over.** Web chats get worse as they grow, so after
+  `-turns` messages (default: the site's `max_turns`, else 20; `-1`: never),
+  or when the site says the chat is too long, the agent begins a new
+  conversation and hands over: the task, its plan and notes, what was done,
+  the files it changed and the results of its last actions. A move to another
+  site gets the same hand-over.
+- **Plan and notes** (`@plan`, `@note`) are kept by the harness and go with
+  every hand-over; you can read them in `.wrapi/agent/RUN/plan.md` and
+  `notes.md` of the directory (in the run's state with `-read-only`; that
+  directory carries a `.gitignore`).
+- **Runs are saved after every step** in `~/.local/state/wrapi/agents/`, the
+  foreground ones too: after Ctrl-C, a crash or a reboot, `wrapi agent resume
+  ID` goes on in a new chat with a hand-over. `start` runs the task as a
+  transient systemd service that comes back after a crash, and the daemon
+  resumes interrupted background runs after a reboot (`wrapi agent resume
+  --all`).
+- **Patience**: when every site refuses (limits, a site or the server down, a
+  busy chat), the run waits and tries again from the first site, as long as
+  `-patience` says (2h; forever with `start`), instead of ending.
+- **Helpers**: `@delegate` starts a helper agent in a fresh conversation, on
+  the run's sites or the one named, which must be one of them (`@ask` alike);
+  a site with a single chat that the run already uses is skipped. Helpers stop after 40 steps and nest `-depth`
+  levels deep (3; `0`: no helpers). `@ask` and `@delegate` are not offered in
+  chain steps and over MCP.
+- `-notify COMMAND` runs at the end with `WRAPI_RUN`, `WRAPI_STATUS` and
+  `WRAPI_TEXT` set.
+
+A task that begins with one of the verbs (`run`, `start`, `ps`, `log`,
+`resume`, `stop`, `rm`) needs quotes or `--`: `wrapi agent -- start the server
+and …`. For a task too large for one agent there is the chain `solve`:
+a plan, then an agent for each open item, each checked, until the plan is done.
 
 ## Prompts
 
@@ -220,6 +268,7 @@ wrapi chain list                                  # bundled ones and your own
 wrapi chain run council "Is P = NP?"              # ask three AIs, merge the answers
 wrapi chain run research+summarize "…"            # joined: each gets the result of the one before
 wrapi chain run build -C . -write "Fix the tests" # an agent, until .wrapi/check.sh passes
+wrapi chain start solve -C . -write "Add OAuth"    # plan, an agent per item, until the plan is done
 wrapi chain start watch -C ~/notes -write "Go releases"   # forever, in the background
 wrapi chain ps; wrapi chain log -f ID; wrapi chain stop ID; wrapi chain resume ID
 wrapi chain new my-chain                          # a template to begin with
@@ -227,8 +276,8 @@ wrapi chain check my-chain
 ```
 
 Bundled: `draft`, `critique`, `refine`, `plan`, `research`, `summarize`,
-`translate`, `verify`, `council`, `debate`, `build`, and the endless `evolve`,
-`ideas`, `watch`.
+`translate`, `verify`, `council`, `debate`, `build`, `solve` (until its plan
+in `.wrapi/solve/plan.md` is done), and the endless `evolve`, `ideas`, `watch`.
 
 Your own go to `~/.config/wrapi/chains/NAME.md` (`WRAPI_CHAINS_DIR` adds
 directories), those of a project to `.wrapi/chains/` in it; `run FILE.md` works
@@ -449,9 +498,9 @@ answers cut short are never kept. Cached answers say `"cached": true`. This
 is not `cache_dir`/`cache_mb`, which are Chromium's HTTP cache.
 
 **Runs.** Agents and chains tag their messages with their run, so
-`wrapi history list -run ID` finds the conversations of a run. A chain logs a
-`session` event the first time it uses a conversation (`wrapi chain log`);
-`wrapi agent` prints its run id and each conversation it uses (`--json`:
+`wrapi history list -run ID` finds the conversations of a run. Both log a
+`session` event the first time they use a conversation (`wrapi chain log`,
+`wrapi agent log`); `wrapi agent` also prints them as it goes (`--json`:
 `{"type":"session",…}` lines).
 
 ## Cloud
@@ -703,6 +752,8 @@ How the pieces map to behaviour:
 | `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
 | `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
 | `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
+| `max_turns` | messages a conversation takes before its answers get worse; `wrapi agent` begins a new one with a hand-over after this many (default 20) |
+| `full_re` | answers that say the chat is too long to go on → HTTP 422 with `"code": "chat_full"`, and agents and chains go on in a new conversation; short answers are also checked against a pattern common to all sites |
 | `single_tab` | all conversations share one tab (sites that allow only one) |
 | `logged_out_selector` | visible while a human has to log in or accept something → immediate, clear error, also after sending |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |
@@ -852,6 +903,7 @@ adjust the selectors in `drivers/google-ai-mode.json`.
 cmd/wrapi/          CLI: server, client, profile manager, completions
 internal/agent/     the agent: protocol, file access, sandbox
 internal/chain/     chains: templates, runner, journal
+internal/runs/      runs on disk, shared by chains and agents: lock, status, log, stop
 internal/client/    API client, conversations that change sites
 internal/mcp/       MCP server over stdio
 internal/cloud/     free-cloud catalog (providers.json, compiled in) and tunnels
