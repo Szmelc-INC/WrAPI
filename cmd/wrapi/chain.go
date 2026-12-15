@@ -485,6 +485,13 @@ func (x *cli) chainStart(ctx context.Context, j *chain.Journal, rec chain.Record
 	}
 	r := &chain.Runner{
 		Lib: l, Open: opener(x.api()), Write: rec.Write, RunID: rec.ID, Driver: rec.Driver, Rounds: rec.Rounds,
+		Sites: func(ctx context.Context, spec string) ([]string, error) {
+			all, err := x.api().Drivers(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return client.Sites(all, spec)
+		},
 		Prompts: promptLibrary(rec.Dir), Choice: rec.Prompts,
 		MaxAsks: rec.MaxAsks, Patience: rec.Patience,
 		Save: func(st *chain.State) error { return j.Save(rec.ID, st) },

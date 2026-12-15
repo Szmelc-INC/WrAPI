@@ -54,6 +54,7 @@ takes to make it?" If yes, delegate. If no, do it yourself.
 | a long answer you only need on disk | `save` (ask/say) or `save_dir` (batch): you get a path and a preview |
 | several turns with one helper | `wrapi_say` with a `session` name, `wrapi_forget` after |
 | a repeatable pipeline: draft → critique → fix, research → summarize, loops | chains (skill `chains`) |
+| a question about files too large for one message (logs, docs, PDFs, a directory) | `wrapi digest FILE… -q "…"` through Bash: read part by part over the pool, answers merged; `-join` for a task per part |
 | work on files: read, edit, run tests in a sandbox | `wrapi agent` through Bash, below |
 
 Without the MCP tools use the CLI through Bash: `wrapi ask -driver pool "…"`,
@@ -100,7 +101,9 @@ whole job:
 
 Add `role` (coder, reviewer, researcher, summarizer, tester, writer, …) and,
 for strict output, `system: strict`. Keep one job per prompt. Split big
-inputs: web chats limit message length, and long answers are cut.
+inputs: web chats limit message length, and long answers are cut; for one
+question over a big input use `wrapi digest` (or `-f FILE` on `wrapi ask`),
+which splits it for you.
 
 ## Run it well
 

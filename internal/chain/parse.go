@@ -51,6 +51,7 @@ const (
 	DoRun   = "run"   // run commands in the sandbox
 	DoText  = "text"  // the text itself, no AI
 	DoUse   = "use"   // another chain
+	DoMap   = "map"   // ask about texts of any size, part by part
 )
 
 // Step is one section of a template.
@@ -75,6 +76,12 @@ type Step struct {
 	Timeout  time.Duration     `json:"timeout,omitempty"`
 	Steps    int               `json:"steps,omitempty"` // of an agent
 	Prompts  prompts.Choice    `json:"prompts,omitzero"`
+	// Over is what a map step reads: a path, directory or glob of the
+	// directory, or a {{value}}.
+	Over string `json:"over,omitempty"`
+	// Join keeps the answers of a map step's parts one after the other
+	// instead of merging them.
+	Join bool `json:"join,omitempty"`
 }
 
 // Forever reports whether the chain has no end of its own.
@@ -269,7 +276,7 @@ func (c *Chain) option(key, value string) (err error) {
 	return err
 }
 
-var stepOptions = []string{"do", "use", "with", "driver", "chat", "when", "expect", "tries", "each", "parallel", "max", "save", "append", "remember", "optional", "timeout", "steps", "system", "role", "context"}
+var stepOptions = []string{"do", "use", "with", "driver", "chat", "when", "expect", "tries", "each", "parallel", "max", "save", "append", "remember", "optional", "timeout", "steps", "over", "join", "system", "role", "context"}
 
 // promptOption sets the system prompt, role or context of a chain or step.
 func promptOption(c *prompts.Choice, key, value string) {
@@ -332,6 +339,10 @@ func (s *Step) option(key, value string) (err error) {
 		s.Timeout, err = duration(key, value)
 	case "steps":
 		s.Steps, err = number(key, value, 1)
+	case "over":
+		s.Over = value
+	case "join":
+		s.Join, err = yes(key, value)
 	case "system", "role", "context":
 		promptOption(&s.Prompts, key, value)
 	default:
@@ -444,8 +455,18 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 		if len(s.Use) == 0 {
 			return fmt.Errorf("say which chain: \"use: name\"")
 		}
+	case DoMap:
+		if strings.TrimSpace(s.Over) == "" {
+			return fmt.Errorf("say what to read: \"over: a path, directory or glob\" or \"over: {{value}}\"")
+		}
+		if s.Parallel == 0 {
+			s.Parallel = maxParallel - 1
+		}
 	default:
-		return fmt.Errorf("do: %q is none of ask, agent, run, text", s.Do)
+		return fmt.Errorf("do: %q is none of ask, agent, run, text, map", s.Do)
+	}
+	if s.Do != DoMap && (s.Over != "" || s.Join) {
+		return fmt.Errorf("over and join belong to \"do: map\"")
 	}
 	if s.Body == "" {
 		if s.Do != DoUse {
@@ -484,6 +505,11 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 	if err := text("the text", s.Body); err != nil {
 		return err
 	}
+	if anyBraces.MatchString(s.Over) {
+		if err := text("over", s.Over); err != nil {
+			return err
+		}
+	}
 	for k, v := range s.With {
 		if err := text("with "+k, v); err != nil {
 			return err
@@ -516,9 +542,9 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 func (c *Chain) needs() (dir, write bool) {
 	texts := []string{c.Preamble}
 	for _, s := range c.Steps {
-		dir = dir || s.Do == DoAgent || s.Do == DoRun
+		dir = dir || s.Do == DoAgent || s.Do == DoRun || s.Do == DoMap && !anyBraces.MatchString(s.Over)
 		write = write || s.Save != "" || s.Append != ""
-		texts = append(texts, s.Body)
+		texts = append(texts, s.Body, s.Over)
 		for _, v := range s.With {
 			texts = append(texts, v)
 		}

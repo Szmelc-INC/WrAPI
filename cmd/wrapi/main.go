@@ -62,6 +62,7 @@ func commands() []command {
 		{gTalk, "say", "PROMPT…", "ask in the current conversation (`-` reads stdin)", sayCmd, nil, true},
 		{gTalk, "ask", "PROMPT…", "one-shot query without context (`-` reads stdin)", askCmd, nil, true},
 		{gTalk, "chat", "", "interactive chat over one conversation", chatCmd, nil, false},
+		{gTalk, "digest", "FILE…", "answer a question (-q) about files of any size: read part by part over the pool, answers merged (map-reduce)", digestCmd, nil, false},
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "[VERB] TASK…", "let the AI work on a directory: read, edit and run things, for as long as it takes (see `wrapi agent --help`)", agentCmd, agentVerbs, true},

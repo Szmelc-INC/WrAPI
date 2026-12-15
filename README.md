@@ -56,7 +56,8 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 |--------------------|-------------|
 | `wrapi say "…"`    | ask in the **current conversation** (`-driver X` keeps one running conversation per site; `-` reads stdin) |
 | `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
-| `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`) |
+| `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`, `-f FILE`) |
+| `wrapi digest FILE… -q "…"` | answer a question about files of any size, read part by part over the pool, see [Big inputs](#big-inputs) |
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
@@ -85,7 +86,53 @@ and after `--` everything does. `say`, `ask`, `chat`, `agent` and `chain` take
 `-system`, `-role` and `-context` (see [Prompts](#prompts)); `say` and `ask`
 also `-task NAME`, which wraps the prompt in a task template. `say -continue ID`
 carries a conversation of the [history](#history) over to a new one, on
-another site with `-driver X`.
+another site with `-driver X`. `say`, `ask` and `chat` attach files with
+`-f` (see [Big inputs](#big-inputs)).
+
+## Big inputs
+
+A web chat takes one message of a few thousand characters (Google AI Mode:
+8192). WRAPI takes inputs of any size:
+
+```sh
+wrapi ask "what does this module do?" -f internal/engine      # a directory
+wrapi say "find the bug" -f main.go -f 'internal/*.go'         # files and globs
+journalctl -b | wrapi ask "why did the boot fail?" -f -        # stdin
+wrapi digest report.pdf -q "what are the risks and their costs?"
+wrapi digest book.epub -q "translate into Polish" -join -o book.pl.md
+```
+
+- **What fits goes along.** `-f` (repeatable: files, directories, globs, `-`
+  for stdin) puts the files in the message, each in a code fence with its
+  name, when the prompt and the files fit the site.
+- **What does not fit is read in parts** (map-reduce). The files are split
+  below the limit at headings, paragraphs, lines or between code blocks, with
+  a little overlap. Each part goes out with the question in a conversation of
+  its own, spread over the sites of the pool in parallel (`-driver` names
+  others); every site is asked only for what is relevant in its part. The
+  answers are then merged, as many at a time as fit, until one is left. With
+  `say` and `chat` the last message goes to the conversation, so you can ask
+  on from there.
+- **`-join`** (`digest`): no merging; the task is done part by part and the
+  results come in order: translating, rewriting, reviewing each part.
+- **Resumable.** The answers of the parts and merges are kept in
+  `~/.local/state/wrapi/digest/` (30 days) under the hash of their prompt: a
+  job that stopped goes on where it was when you run the same command again,
+  and only the last message is asked anew; `-fresh` asks everything anew. Sites that refuse
+  are waited for, as in chains.
+- **Bounded.** `-max-parts` (200) refuses inputs that would need more
+  messages; `digest` reports how many parts it read and asked.
+- **Documents.** PDFs go through `pdftotext` (poppler), `.docx`, `.odt`,
+  `.epub`, `.rtf`, `.pptx` and `.xlsx` through `pandoc`, when they are
+  installed. Binaries below a directory are left out and named.
+- **Secrets stay home.** Below a directory or in a glob, hidden files,
+  `.git`, `node_modules`, `vendor` and files that may hold secrets (`.env`,
+  keys, `credentials`, … as for [the agent](#the-agent)) are left out.
+  Everything else you attach goes to the sites.
+
+A merged answer is a condensed one: questions, summaries, reviews and
+searches work; a task whose result is as long as the input (a translation) wants
+`-join`.
 
 ## The daemon
 
@@ -124,13 +171,14 @@ model does not follow the protocol.
 
 | Action | |
 |--------|-|
-| `@list` `@read` `@search` | look around (line ranges, regular expressions) |
+| `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text |
 | `@write` `@edit` | replace a file, or exact lines of it |
 | `@run` | shell commands in the sandbox |
 | `@plan` | the model's checklist (`- [ ] step`), kept by the harness |
 | `@note` | a note to itself: findings, decisions, what is left |
 | `@ask [SITE]` | a plain question to another AI, without the protocol: a second opinion, research |
 | `@delegate [SITE]` | a subtask for a helper agent in a chat of its own, which returns its summary |
+| `@digest PATH` | a question (body) about a file, directory or glob too large to read: other chats read it in parts, the answers are merged ([map-reduce](#big-inputs)) |
 | `@done` | finish with a summary |
 
 An action is a fenced block: `@tool argument` on the first line, the raw body
@@ -334,7 +382,8 @@ below it, then comes its text.
 
 | Option | |
 |--------|-|
-| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in) |
+| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in), `map` (the text is a question about `over`, read part by part) |
+| `over` | what a `map` step reads: a path, directory or glob of the directory, or a value (`{{notes}}`); `join: yes` keeps the answers of the parts in order instead of merging them, `parallel` (3) parts at once |
 | `use` | run another chain on the text: `use: critique`, or a pipe `use: a + b`; `with: name = value, …` sets its other inputs |
 | `driver` | sites for this step |
 | `chat` | steps with the same chat name share a conversation |
@@ -351,7 +400,18 @@ below it, then comes its text.
 before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
 agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
 before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`,
-`{{prompt:kind/name}}` (the text of a prompt).
+`{{prompt:kind/name}}` (the text of a prompt). Values that do not fit a
+message are shortened, files never: a `{{file:…}}` too large is an error that
+points to a `do: map` step, which reads files of any size:
+
+```markdown
+## risks
+- do: map
+- over: docs/
+- save: risks.md
+
+Which risks does this project name, and what do they cost?
+```
 
 **Conditions**: `NAME contains TEXT`, `NAME is TEXT`, `NAME matches REGEX`,
 `NAME is a list`, `NAME is empty`, or just `NAME` (not empty); `not` in front
@@ -702,6 +762,7 @@ time). In-REPL commands:
 /new        start a fresh session        /clear    reset the conversation
 /driver ID  switch AI (new session)      /sources  toggle source display
 /session    show session info            /exit     quit
+/file PATH… attach files to the next message (also: wrapi chat -f FILE)
 ```
 
 `NO_COLOR` or `-no-color` disables colors and animation.
@@ -903,6 +964,9 @@ adjust the selectors in `drivers/google-ai-mode.json`.
 cmd/wrapi/          CLI: server, client, profile manager, completions
 internal/agent/     the agent: protocol, file access, sandbox
 internal/chain/     chains: templates, runner, journal
+internal/chunk/     splitting text below a size at headings, paragraphs, lines
+internal/digest/    map-reduce over inputs of any size, resumable
+internal/files/     files for prompts: directories, globs, secrets left out, PDFs and documents
 internal/runs/      runs on disk, shared by chains and agents: lock, status, log, stop
 internal/client/    API client, conversations that change sites
 internal/mcp/       MCP server over stdio

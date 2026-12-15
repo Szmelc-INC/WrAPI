@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,6 +89,7 @@ func (x *cli) prompt(say bool) error {
 	timeout := x.fs.Int("timeout", 0, "request timeout in `seconds`")
 	pc := x.promptFlags()
 	task := x.fs.String("task", "", "wrap the prompt in a task prompt: a `name` (explain, review, fix, …) whose {{input}} it fills")
+	attached := x.fileFlag()
 	var carry *string
 	if say {
 		carry = x.fs.String("continue", "", "carry conversation `ID` of the history over to a new one (on -driver), as its context; it becomes the current one")
@@ -95,12 +97,24 @@ func (x *cli) prompt(say bool) error {
 	if err := x.parse(); err != nil {
 		return err
 	}
+	if slices.Contains(*attached, "-") && len(x.args) == 1 && x.args[0] == "-" {
+		return usageError("stdin cannot be the prompt and a file at once")
+	}
+	// After -- everything is text by request.
+	if !slices.Contains(x.raw, "--") {
+		if err := strayFile(x.args); err != nil {
+			return err
+		}
+	}
 	text, err := promptText(x.args)
 	if err != nil {
 		return err
 	}
 	if text == "" {
-		return usageError("usage: wrapi " + x.cmd.name + " PROMPT")
+		if len(*attached) == 0 {
+			return usageError("usage: wrapi " + x.cmd.name + " PROMPT")
+		}
+		text = summarize
 	}
 	if *task != "" {
 		t, err := promptLibrary("").Get(prompts.Qualify(prompts.KindTask, *task))
@@ -143,8 +157,29 @@ func (x *cli) prompt(say bool) error {
 	case *session == "":
 		body["ephemeral"] = true
 	}
+	post := func(prompt string) (apiAnswer, error) {
+		body["prompt"] = prompt
+		var out apiAnswer
+		err := x.post(path, body, &out)
+		return out, err
+	}
 	var out apiAnswer
-	if err := x.post(path, body, &out); err != nil {
+	if len(*attached) > 0 {
+		ctx := context.Background()
+		inputs, err := loadFiles(ctx, *attached, x.args)
+		if err != nil {
+			return err
+		}
+		extra := map[string]any{"timeout_s": *timeout, "system": body["system"], "role": body["role"], "context": body["context"]}
+		_, err = x.withFiles(ctx, text, inputs, orDefault(*drv, "pool"), *drv, extra, false, func(_ context.Context, prompt string) (string, error) {
+			var err error
+			out, err = post(prompt)
+			return out.Answer, err
+		})
+		if err != nil {
+			return err
+		}
+	} else if out, err = post(text); err != nil {
 		return err
 	}
 	if say && *session == "" && (*drv == "" || carried) {
@@ -511,8 +546,12 @@ func chatCmd(x *cli) error {
 	drv := x.fs.String("driver", "", "`driver` (site) to use")
 	fresh := x.fs.Bool("new", false, "start a fresh session")
 	pc := x.promptFlags()
+	attached := x.fileFlag()
 	if err := x.parse(); err != nil {
 		return err
+	}
+	if slices.Contains(*attached, "-") {
+		return usageError("chat reads its messages from stdin; name the files")
 	}
 	choice, err := pc.choice("")
 	if err != nil {
@@ -536,7 +575,7 @@ func chatCmd(x *cli) error {
 		return err
 	}
 	saveCurrentSession(out.Session)
-	runChat(x, out.Driver, out.Session, choice)
+	runChat(x, out.Driver, out.Session, choice, *attached)
 	return nil
 }
 

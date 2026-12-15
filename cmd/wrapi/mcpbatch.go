@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"wrapi/internal/digest"
 	"wrapi/internal/mcp"
 )
 
@@ -104,13 +105,7 @@ func preview(text string) string {
 
 // rotate returns the drivers starting at the i-th, the rest after it as
 // fallbacks, so that parallel prompts start on different sites.
-func rotate(ids []string, i int) string {
-	if len(ids) == 0 {
-		return ""
-	}
-	i %= len(ids)
-	return strings.Join(append(append([]string{}, ids[i:]...), ids[:i]...), ",")
-}
+func rotate(ids []string, i int) string { return digest.Rotate(ids, i) }
 
 type batchArgs struct {
 	Prompts   []string

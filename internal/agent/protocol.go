@@ -30,7 +30,7 @@ var (
 var tools = map[string]bool{
 	"list": false, "read": false, "search": false,
 	"write": true, "edit": true, "run": true, "done": true,
-	"plan": true, "note": true, "ask": true, "delegate": true,
+	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 }
 
 // inline are the tools whose body may stand on the action line:
@@ -110,6 +110,11 @@ func parseAction(block []string) (Action, bool) {
 		case (a.Tool == "ask" || a.Tool == "delegate") && strings.ContainsAny(a.Arg, " \t"):
 			// Site names have no spaces: the question begins on the line.
 			a.Body, a.Arg = m[2]+"\n"+a.Body, ""
+		case a.Tool == "digest" && a.Body == "":
+			// "@digest PATH QUESTION" on one line.
+			if p, q, ok := strings.Cut(strings.TrimSpace(m[2]), " "); ok {
+				a.Arg, a.Body = strings.Trim(p, "\"'`"), strings.TrimSpace(q)
+			}
 		}
 	}
 	return a, true
@@ -162,7 +167,7 @@ func (a *Agent) intro(task, listing, more string) string {
 	b.WriteString(`NEW TASK. Any earlier task in this chat is over; do not search the web.
 You work on a directory through a script. You see and change it only through actions. Reply with one fenced code block per action and no other text. The first line inside the block is the action, the following lines are its raw body:
 @list PATH - list a directory
-@read PATH FROM-TO - show a file; the line range is optional
+@read PATH FROM-TO - show a file, a page at a time (PDFs and documents as text); the line range is optional
 @search REGEX - find lines in all files
 `)
 	if !a.Work.ReadOnly {
@@ -184,6 +189,7 @@ You work on a directory through a script. You see and change it only through act
 		if a.Depth < a.MaxDepth || a.MaxDepth == 0 {
 			b.WriteString("@delegate SITE - body: a self-contained subtask for a helper agent on the same directory; you get its summary; SITE is optional\n")
 		}
+		b.WriteString("@digest PATH - body: a question about a file, directory or glob too large to read; other chats read it in parts, you get one answer\n")
 		if len(a.Sites) > 0 {
 			b.WriteString("SITE is one of: " + strings.Join(a.Sites, ", ") + "\n")
 		}
