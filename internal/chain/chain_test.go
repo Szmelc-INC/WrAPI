@@ -160,8 +160,8 @@ func (c *fakeChat) Switch(_ context.Context, err error) bool {
 	c.driver = "second"
 	return true
 }
-func (c *fakeChat) MaxPrompt() int { return 2000 }
-func (c *fakeChat) Driver() string { return c.driver }
+func (c *fakeChat) MaxPrompt() int  { return 2000 }
+func (c *fakeChat) Driver() string  { return c.driver }
 func (c *fakeChat) Session() string { return "s-" + c.driver }
 func (c *fakeChat) SetRun(id string) {
 	c.s.mu.Lock()

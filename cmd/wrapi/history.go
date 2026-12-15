@@ -108,17 +108,25 @@ func historyCmd(x *cli) error {
 		if len(rest) == 0 {
 			return usageError("usage: wrapi history rm ID…")
 		}
+		removed := []string{}
 		for _, id := range rest {
 			c, err := h.Find(*prof, id)
+			if err == nil {
+				err = h.Remove(c)
+			}
 			if err != nil {
+				if x.json {
+					_ = printJSON(map[string]any{"removed": removed})
+				}
 				return err
 			}
-			if err := h.Remove(c); err != nil {
-				return err
-			}
+			removed = append(removed, c.ID)
 			if !x.json {
 				fmt.Printf("removed %s (%d exchanges)\n", c.ID, c.Turns)
 			}
+		}
+		if x.json {
+			return printJSON(map[string]any{"removed": removed})
 		}
 		return nil
 	case "prune":
