@@ -26,10 +26,14 @@ var (
 	chainRunVerbs  = []string{"log", "stop", "resume", "rm"}
 )
 
-// listChains and listRuns list names like listProfiles.
+// Verbs of `wrapi agent` that take a run.
+var agentRunVerbs = []string{"log", "stop", "resume", "rm"}
+
+// listChains, listRuns and listAgents list names like listProfiles.
 const (
 	listChains = `wrapi chain list --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
 	listRuns   = `wrapi chain ps --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
+	listAgents = `wrapi agent ps --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
 )
 
 // listHistory lists the ids of recent conversations in the history.
@@ -54,6 +58,7 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "  if [ \"$COMP_CWORD\" -eq 1 ]; then\n    words=\"%s help\"\n", strings.Join(names, " "))
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = profile ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(profileNameVerbs, "|"), listProfiles)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = chain ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n      %s) words=$(%s) ;;\n", strings.Join(chainNameVerbs, "|"), listChains, strings.Join(chainRunVerbs, "|"), listRuns)
+		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = agent ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(agentRunVerbs, "|"), listAgents)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = prompt ] && [ \"${COMP_WORDS[2]}\" = show ]; then\n    words=$(%s)\n", listPrompts)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -ge 3 ] && [ \"${COMP_WORDS[1]}\" = history ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n    esac\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 2 ]; then\n    case ${COMP_WORDS[1]} in\n      help) words=\"%s\" ;;\n", strings.Join(names, " "))
@@ -77,6 +82,7 @@ func completion(shell string) (string, error) {
 		}{{chainNameVerbs, listChains}, {chainRunVerbs, listRuns}} {
 			fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == chain && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(v.verbs, "|"), v.list)
 		}
+		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == agent && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(agentRunVerbs, "|"), listAgents)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == prompt && $words[3] == show ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listPrompts)
 		fmt.Fprintf(&b, "  if (( CURRENT >= 4 )) && [[ $words[2] == history && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		b.WriteString("  if (( CURRENT == 3 )); then\n    case $words[2] in\n")
@@ -109,6 +115,8 @@ func completion(shell string) (string, error) {
 		}{{chainNameVerbs, "__wrapi_chains"}, {chainRunVerbs, "__wrapi_runs"}} {
 			fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from chain; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from %s' -f -a '(%s)'\n", strings.Join(v.verbs, " "), v.list)
 		}
+		fmt.Fprintf(&b, "function __wrapi_agents\n  %s\nend\n", listAgents)
+		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from agent; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from %s' -f -a '(__wrapi_agents)'\n", strings.Join(agentRunVerbs, " "))
 	default:
 		return "", usageError("usage: wrapi completion bash|zsh|fish")
 	}

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -28,25 +31,87 @@ type Switcher interface {
 	Switch(ctx context.Context, err error) bool
 }
 
+// Optional abilities of a Model.
+type (
+	// turnLimiter tells after how many messages the site's answers get
+	// worse (0: unknown).
+	turnLimiter interface{ MaxTurns() int }
+	// rewinder goes back to the first of its sites, after they all refused.
+	rewinder interface {
+		Rewind(ctx context.Context) error
+	}
+	// prompter tells the longest message its sites take (0: unknown).
+	prompter interface{ MaxPrompt() int }
+	closer   interface{ Close(keep bool) }
+)
+
 // Event reports progress.
 type Event struct {
-	Type   string  `json:"type"` // action | result | note | done
-	Step   int     `json:"step"`
-	Action *Action `json:"action,omitempty"`
-	OK     bool    `json:"ok"`
-	Text   string  `json:"text,omitempty"`
-	Reply  string  `json:"reply,omitempty"` // the unusable reply of a note
+	Time   time.Time `json:"time"`
+	Type   string    `json:"type"` // action | result | note | wait | handover | done | session
+	Step   int       `json:"step"`
+	Depth  int       `json:"depth,omitempty"` // of a helper (@delegate)
+	Action *Action   `json:"action,omitempty"`
+	OK     bool      `json:"ok"`
+	Text   string    `json:"text,omitempty"`
+	Reply  string    `json:"reply,omitempty"` // the unusable reply of a note
+	// Session is the conversation of a "session" event, which the program
+	// around the agent reports.
+	Session string `json:"session,omitempty"`
+}
+
+// State is what a task needs to go on in another conversation or after a
+// restart of the program.
+type State struct {
+	Task    string   `json:"task"`
+	Step    int      `json:"step"`  // replies of the model so far
+	Chats   int      `json:"chats"` // conversations begun
+	Plan    string   `json:"plan,omitempty"`
+	Notes   string   `json:"notes,omitempty"`
+	Log     []string `json:"log,omitempty"`     // actions carried out, the latest ones
+	Touched []string `json:"touched,omitempty"` // files written or edited
+	// Pending holds the results of the latest actions, for a hand-over.
+	Pending string `json:"pending,omitempty"`
+	Summary string `json:"summary,omitempty"` // once done
 }
 
 // Agent works on one task.
 type Agent struct {
 	Model     Model
 	Work      *Workspace
-	MaxSteps  int // model replies
+	MaxSteps  int // model replies; 0: no limit
 	MaxPrompt int // characters per message
-	OnEvent   func(Event)
+	// Turns is how many messages a conversation takes before the agent
+	// begins a new one with a hand-over: 0 the site's own number (or
+	// DefaultTurns), below 0 never.
+	Turns   int
+	OnEvent func(Event)
+	// Save stores the state after every step, so that the task can go on
+	// after a crash (see Resume). An error ends the run.
+	Save func(State) error
+	// Keep mirrors the plan and the notes to files (plan.md, notes.md)
+	// where the user can read them; nil: they are kept in the state only.
+	Keep func(name, text string) error
+	// Open begins a conversation for @ask and @delegate on a site or list of
+	// sites ("": the choice of the run); nil: those actions are not offered.
+	Open func(ctx context.Context, driver string) (Model, error)
+	// Sites are those Open takes by name, for the intro.
+	Sites []string
+	// Depth is that of a helper; MaxDepth limits helpers of helpers
+	// (default 3).
+	Depth, MaxDepth int
+	// Passing tells refusals that pass with time (limits, sites that are
+	// down) and the wait the site asked for (0: unknown). nil: the run ends
+	// when every site refused.
+	Passing func(err error) (wait time.Duration, ok bool)
+	// Patience is how long to wait in all for sites that refuse; 0: no
+	// limit.
+	Patience time.Duration
+	// Sleep waits; tests replace it.
+	Sleep func(ctx context.Context, d time.Duration) error
 
-	log []string // actions carried out so far
+	st    State
+	turns int // messages in the current conversation
 }
 
 var (
@@ -54,45 +119,89 @@ var (
 	ErrSteps = errors.New("step limit reached")
 	// ErrConfused means the model does not follow the protocol.
 	ErrConfused = errors.New("the model does not follow the protocol")
+	// ErrFull means that the site takes no more messages in this
+	// conversation; a new one may go on.
+	ErrFull = errors.New("the conversation is too long to go on")
 )
 
 const (
+	// DefaultTurns is the length of a conversation on sites that do not say.
+	DefaultTurns = 20
+	// DefaultDepth limits helpers of helpers.
+	DefaultDepth = 3
+	// helperSteps is the step limit of a helper.
+	helperSteps = 40
+	// Waits between attempts while sites refuse: the first one, doubled
+	// each time up to the longest.
+	FirstBackoff   = 30 * time.Second
+	LongestBackoff = 30 * time.Minute
+
 	// Unusable replies in a row: one is worth a reminder, after two the
 	// conversation is stuck (web search, refusals) and starts over.
 	restartAfter = 2
 	maxConfused  = 4
-	askAgain     = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run or @done."
+	keptLog      = 200   // actions kept in the state
+	keptNotes    = 20000 // UTF-16 units of notes kept
+	askAgain     = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note or @done."
 	nextAction   = "Reply only with the next action in a fenced code block, or @done when the task is finished and checked."
 )
 
 // Run works on the task until the model reports it done and returns its
 // summary.
 func (a *Agent) Run(ctx context.Context, task string) (string, error) {
+	return a.Resume(ctx, State{Task: task})
+}
+
+// Resume goes on with a task from a saved state, in a new conversation that
+// gets a hand-over; a state without steps starts the task.
+func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 	if a.MaxPrompt < 1 {
 		a.MaxPrompt = 8000
 	}
-	a.log = nil
-	listing, err := a.Work.list(".")
-	if err != nil {
-		return "", err
+	if a.MaxDepth == 0 {
+		a.MaxDepth = DefaultDepth
 	}
-	// Markers such as "[cut]" need a little room.
-	room := a.MaxPrompt - Units(a.intro(task, "")) - 200
+	a.st, a.turns = st, 0
+	room := a.room()
 	if room < 0 {
 		return "", fmt.Errorf("the task is too long: %d characters above what the site takes in one message (put it in a file and name it)", -room)
 	}
-	prompt := a.intro(task, Clip(listing, min(room, 1500)))
-	confused := 0
-	for step := 1; step <= a.MaxSteps; step++ {
-		reply, err := a.Model.Send(ctx, prompt)
+	var prompt string
+	if st.Step == 0 && st.Chats == 0 {
+		listing, err := a.Work.list(".")
 		if err != nil {
-			if s, ok := a.Model.(Switcher); ok && s.Switch(ctx, err) {
-				a.event(Event{Type: "note", Step: step, Text: "moving to another site: " + err.Error()})
-				prompt = a.intro(task, Clip(a.progress(), min(room, 1500)))
-				continue
-			}
 			return "", err
 		}
+		prompt = a.intro(st.Task, Clip(listing, min(room, 1500)), "")
+	} else {
+		prompt = a.handover("the run was interrupted and goes on in a new chat")
+	}
+	a.st.Chats++
+	confused := 0
+	backoff, waited := FirstBackoff, time.Duration(0)
+	for a.MaxSteps <= 0 || a.st.Step < a.MaxSteps {
+		if limit := a.turnLimit(); limit > 0 && a.turns >= limit {
+			if err := a.renew(ctx, fmt.Sprintf("the chat reached %d messages", limit)); err != nil {
+				return "", err
+			}
+			prompt = a.handover(fmt.Sprintf("the earlier chat reached %d messages and answers get worse in long chats", limit))
+		}
+		reply, err := a.Model.Send(ctx, prompt)
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", err
+			}
+			why, err := a.recover(ctx, err, &backoff, &waited)
+			if err != nil {
+				return "", err
+			}
+			prompt = a.handover(why)
+			continue
+		}
+		a.turns++
+		backoff, waited = FirstBackoff, 0
+		a.st.Step++
+		step := a.st.Step
 		actions, cut := parse(reply.Text)
 		problem := ""
 		switch {
@@ -108,24 +217,190 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 			a.event(Event{Type: "note", Step: step, Text: problem, Reply: reply.Text})
 			prompt = problem
 			if confused == restartAfter && !reply.Partial && !cut {
-				if err := a.Model.Restart(ctx); err != nil {
+				if err := a.renew(ctx, "the chat is stuck"); err != nil {
 					return "", err
 				}
-				prompt = a.intro(task, Clip(a.progress(), min(room, 1500)))
+				prompt = a.handover("the earlier chat got stuck")
+			}
+			if err := a.save(); err != nil {
+				return "", err
 			}
 			continue
 		}
 		confused = 0
 		if len(actions) == 1 && actions[0].Tool == "done" {
-			summary := strings.TrimSpace(actions[0].Body)
-			a.event(Event{Type: "done", Step: step, OK: true, Text: summary})
-			return summary, nil
+			a.st.Summary = strings.TrimSpace(actions[0].Body)
+			if err := a.save(); err != nil {
+				return "", err
+			}
+			a.event(Event{Type: "done", Step: step, OK: true, Text: a.st.Summary})
+			return a.st.Summary, nil
 		}
 		if prompt, err = a.carryOut(ctx, step, actions); err != nil {
 			return "", err
 		}
+		a.st.Pending = prompt
+		if err := a.save(); err != nil {
+			return "", err
+		}
 	}
 	return "", fmt.Errorf("%w (%d)", ErrSteps, a.MaxSteps)
+}
+
+// recover deals with a message that did not get through: a new
+// conversation when the site says this one is full, another site, or a
+// wait for the sites to take messages again. It says why a hand-over is
+// needed.
+func (a *Agent) recover(ctx context.Context, err error, backoff, waited *time.Duration) (string, error) {
+	if errors.Is(err, ErrFull) && a.turns > 0 {
+		if err := a.renew(ctx, "the site says the chat is too long"); err != nil {
+			return "", err
+		}
+		return "the site said the earlier chat was too long", nil
+	}
+	if s, ok := a.Model.(Switcher); ok && s.Switch(ctx, err) {
+		a.event(Event{Type: "note", Step: a.st.Step, Text: "moving to another site: " + err.Error()})
+		a.turns = 0
+		a.st.Chats++
+		return "the earlier site refused to go on", nil
+	}
+	for {
+		d, ok := time.Duration(0), false
+		if a.Passing != nil {
+			d, ok = a.Passing(err)
+		}
+		if !ok {
+			return "", err
+		}
+		if d <= 0 {
+			d = *backoff
+		}
+		if a.Patience > 0 && *waited+d > a.Patience {
+			return "", fmt.Errorf("%w (gave up after waiting %s)", err, waited.Round(time.Second))
+		}
+		a.event(Event{Type: "wait", Step: a.st.Step, Text: fmt.Sprintf("%s: %v", d.Round(time.Second), err)})
+		if err := a.sleep(ctx, d); err != nil {
+			return "", err
+		}
+		*waited += d
+		*backoff = min(*backoff*2, LongestBackoff)
+		r, ok := a.Model.(rewinder)
+		if !ok {
+			if err := a.Model.Restart(ctx); err != nil {
+				return "", err
+			}
+			break
+		}
+		if err = r.Rewind(ctx); err == nil {
+			break
+		}
+	}
+	a.turns = 0
+	a.st.Chats++
+	return "the sites refused for a while", nil
+}
+
+// renew begins a new conversation on the same site.
+func (a *Agent) renew(ctx context.Context, why string) error {
+	if err := a.Model.Restart(ctx); err != nil {
+		return err
+	}
+	a.turns = 0
+	a.st.Chats++
+	a.event(Event{Type: "handover", Step: a.st.Step, OK: true, Text: "new chat: " + why})
+	return nil
+}
+
+func (a *Agent) turnLimit() int {
+	switch {
+	case a.Turns > 0:
+		return a.Turns
+	case a.Turns < 0:
+		return 0
+	}
+	if t, ok := a.Model.(turnLimiter); ok && t.MaxTurns() > 0 {
+		return t.MaxTurns()
+	}
+	return DefaultTurns
+}
+
+func (a *Agent) sleep(ctx context.Context, d time.Duration) error {
+	if a.Sleep != nil {
+		return a.Sleep(ctx, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *Agent) save() error {
+	if a.Save == nil {
+		return nil
+	}
+	if err := a.Save(a.st); err != nil {
+		return fmt.Errorf("saving the state of the run: %w", err)
+	}
+	return nil
+}
+
+// room is what a message has left beside the protocol and the task.
+// Markers such as "[cut]" need a little room.
+func (a *Agent) room() int { return a.MaxPrompt - Units(a.intro(a.st.Task, "", "")) - 300 }
+
+// handover tells a new conversation where the task stands. It fits one
+// message: each part gets a share of the room, the results of the last
+// actions the rest.
+func (a *Agent) handover(why string) string {
+	room := a.room()
+	var b strings.Builder
+	fmt.Fprintf(&b, "This task continues earlier work (%s). Your plan, your notes and what was done so far follow; check the files rather than trusting them.\n", why)
+	if a.st.Plan != "" {
+		b.WriteString("YOUR PLAN:\n" + Clip(a.st.Plan, room/5) + "\n")
+	}
+	if a.st.Notes != "" {
+		b.WriteString("YOUR NOTES (latest last):\n" + keepEnd(a.st.Notes, room/6) + "\n")
+	}
+	if n := len(a.st.Log); n > 0 {
+		b.WriteString("ALREADY DONE: " + keepEnd(strings.Join(a.st.Log[max(0, n-40):], "; "), room/6) + "\n")
+	}
+	if len(a.st.Touched) > 0 {
+		b.WriteString("FILES CHANGED: " + Clip(strings.Join(a.st.Touched, ", "), room/12) + "\n")
+	}
+	more := b.String()
+	rest := room - Units(more)
+	listing, _ := a.Work.list(".")
+	listing = Clip(listing, max(min(rest/3, 1500), 100))
+	rest -= Units(listing)
+	end := "\nReply with your next action."
+	if a.st.Pending != "" {
+		end = "\nRESULTS OF YOUR LAST ACTIONS:\n" + Clip(a.st.Pending, max(rest-40, 100))
+	}
+	return a.intro(a.st.Task, listing, more) + end
+}
+
+// keepEnd shortens text to n units, keeping its end: the latest notes count.
+func keepEnd(s string, n int) string {
+	if Units(s) <= n {
+		return s
+	}
+	const mark = "[… earlier part cut …] "
+	n = max(n-Units(mark), 1)
+	start := len(s)
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:start])
+		u := Units(string(r))
+		if n < u {
+			break
+		}
+		n -= u
+		start -= size
+	}
+	return mark + s[start:]
 }
 
 // carryOut runs the actions of one reply and builds the message with their
@@ -140,7 +415,7 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 			continue
 		}
 		a.event(Event{Type: "action", Step: step, Action: &actions[i]})
-		text, err := a.Work.Do(ctx, act)
+		text, err := a.do(ctx, act)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -151,7 +426,10 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 		} else {
 			head += " OK"
 		}
-		a.log = append(a.log, head)
+		a.st.Log = append(a.st.Log, head)
+		if n := len(a.st.Log); n > keptLog {
+			a.st.Log = a.st.Log[n-keptLog:]
+		}
 		a.event(Event{Type: "result", Step: step, OK: err == nil, Text: text})
 		results = append(results, result{head, text})
 		if err != nil {
@@ -174,19 +452,161 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 	return b.String() + note + nextAction, nil
 }
 
-// progress tells a new conversation what the previous one did.
-func (a *Agent) progress() string {
-	listing, _ := a.Work.list(".")
-	if len(a.log) == 0 {
-		return listing
+// do carries out one action: those on the directory through the
+// workspace, the others here.
+func (a *Agent) do(ctx context.Context, act Action) (string, error) {
+	switch act.Tool {
+	case "plan":
+		return a.plan(act.Body)
+	case "note":
+		return a.note(act.Body)
+	case "ask":
+		return a.ask(ctx, act.Arg, act.Body)
+	case "delegate":
+		return a.delegate(ctx, act.Arg, act.Body)
 	}
-	return listing + "\nAlready carried out in this task (check the files): " + strings.Join(a.log[max(0, len(a.log)-20):], "; ")
+	text, err := a.Work.Do(ctx, act)
+	if err == nil && (act.Tool == "write" || act.Tool == "edit") {
+		a.touch(filepath.ToSlash(filepath.Clean(act.Arg)))
+	}
+	return text, err
+}
+
+func (a *Agent) touch(paths ...string) {
+	for _, p := range paths {
+		for i, q := range a.st.Touched {
+			if q == p {
+				a.st.Touched = append(a.st.Touched[:i], a.st.Touched[i+1:]...)
+				break
+			}
+		}
+		a.st.Touched = append(a.st.Touched, p)
+	}
+	if n := len(a.st.Touched); n > keptLog {
+		a.st.Touched = a.st.Touched[n-keptLog:]
+	}
+}
+
+var (
+	openItem = regexp.MustCompile(`(?m)^\s*(?:[-*+]|\d+[.)])\s+\[ \]`)
+	doneItem = regexp.MustCompile(`(?m)^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]`)
+)
+
+// OpenItems counts the unchecked items of a plan.
+func OpenItems(plan string) int { return len(openItem.FindAllStringIndex(plan, -1)) }
+
+func (a *Agent) plan(body string) (string, error) {
+	plan := strings.TrimSpace(body)
+	if plan == "" {
+		return "", errors.New("the body is empty: send the whole checklist")
+	}
+	a.st.Plan = plan
+	a.keep("plan.md", plan)
+	return fmt.Sprintf("plan saved: %d open, %d done", OpenItems(plan), len(doneItem.FindAllStringIndex(plan, -1))), nil
+}
+
+func (a *Agent) note(body string) (string, error) {
+	text := strings.TrimSpace(body)
+	if text == "" {
+		return "", errors.New("the body is empty")
+	}
+	if a.st.Notes != "" {
+		text = a.st.Notes + "\n\n" + text
+	}
+	a.st.Notes = keepEnd(text, keptNotes)
+	a.keep("notes.md", a.st.Notes)
+	return "noted", nil
+}
+
+func (a *Agent) keep(name, text string) {
+	if a.Keep == nil {
+		return
+	}
+	if err := a.Keep(name, text); err != nil {
+		a.event(Event{Type: "note", Step: a.st.Step, Text: "could not keep " + name + ": " + err.Error()})
+	}
+}
+
+// open begins a conversation for a question or a helper.
+func (a *Agent) open(ctx context.Context, tool, driver string) (Model, error) {
+	if a.Open == nil {
+		return nil, fmt.Errorf("@%s is not available in this run", tool)
+	}
+	return a.Open(ctx, driver)
+}
+
+func closeModel(m Model) {
+	if c, ok := m.(closer); ok {
+		c.Close(false)
+	}
+}
+
+// ask puts a plain question to another conversation, without the protocol.
+func (a *Agent) ask(ctx context.Context, driver, question string) (string, error) {
+	if question = strings.TrimSpace(question); question == "" {
+		return "", errors.New("the body is empty: write the question")
+	}
+	m, err := a.open(ctx, "ask", driver)
+	if err != nil {
+		return "", err
+	}
+	defer closeModel(m)
+	for {
+		reply, err := m.Send(ctx, question)
+		if err == nil {
+			return reply.Text, nil
+		}
+		if s, ok := m.(Switcher); !ok || ctx.Err() != nil || !s.Switch(ctx, err) {
+			return "", err
+		}
+	}
+}
+
+// delegate hands a subtask to a helper in a conversation of its own.
+func (a *Agent) delegate(ctx context.Context, driver, task string) (string, error) {
+	if task = strings.TrimSpace(task); task == "" {
+		return "", errors.New("the body is empty: write the subtask")
+	}
+	if a.Depth >= a.MaxDepth {
+		return "", fmt.Errorf("helpers may not go deeper than %d levels; do it yourself", a.MaxDepth)
+	}
+	m, err := a.open(ctx, "delegate", driver)
+	if err != nil {
+		return "", err
+	}
+	defer closeModel(m)
+	limit := a.MaxPrompt
+	if p, ok := m.(prompter); ok && p.MaxPrompt() > 0 {
+		limit = p.MaxPrompt()
+	}
+	steps := a.MaxSteps
+	if steps <= 0 || steps > helperSteps {
+		steps = helperSteps
+	}
+	helper := &Agent{
+		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns,
+		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
+		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent,
+	}
+	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)
+	a.touch(helper.st.Touched...)
+	if err != nil {
+		return "", fmt.Errorf("the helper did not finish: %w", err)
+	}
+	return "The helper reports: " + summary, nil
 }
 
 func (a *Agent) event(e Event) {
-	if a.OnEvent != nil {
-		a.OnEvent(e)
+	if a.OnEvent == nil {
+		return
 	}
+	if e.Time.IsZero() {
+		e.Time = time.Now()
+	}
+	if e.Depth == 0 {
+		e.Depth = a.Depth
+	}
+	a.OnEvent(e)
 }
 
 // Units counts UTF-16 code units, which is how browsers limit input.

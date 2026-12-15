@@ -26,8 +26,13 @@ type Client struct {
 type Error struct {
 	Status     int
 	Msg        string
+	Code       string        // tells errors of one status apart, e.g. CodeChatFull
 	RetryAfter time.Duration // 0: the server did not say
 }
+
+// CodeChatFull: the site will not take more in this conversation; a new
+// one may go on.
+const CodeChatFull = "chat_full"
 
 func (e *Error) Error() string { return e.Msg }
 
@@ -68,7 +73,8 @@ func (c *Client) Do(ctx context.Context, method, path string, body any) (*http.R
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	out := &Error{Status: resp.StatusCode, Msg: errorText(raw)}
+	out := &Error{Status: resp.StatusCode}
+	out.Msg, out.Code = errorText(raw)
 	if out.Msg == "" {
 		out.Msg = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(raw))
 	}
@@ -79,20 +85,23 @@ func (c *Client) Do(ctx context.Context, method, path string, body any) (*http.R
 }
 
 // errorText reads both error shapes of the server.
-func errorText(raw []byte) string {
+func errorText(raw []byte) (msg, code string) {
 	var plain struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
 	}
 	if json.Unmarshal(raw, &plain) == nil {
-		return plain.Error
+		return plain.Error, plain.Code
 	}
 	var openAI struct {
 		Error struct {
 			Message string `json:"message"`
+			Code    any    `json:"code"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(raw, &openAI)
-	return openAI.Error.Message
+	code, _ = openAI.Error.Code.(string)
+	return openAI.Error.Message, code
 }
 
 // Call performs an API call and decodes the reply into out (nil: ignored).
@@ -148,6 +157,7 @@ type Driver struct {
 	Default   bool     `json:"default"`
 	LoginURL  string   `json:"login_url"`
 	MaxPrompt int      `json:"max_prompt"`
+	MaxTurns  int      `json:"max_turns,omitempty"`
 	Opener    string   `json:"opener"`
 	SingleTab bool     `json:"single_tab"`
 	Status    string   `json:"status"`     // ok | cooling | "" (not used yet)

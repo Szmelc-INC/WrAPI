@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -620,6 +621,9 @@ func (r *run) finish(mode string) (*Answer, error) {
 	if re := r.spec.Unavailable; re != nil && re.MatchString(a.Answer) {
 		return nil, fmt.Errorf("%s: %w: %s", r.spec.Label, ErrUnavailable, a.Answer)
 	}
+	if chatFull(r.spec, mode, a.Answer) {
+		return nil, fmt.Errorf("%s: %w: %s", r.spec.Label, ErrChatFull, a.Answer)
+	}
 	if re := r.spec.Declined; re != nil && re.MatchString(a.Answer) {
 		return nil, fmt.Errorf("%s: %w (it showed web results instead of an answer)", r.spec.Label, ErrDeclined)
 	}
@@ -876,4 +880,20 @@ func toFloat(v any) float64 {
 		return float64(x)
 	}
 	return 0
+}
+
+// fullRE is how sites commonly say that a conversation cannot go on. Only
+// short answers are checked against it: a long one is an answer.
+var fullRE = regexp.MustCompile(`(?i)\b(?:this|the|your) (?:conversation|chat|thread) (?:is|has (?:gotten|become|grown)|got) too long|\b(?:reached|hit|exceeded) the (?:maximum|max) (?:length|size|number of messages) (?:of|for|in) (?:this|the) (?:conversation|chat)|\bstart a new (?:chat|conversation) to continue`)
+
+// chatFull reports whether an answer says that the conversation is full;
+// a new one cannot be.
+func chatFull(spec *driver.Spec, mode, answer string) bool {
+	if mode == Fresh {
+		return false
+	}
+	if spec.Full != nil && spec.Full.MatchString(answer) {
+		return true
+	}
+	return len(answer) < 400 && fullRE.MatchString(answer)
 }

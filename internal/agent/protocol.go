@@ -30,7 +30,12 @@ var (
 var tools = map[string]bool{
 	"list": false, "read": false, "search": false,
 	"write": true, "edit": true, "run": true, "done": true,
+	"plan": true, "note": true, "ask": true, "delegate": true,
 }
+
+// inline are the tools whose body may stand on the action line:
+// "@run make test" is as clear as a body.
+var inline = map[string]bool{"run": true, "done": true, "plan": true, "note": true, "ask": true, "delegate": true}
 
 // parse extracts the actions of a reply. A block that never closes was cut
 // off; carrying out half a file would be worse than asking again.
@@ -99,9 +104,12 @@ func parseAction(block []string) (Action, bool) {
 	a := Action{Tool: m[1], Arg: strings.Trim(m[2], "\"'`")}
 	if tools[a.Tool] {
 		a.Body = innerFence.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
-		// "@run make test" is as clear as a body.
-		if a.Body == "" && (a.Tool == "run" || a.Tool == "done") {
+		switch {
+		case a.Body == "" && inline[a.Tool]:
 			a.Body, a.Arg = m[2], ""
+		case (a.Tool == "ask" || a.Tool == "delegate") && strings.ContainsAny(a.Arg, " \t"):
+			// Site names have no spaces: the question begins on the line.
+			a.Body, a.Arg = m[2]+"\n"+a.Body, ""
 		}
 	}
 	return a, true
@@ -149,7 +157,7 @@ func parseEdit(body string) ([]replacement, error) {
 
 // intro explains the protocol. It must stay well below the smallest prompt
 // limit of the drivers.
-func (a *Agent) intro(task, listing string) string {
+func (a *Agent) intro(task, listing, more string) string {
 	var b strings.Builder
 	b.WriteString(`NEW TASK. Any earlier task in this chat is over; do not search the web.
 You work on a directory through a script. You see and change it only through actions. Reply with one fenced code block per action and no other text. The first line inside the block is the action, the following lines are its raw body:
@@ -169,16 +177,28 @@ You work on a directory through a script. You see and change it only through act
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString("@plan - body: your checklist for the task, one line \"- [ ] step\" each, \"- [x] step\" when done; replaces the plan\n")
+	b.WriteString("@note - body: a note to keep (findings, decisions, what is left)\n")
+	if a.Open != nil {
+		b.WriteString("@ask SITE - body: a question for another AI, without this protocol (second opinion, research); SITE is optional\n")
+		if a.Depth < a.MaxDepth || a.MaxDepth == 0 {
+			b.WriteString("@delegate SITE - body: a self-contained subtask for a helper agent on the same directory; you get its summary; SITE is optional\n")
+		}
+		if len(a.Sites) > 0 {
+			b.WriteString("SITE is one of: " + strings.Join(a.Sites, ", ") + "\n")
+		}
+	}
 	b.WriteString("@done - body: summary for the user, only after you checked the work\nExample of a reply:\n")
 	if a.Work.ReadOnly {
 		b.WriteString("```text\n@read src/main.py 1-40\n```\n")
 	} else {
 		b.WriteString("```text\n@edit src/main.py\n<<<<\nx = 1\n====\nx = 2\n>>>>\n```\n")
 	}
-	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks.\n")
+	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks. Begin a long task with @plan and keep it current: the chat may be renewed, plan and notes are carried over.\n")
 	if listing != "" {
 		b.WriteString("The directory now:\n" + listing + "\n")
 	}
+	b.WriteString(more)
 	b.WriteString("TASK: " + task)
 	return b.String()
 }

@@ -762,11 +762,11 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func respondErr(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
+	status, code := http.StatusInternalServerError, ""
 	var api *client.Error // from a step of a chain
 	switch {
 	case errors.As(err, &api):
-		status = api.Status
+		status, code = api.Status, api.Code
 	case errors.Is(err, engine.ErrBlocked):
 		status = http.StatusForbidden
 	case errors.Is(err, engine.ErrLoggedOut):
@@ -779,6 +779,9 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusTooManyRequests
 	case errors.Is(err, engine.ErrTooLong):
 		status = http.StatusRequestEntityTooLarge
+	case errors.Is(err, engine.ErrChatFull):
+		// Not 413: another site would not help, a new conversation does.
+		status, code = http.StatusUnprocessableEntity, client.CodeChatFull
 	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrDeclined):
 		status = http.StatusBadGateway
 	case errors.Is(err, engine.ErrBadMode):
@@ -795,10 +798,13 @@ func respondErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &cooling) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(cooling.wait.Seconds())+1))
 	}
-	respondError(w, status, err.Error())
+	respondCode(w, status, code, err.Error())
 }
 
-func respondError(w http.ResponseWriter, status int, msg string) {
+func respondError(w http.ResponseWriter, status int, msg string) { respondCode(w, status, "", msg) }
+
+// respondCode reports an error; code tells errors of one status apart.
+func respondCode(w http.ResponseWriter, status int, code, msg string) {
 	if _, ok := w.(openAIWriter); ok {
 		kind := "wrapi_error"
 		switch {
@@ -807,7 +813,15 @@ func respondError(w http.ResponseWriter, status int, msg string) {
 		case status < 500:
 			kind = "invalid_request_error"
 		}
-		respondJSON(w, status, map[string]any{"error": map[string]any{"message": msg, "type": kind, "param": nil, "code": status}})
+		var c any = status
+		if code != "" {
+			c = code
+		}
+		respondJSON(w, status, map[string]any{"error": map[string]any{"message": msg, "type": kind, "param": nil, "code": c}})
+		return
+	}
+	if code != "" {
+		respondJSON(w, status, map[string]string{"error": msg, "code": code})
 		return
 	}
 	respondJSON(w, status, map[string]string{"error": msg})

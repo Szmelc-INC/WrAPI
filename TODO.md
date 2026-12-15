@@ -73,23 +73,23 @@ the role and the format, so that any site can take on a role we assign.
 Chains already have endless rounds, resume after a reboot, stuck detection
 and patience. The agent gets what chains cannot do for it:
 
-- [ ] `-steps 0` and `-timeout 0`: no limit.
-- [ ] A new conversation every N turns (`-turns`, default by site) or when
+- [x] `-steps 0` and `-timeout 0`: no limit.
+- [x] A new conversation every N turns (`-turns`, default by site) or when
       the site says the chat is too long, with a hand-over: task, plan, notes,
       what was done, the files touched. Web chats get worse as they grow.
-- [ ] `@plan` (a checklist the model keeps) and `@note` (its notes), kept by
+- [x] `@plan` (a checklist the model keeps) and `@note` (its notes), kept by
       the harness in `.wrapi/agent/<run>/` of the directory and sent with
       every hand-over.
-- [ ] Runs saved after every step (`~/.local/state/wrapi/agents/`):
+- [x] Runs saved after every step (`~/.local/state/wrapi/agents/`):
       `wrapi agent ps|log|resume|stop`, `wrapi agent start` in the background
       as a systemd unit, resumed after a reboot like chains.
-- [ ] `@delegate TASK`: a sub-agent in a fresh conversation, possibly on
+- [x] `@delegate TASK`: a sub-agent in a fresh conversation, possibly on
       another site, returns its summary; depth limit (`-depth`, 3).
-- [ ] `@ask QUESTION`: a plain question to another site without the protocol
+- [x] `@ask QUESTION`: a plain question to another site without the protocol
       (second opinion, research).
-- [ ] Patience as in chains: sites that refuse are waited for instead of
+- [x] Patience as in chains: sites that refuse are waited for instead of
       ending the run.
-- [ ] Bundled chain `solve`: plan, then an agent for each open item, check,
+- [x] Bundled chain `solve`: plan, then an agent for each open item, check,
       update the plan; `rounds: forever` until the plan is done.
 
 ## 4. Big inputs: attachments and chunking

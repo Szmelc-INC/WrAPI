@@ -112,11 +112,9 @@ var (
 )
 
 const (
-	memoryLimit    = 6000 // UTF-16 units kept for {{memory}}
-	defaultPrompt  = 8000
-	firstBackoff   = 30 * time.Second
-	longestBackoff = 30 * time.Minute
-	longestChat    = 20 // messages before a conversation starts over
+	memoryLimit   = 6000 // UTF-16 units kept for {{memory}}
+	defaultPrompt = 8000
+	longestChat   = 20 // messages before a conversation starts over
 )
 
 // Start runs c from the beginning.
@@ -602,12 +600,23 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 		return "", err
 	}
 	prompt := full
+	renewed := false
 	for try := 1; ; {
 		if err := r.count(); err != nil {
 			return "", err
 		}
 		reply, err := chat.Send(ctx, prompt)
 		r.used(c, f, label, chat)
+		if errors.Is(err, agent.ErrFull) && !renewed {
+			// The site takes no more in this conversation: a new one.
+			renewed = true
+			if err := chat.Restart(ctx); err != nil {
+				return "", err
+			}
+			r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: "new conversation: " + err.Error()})
+			prompt = full
+			continue
+		}
 		if err != nil {
 			from := chat.Driver()
 			if !chat.Switch(ctx, err) {
@@ -639,18 +648,14 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 
 // patiently repeats an attempt while it fails for reasons that pass.
 func (r *Runner) patiently(ctx context.Context, c *Chain, f *Frame, label string, attempt func() error) error {
-	backoff := firstBackoff
+	backoff := client.FirstBackoff
 	waited := time.Duration(0)
 	for {
 		err := attempt()
-		if err == nil || ctx.Err() != nil || !passing(err) {
+		if err == nil || ctx.Err() != nil || !client.Passing(err) {
 			return err
 		}
-		d := backoff
-		var api *client.Error
-		if errors.As(err, &api) && api.RetryAfter > 0 {
-			d = api.RetryAfter
-		}
+		d := client.RetryAfter(err, backoff)
 		if r.Patience > 0 && waited+d > r.Patience {
 			return fmt.Errorf("%w (gave up after waiting %s)", err, waited)
 		}
@@ -659,21 +664,8 @@ func (r *Runner) patiently(ctx context.Context, c *Chain, f *Frame, label string
 			return err
 		}
 		waited += d
-		backoff = min(backoff*2, longestBackoff)
+		backoff = min(backoff*2, client.LongestBackoff)
 	}
-}
-
-// passing reports whether waiting may help: limits, sites and servers that
-// are down, a chat that another run uses. A missing login needs a human.
-func passing(err error) bool {
-	if errors.Is(err, client.ErrUnreachable) || errors.Is(err, client.ErrBusy) {
-		return true
-	}
-	var api *client.Error
-	if !errors.As(err, &api) {
-		return false
-	}
-	return client.Unusable(err) && api.Status != 401 && api.Status != 413
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

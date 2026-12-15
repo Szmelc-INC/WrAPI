@@ -64,7 +64,7 @@ func commands() []command {
 		{gTalk, "chat", "", "interactive chat over one conversation", chatCmd, nil, false},
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
-		{gTalk, "agent", "TASK…", "let the AI work on a directory: read, edit and run things (`-` reads stdin)", agentCmd, nil, true},
+		{gTalk, "agent", "[VERB] TASK…", "let the AI work on a directory: read, edit and run things, for as long as it takes (see `wrapi agent --help`)", agentCmd, agentVerbs, true},
 		{gTalk, "prompt", "[VERB] …", "system, role, context and task prompts: list | show | compose | new | path | check", promptCmd, promptVerbs, false},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
@@ -304,6 +304,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "chain" {
 		chainHelp(w)
+	}
+	if x.cmd.name == "agent" {
+		agentHelp(w)
 	}
 	if x.cmd.name == "daemon" {
 		daemonHelp(w)

@@ -72,9 +72,17 @@ jq -r 'select(.type=="done").text' "${TMPDIR:-/tmp}/wrapi-agent.jsonl"
 ```
 
 Use `-read-only` for analysis, `-steps N` and `-timeout` to bound it. Exit
-status: `0` done, `3` limit reached, `4` the model broke the protocol. Give it
-a copy or a branch for risky work, and review `git diff` afterwards like a
-pull request from a stranger.
+status: `0` done, `3` limit reached or stopped, `4` the model broke the
+protocol. Give it a copy or a branch for risky work, and review `git diff`
+afterwards like a pull request from a stranger.
+
+Long jobs: `wrapi agent start -C "$PWD" -steps 0 "TASK"` runs it as a service
+without limits, saved after every step; it renews its chat with a hand-over
+of its plan and notes, waits out sites that refuse, and survives crashes and
+reboots. Follow it with `wrapi agent ps` and `wrapi agent log ID`, stop it
+with `wrapi agent stop ID`, go on with `wrapi agent resume ID`. Too large for
+one agent: `wrapi chain start solve -C "$PWD" -write "TASK"` (a plan, an agent
+per item, until the plan in `.wrapi/solve/plan.md` is done).
 
 ## Write the brief
 
