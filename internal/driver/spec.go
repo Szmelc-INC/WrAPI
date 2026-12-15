@@ -84,6 +84,16 @@ type Spec struct {
 	DeclinedRE string `json:"declined_re,omitempty"`
 	// Declined is DeclinedRE, compiled (nil: none).
 	Declined *regexp.Regexp `json:"-"`
+	// FullRE matches answers in which the site says that the conversation
+	// is too long to go on; short answers are also checked against a
+	// pattern common to all sites.
+	FullRE string `json:"full_re,omitempty"`
+	// Full is FullRE, compiled (nil: none).
+	Full *regexp.Regexp `json:"-"`
+	// MaxTurns is how many messages a conversation takes before its answers
+	// get worse (0: unknown). Agents begin a new one after this many, with a
+	// hand-over.
+	MaxTurns int `json:"max_turns,omitempty"`
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.
 	Opener string `json:"opener,omitempty"`

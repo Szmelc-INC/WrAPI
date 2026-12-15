@@ -51,6 +51,9 @@ var (
 	ErrUnavailable = errors.New("the AI is not available right now")
 	// ErrDeclined means the AI would not answer this prompt; the site is fine.
 	ErrDeclined = errors.New("the AI declined this prompt")
+	// ErrChatFull means the site will not take more in this conversation;
+	// a new one may go on.
+	ErrChatFull = errors.New("the conversation is too long to go on")
 	// ErrBadMode marks unknown window modes.
 	ErrBadMode = errors.New("invalid mode")
 	// ErrStopped is returned while the browser was stopped on purpose.

@@ -124,6 +124,16 @@ func Parse(b []byte) (*Spec, error) {
 		}
 		s.Declined = re
 	}
+	if s.FullRE != "" {
+		re, err := regexp.Compile(s.FullRE)
+		if err != nil {
+			return nil, fmt.Errorf("full_re: %w", err)
+		}
+		s.Full = re
+	}
+	if s.MaxTurns < 0 {
+		return nil, errors.New("max_turns must not be negative")
+	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50
 	}
@@ -156,7 +166,7 @@ func (r *Registry) List() []map[string]any {
 		out = append(out, map[string]any{
 			"id": s.ID, "label": s.Label, "default": id == r.defaultID,
 			"login_url": s.LoginURL, "login_hint": s.LoginHint,
-			"max_prompt": s.Followup.MaxChars, "opener": s.Opener, "single_tab": s.SingleTab,
+			"max_prompt": s.Followup.MaxChars, "max_turns": s.MaxTurns, "opener": s.Opener, "single_tab": s.SingleTab,
 		})
 	}
 	return out

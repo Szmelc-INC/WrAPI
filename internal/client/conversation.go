@@ -129,6 +129,18 @@ func (m *Conversation) MaxPrompt() int {
 	return n
 }
 
+// MaxTurns is how many messages a conversation on the site in use takes
+// before its answers get worse (0: unknown).
+func (m *Conversation) MaxTurns() int { return m.drivers[m.at].MaxTurns }
+
+// Rewind goes back to the first site, after they all refused: the next
+// message begins a new conversation there.
+func (m *Conversation) Rewind(ctx context.Context) error {
+	m.drop(ctx)
+	m.at = -1
+	return m.next()
+}
+
 // next moves on to the next driver that is free.
 func (m *Conversation) next() error {
 	m.release()
@@ -184,6 +196,10 @@ func lockDriver(dir, id string) (func(), error) {
 // Send implements agent.Model.
 func (m *Conversation) Send(ctx context.Context, prompt string) (agent.Reply, error) {
 	a, err := m.Ask(ctx, prompt)
+	var api *Error
+	if errors.As(err, &api) && api.Code == CodeChatFull {
+		return agent.Reply{}, fmt.Errorf("%w: %w", agent.ErrFull, err)
+	}
 	if err != nil {
 		return agent.Reply{}, err
 	}
@@ -285,4 +301,34 @@ func (m *Conversation) Close(keep bool) {
 		m.drop(context.Background())
 	}
 	m.release()
+}
+
+// Waits between attempts while sites refuse: the first one, doubled each
+// time up to the longest.
+const (
+	FirstBackoff   = agent.FirstBackoff
+	LongestBackoff = agent.LongestBackoff
+)
+
+// Passing reports whether waiting may help: limits, sites and servers that
+// are down, a chat that another run uses. A missing login needs a human, a
+// message above a site's limit stays too long.
+func Passing(err error) bool {
+	if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrBusy) {
+		return true
+	}
+	var api *Error
+	if !errors.As(err, &api) {
+		return false
+	}
+	return Unusable(err) && api.Status != http.StatusUnauthorized && api.Status != http.StatusRequestEntityTooLarge
+}
+
+// RetryAfter is the wait the server asked for with err, else d.
+func RetryAfter(err error, d time.Duration) time.Duration {
+	var api *Error
+	if errors.As(err, &api) && api.RetryAfter > 0 {
+		return api.RetryAfter
+	}
+	return d
 }
