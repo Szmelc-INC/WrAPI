@@ -753,7 +753,7 @@ How the pieces map to behaviour:
 | `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
 | `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
 | `max_turns` | messages a conversation takes before its answers get worse; `wrapi agent` begins a new one with a hand-over after this many (default 20) |
-| `full_re` | answers that say the chat is too long to go on → HTTP 422 with `"code": "chat_full"`, and agents and chains go on in a new conversation; short answers are also checked against a pattern common to all sites |
+| `full_re` | answers that say the chat is too long to go on → HTTP 422 with `"code": "chat_full"`, and agents and chains go on in a new conversation; short answers of a conversation that has begun are also checked against a pattern common to all sites |
 | `single_tab` | all conversations share one tab (sites that allow only one) |
 | `logged_out_selector` | visible while a human has to log in or accept something → immediate, clear error, also after sending |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |

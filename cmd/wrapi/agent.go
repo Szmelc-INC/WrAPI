@@ -53,7 +53,9 @@ func (d *dirList) Set(v string) error {
 	if err == nil {
 		_, err = os.Stat(abs)
 	}
-	*d = append(*d, abs)
+	if !slices.Contains(*d, abs) { // flags after a verb are read twice
+		*d = append(*d, abs)
+	}
 	return err
 }
 
@@ -257,7 +259,12 @@ func (x *cli) agentExec(id string, quiet bool) error {
 			_ = enc.Encode(map[string]any{"type": "error", "run": id, "text": err.Error()})
 		}
 		if !quiet && !errors.Is(err, agent.ErrConfused) {
-			fmt.Fprintf(os.Stderr, "%s wrapi agent resume %s\n", paintTo(os.Stderr, cDim, "go on with:"), id)
+			hint := "wrapi agent resume " + id
+			if errors.Is(err, agent.ErrSteps) {
+				// Steps count over the whole run.
+				hint = "wrapi agent resume -steps N " + id + "   (N above the steps so far; 0: no limit)"
+			}
+			fmt.Fprintf(os.Stderr, "%s %s\n", paintTo(os.Stderr, cDim, "go on with:"), hint)
 		}
 		return err
 	}
