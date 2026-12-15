@@ -91,7 +91,8 @@ func clipEnv(text string) string { return agent.Clip(text, 1500) }
 
 // background hands a run to a transient systemd service, which starts it
 // again after a crash (not after a failure, see the exit statuses).
-func (x *cli) background(unit, description string, resume ...string) error {
+// hint is the command that runs it in the foreground instead.
+func (x *cli) background(unit, description, hint string, command ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -108,9 +109,9 @@ func (x *cli) background(unit, description string, resume ...string) error {
 			args = append(args, "--setenv="+key)
 		}
 	}
-	args = append(append(args, "--", exe), resume...)
+	args = append(append(args, "--", exe), command...)
 	if out, err := exec.Command("systemd-run", args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("systemd-run: %s (run it in the foreground with: wrapi %s)", firstLine(string(out), err), strings.Join(resume[:2], " ")+" "+resume[len(resume)-1])
+		return fmt.Errorf("systemd-run: %s (run it in the foreground with: %s)", firstLine(string(out), err), hint)
 	}
 	return nil
 }

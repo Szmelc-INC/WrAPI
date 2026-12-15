@@ -523,7 +523,7 @@ func (x *cli) chainBackground(id string) error {
 		return err
 	}
 	unit := "wrapi-chain-" + id
-	if err := x.background(unit, "WRAPI chain "+id, "chain", "resume", "--no-color", "-q", "--addr", x.addr, id); err != nil {
+	if err := x.background(unit, "WRAPI chain "+id, "wrapi chain resume "+id, "chain", "--no-color", "-q", "--addr", x.addr, "resume", id); err != nil {
 		return err
 	}
 	return x.done(map[string]string{"id": id, "unit": unit}, fmt.Sprintf("%s %s  %s", paint(cAccB, "started"), id, paint(cDim, "wrapi chain log -f "+id)))

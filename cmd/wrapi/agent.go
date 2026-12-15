@@ -59,6 +59,25 @@ func (d *dirList) Set(v string) error {
 
 func agentJournal() *agent.Journal { return &agent.Journal{Dir: filepath.Join(stateDir(), "agents")} }
 
+// verbFlags reads the arguments after a verb again: a task is literal
+// text, so its words with dashes stay text, but flags may come right after
+// the verb as well as before it (wrapi agent start -C dir TASK).
+func (x *cli) verbFlags(verbs []string) error {
+	if len(x.args) == 0 || !slices.Contains(verbs, x.args[0]) || slices.Contains(x.raw, "--") {
+		return nil
+	}
+	if err := x.fs.Parse(x.raw); err != nil {
+		return usageError(err.Error())
+	}
+	after := x.fs.Args() // the verb and what follows it
+	x.raw, x.args = after[1:], nil
+	if err := x.parse(); err != nil {
+		return err
+	}
+	x.args = append([]string{after[0]}, x.args...)
+	return nil
+}
+
 // agentVerb tells a verb from the first word of a task: verbs that take a
 // run need its id, the others something to work on.
 func agentVerb(args []string, all bool) (verb string, rest []string) {
@@ -112,6 +131,9 @@ func agentCmd(x *cli) error {
 	bg := x.fs.Bool("bg", false, "resume: in the background")
 	pc := x.promptFlags()
 	if err := x.parse(); err != nil {
+		return err
+	}
+	if err := x.verbFlags(agentVerbs); err != nil {
 		return err
 	}
 	set := map[string]bool{}
@@ -434,7 +456,7 @@ func (x *cli) agentBackground(id string) error {
 		return err
 	}
 	unit := "wrapi-" + id
-	if err := x.background(unit, "WRAPI agent "+id, "agent", "resume", "--no-color", "-q", "--addr", x.addr, id); err != nil {
+	if err := x.background(unit, "WRAPI agent "+id, "wrapi agent resume "+id, "agent", "--no-color", "-q", "--addr", x.addr, "resume", id); err != nil {
 		return err
 	}
 	return x.done(map[string]string{"id": id, "unit": unit}, fmt.Sprintf("%s %s  %s", paint(cAccB, "started"), id, paint(cDim, "wrapi agent log -f "+id)))
@@ -450,7 +472,7 @@ func (x *cli) agentResumeAll() error {
 	for _, s := range list {
 		// Foreground runs ended with their terminal; their user decides.
 		if s.Status == runs.Lost && agentJournal().Background(s.ID) {
-			if err := x.background("wrapi-"+s.ID, "WRAPI agent "+s.ID, "agent", "resume", "--no-color", "-q", "--addr", x.addr, s.ID); err != nil {
+			if err := x.background("wrapi-"+s.ID, "WRAPI agent "+s.ID, "wrapi agent resume "+s.ID, "agent", "--no-color", "-q", "--addr", x.addr, "resume", s.ID); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -563,6 +585,9 @@ func printEventTo(f *os.File, e agent.Event, steps int, dated bool) {
 	head := fmt.Sprintf("%3d", e.Step)
 	if steps > 0 {
 		head = fmt.Sprintf("%2d/%d", e.Step, steps)
+	}
+	if e.Step == 0 {
+		head = strings.Repeat(" ", len(head)) // before the first reply
 	}
 	head = dim(head)
 	if dated {
