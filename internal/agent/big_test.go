@@ -77,9 +77,11 @@ func TestDigestAction(t *testing.T) {
 	var mu sync.Mutex
 	var helpers []*flaky
 	parts := 0
-	open := func(context.Context, string) (Model, error) {
+	var specs []string
+	open := func(_ context.Context, spec string) (Model, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		specs = append(specs, spec)
 		h := &answerer{answer: func(p string) string {
 			mu.Lock()
 			defer mu.Unlock()
@@ -96,7 +98,7 @@ func TestDigestAction(t *testing.T) {
 		return h, nil
 	}
 	m := &flaky{replies: []any{reply("@digest big.log\nwhich errors happen most?"), reply("@done\nok")}}
-	a := &Agent{Model: m, Work: w, MaxPrompt: 3000, Open: open}
+	a := &Agent{Model: m, Work: w, MaxPrompt: 3000, Open: open, Sites: []string{"x", "y"}}
 	if !strings.Contains(a.intro("t", "", ""), "@digest PATH") {
 		t.Error("the intro does not offer @digest")
 	}
@@ -106,8 +108,8 @@ func TestDigestAction(t *testing.T) {
 	if !regexp.MustCompile(`RESULT @digest big.log OK\n\[1 files in \d+ parts\]\ntimeouts happen most`).MatchString(m.prompts[1]) {
 		t.Fatalf("%q", m.prompts[1])
 	}
-	if parts < 5 || len(helpers) != digestParallel {
-		t.Fatalf("%d parts, %d chats", parts, len(helpers))
+	if parts < 5 || len(helpers) != digestParallel || fmt.Sprint(specs) != "[x,y y,x]" {
+		t.Fatalf("%d parts, %d chats on %q", parts, len(helpers), specs)
 	}
 	for _, h := range helpers {
 		if !h.closed || h.restarts == 0 {

@@ -72,6 +72,10 @@ type Runner struct {
 	Lib *Library
 	// Open begins a conversation; p goes before its first message.
 	Open func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (Chat, error)
+	// Sites names the sites a driver choice stands for, so that the parts
+	// of a map step start on different ones; nil: every part on the
+	// choice as it is.
+	Sites func(ctx context.Context, driver string) ([]string, error)
 	// Prompts finds {{prompt:…}} and the names of system prompts, roles and
 	// context (nil: names go to the server as they are).
 	Prompts *prompts.Library
@@ -777,12 +781,21 @@ func (r *Runner) mapOver(ctx context.Context, c *Chain, s *Step, f *Frame, label
 	if limit < 1 {
 		limit = defaultPrompt
 	}
+	var sites []string
+	if r.Sites != nil {
+		// Without the list the parts all start on the first site.
+		sites, _ = r.Sites(ctx, driver)
+	}
 	job := &digest.Job{
 		Question: question, Limit: limit, Parallel: s.Parallel, Join: s.Join, Store: parts{r, f},
-		Ask: func(ctx context.Context, _ int, prompt string) (string, error) {
+		Ask: func(ctx context.Context, w int, prompt string) (string, error) {
+			spec := driver
+			if len(sites) > 1 {
+				spec = digest.Rotate(sites, w)
+			}
 			out := ""
 			err := r.patiently(ctx, c, f, label, func() error {
-				chat, err := r.open(ctx, driver, s.Timeout, choice)
+				chat, err := r.open(ctx, spec, s.Timeout, choice)
 				if err != nil {
 					return err
 				}

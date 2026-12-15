@@ -699,7 +699,14 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 			}
 		}
 	}()
-	first, err := a.open(ctx, "digest", "")
+	// Workers start on different sites of the run.
+	site := func(w int) string {
+		if len(a.Sites) > 1 {
+			return digest.Rotate(a.Sites, w)
+		}
+		return ""
+	}
+	first, err := a.open(ctx, "digest", site(0))
 	if err != nil {
 		return "", err
 	}
@@ -719,7 +726,7 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 			mu.Unlock()
 			if m == nil {
 				var err error
-				if m, err = a.open(ctx, "digest", ""); err != nil {
+				if m, err = a.open(ctx, "digest", site(w)); err != nil {
 					return "", err
 				}
 				mu.Lock()

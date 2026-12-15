@@ -159,8 +159,14 @@ func (j *Job) mergePrompt(notes string) string {
 		"QUESTION: " + strings.TrimSpace(j.Question) + "\n\nNOTES:\n" + notes
 }
 
-func (j *Job) finalPrompt(names, notes string) string {
-	return "Answer the question from the notes below, which were taken from every part of the input (" + names + "). Base the answer on the notes and say what they do not cover.\n" +
+// finalPrompt asks for the answer; of the parts read, the notes come from
+// those that held something relevant.
+func (j *Job) finalPrompt(names string, read, relevant int, notes string) string {
+	from := fmt.Sprintf("The input (%s) was read in %d parts; the notes below come from all of them.", names, read)
+	if relevant < read {
+		from = fmt.Sprintf("The input (%s) was read in %d parts; the notes below come from the %d that held something on the question, the others had nothing on it.", names, read, relevant)
+	}
+	return "Answer the question from these notes. " + from + " Base the answer on the notes; if they do not answer it fully, say what is missing.\n" +
 		"QUESTION: " + strings.TrimSpace(j.Question) + "\n\nNOTES:\n" + notes
 }
 
@@ -204,7 +210,7 @@ func (j *Job) Run(ctx context.Context, inputs []Input) (string, error) {
 	for i, in := range inputs {
 		names[i] = in.Name
 	}
-	return j.reduce(ctx, clip(strings.Join(names, ", "), 300), notes)
+	return j.reduce(ctx, clip(strings.Join(names, ", "), 300), len(tasks), len(notes), notes)
 }
 
 // parts cuts the inputs into the prompts of the map phase.
@@ -257,15 +263,15 @@ func (j *Job) joined(inputs []Input, tasks []task, answers []string) string {
 }
 
 // reduce merges notes until they fit the final prompt.
-func (j *Job) reduce(ctx context.Context, names string, notes []string) (string, error) {
+func (j *Job) reduce(ctx context.Context, names string, read, relevant int, notes []string) (string, error) {
 	for level := 1; ; level++ {
-		final := j.finalPrompt(names, strings.Join(notes, "\n\n"))
+		final := j.finalPrompt(names, read, relevant, strings.Join(notes, "\n\n"))
 		if chunk.Units(final) <= j.Limit-margin {
 			return j.final(ctx, final)
 		}
 		// Each group takes at least two notes, so every level is smaller
 		// than the one before.
-		budget := j.Limit - margin - chunk.Units(j.mergePrompt(""))
+		budget := j.Limit - margin - max(chunk.Units(j.mergePrompt("")), chunk.Units(j.finalPrompt(names, read, relevant, "")))
 		if budget < chunk.MinLimit*2 {
 			return "", errors.New("the question is too long to merge the notes")
 		}
@@ -459,6 +465,16 @@ func clip(s string, n int) string {
 		units += u
 	}
 	return s
+}
+
+// Rotate returns the sites starting at the i-th, the rest after it as
+// fallbacks, so that parallel prompts start on different sites.
+func Rotate(ids []string, i int) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	i %= len(ids)
+	return strings.Join(append(append([]string{}, ids[i:]...), ids[:i]...), ",")
 }
 
 // Key is the name under which the answer to a prompt is kept.

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"wrapi/internal/agent"
@@ -73,11 +74,23 @@ func TestMapStep(t *testing.T) {
 		}
 	}
 
-	s = &site{reply: mapReply}
+	var mu sync.Mutex
+	specs := map[string]bool{}
+	s = &site{reply: func(d, p string) (string, error) {
+		mu.Lock()
+		specs[d] = true
+		mu.Unlock()
+		return mapReply(d, p)
+	}}
 	r = s.runner(l)
+	r.Sites = func(context.Context, string) ([]string, error) { return []string{"a", "b"}, nil }
 	out, err = start(t, s, r, "value", map[string]string{"input": longText(60)})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Parts in parallel start on different sites.
+	if !specs["a,b"] || !specs["b,a"] {
+		t.Fatalf("sites %v", specs)
 	}
 	if !strings.HasPrefix(out, "done 1\n\ndone 2\n\ndone 3") {
 		t.Fatalf("%q", out[:40])
