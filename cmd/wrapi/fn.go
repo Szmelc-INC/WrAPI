@@ -209,10 +209,16 @@ func (x *cli) fnTest(l *functions.Library, name string, argv []string, dir strin
 	if err != nil {
 		return err
 	}
-	if dir == "" {
-		dir = "."
+	work, err := agent.OpenWorkspace(orDefault(dir, "."))
+	if err != nil && dir == "" {
+		// The working directory is too broad (home, /): an empty one will do.
+		tmp, terr := os.MkdirTemp("", "wrapi-fn-test")
+		if terr != nil {
+			return terr
+		}
+		defer os.RemoveAll(tmp)
+		work, err = agent.OpenWorkspace(tmp)
 	}
-	work, err := agent.OpenWorkspace(dir)
 	if err != nil {
 		return err
 	}

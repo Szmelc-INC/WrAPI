@@ -238,6 +238,12 @@ func agentCmd(x *cli) error {
 			if err := f.Installed(); err != nil {
 				return err
 			}
+			if f.Need(functions.NeedNet) && !*network {
+				return usageError(fmt.Sprintf("function %s needs the network: add -net", f.Name))
+			}
+			if f.Need(functions.NeedWrite) && *readOnly {
+				return usageError(fmt.Sprintf("function %s changes the directory, which -read-only forbids", f.Name))
+			}
 			fnNames = append(fnNames, f.Name)
 		}
 	}
@@ -348,7 +354,9 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		if work.Sandbox == nil {
 			return "", errors.New("functions run in the sandbox: they do not go with --no-run")
 		}
-		// Loaded once, before the AI can change the project's own.
+		// Loaded from disk on every start and resume, so by then the AI may
+		// have written .wrapi/functions of the project. It gains nothing by
+		// that: a function runs in the same sandbox as @run, with no more.
 		if fns, err = functionLibrary(rec.Dir).Pick(strings.Join(rec.Functions, ",")); err != nil {
 			return "", err
 		}
