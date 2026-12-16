@@ -114,7 +114,8 @@ func agentCmd(x *cli) error {
 	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses (default: the default site, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies in all (0: no limit; resume takes a new one)")
-	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, -1: never)")
+	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, none if it sets none; -1: never)")
+	chatChars := x.fs.Int("chat-chars", 0, fmt.Sprintf("characters a chat carries before a new one begins with a hand-over (0: the site's max_context, else %d; -1: never)", agent.DefaultChatChars))
 	depth := x.fs.Int("depth", agent.DefaultDepth, "how deep helpers (@delegate) may nest (0: no helpers)")
 	replyTimeout := x.fs.Duration("reply-timeout", 2*time.Minute, "time limit for one reply")
 	timeout := x.fs.Duration("timeout", 30*time.Minute, "time limit for the task, again on each resume (0: no limit, the default of start)")
@@ -165,7 +166,7 @@ func agentCmd(x *cli) error {
 		if len(rest) == 0 {
 			return x.agentResumeAll()
 		}
-		if set["steps"] || set["timeout"] || set["patience"] || set["turns"] || set["depth"] {
+		if set["steps"] || set["timeout"] || set["patience"] || set["turns"] || set["chat-chars"] || set["depth"] {
 			// New limits for the rest of the run.
 			rec, _, err := j.Load(rest[0])
 			if err != nil {
@@ -182,6 +183,9 @@ func agentCmd(x *cli) error {
 			}
 			if set["turns"] {
 				rec.Turns = *turns
+			}
+			if set["chat-chars"] {
+				rec.ChatChars = *chatChars
 			}
 			if set["depth"] {
 				rec.Depth = max(*depth, 0)
@@ -220,7 +224,7 @@ func agentCmd(x *cli) error {
 		}
 	}
 	rec := agent.Record{
-		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, Depth: max(*depth, 0),
+		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
 		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
 		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Keep: *keep, Notify: *notify, Prompts: choice,
 	}
@@ -391,7 +395,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		depth = -1 // no helpers
 	}
 	a := &agent.Agent{
-		Model: model, Work: work, MaxSteps: rec.Steps, MaxPrompt: model.MaxPrompt(), Turns: rec.Turns,
+		Model: model, Work: work, MaxSteps: rec.Steps, MaxPrompt: model.MaxPrompt(), Turns: rec.Turns, ChatChars: rec.ChatChars,
 		MaxDepth: depth, Patience: rec.Patience, OnEvent: log,
 		Passing: func(err error) (time.Duration, bool) { return client.RetryAfter(err, 0), client.Passing(err) },
 		Sites:   sites,

@@ -134,6 +134,7 @@ type site struct {
 	reply   func(driver, prompt string) (string, error)
 	choices []prompts.Choice // of the conversations opened
 	runs    []string         // that conversations were tagged with
+	renewed int              // conversations restarted
 }
 
 type fakeChat struct {
@@ -152,7 +153,12 @@ func (c *fakeChat) Send(ctx context.Context, prompt string) (agent.Reply, error)
 	text, err := c.s.reply(c.driver, prompt)
 	return agent.Reply{Text: text}, err
 }
-func (c *fakeChat) Restart(context.Context) error { return nil }
+func (c *fakeChat) Restart(context.Context) error {
+	c.s.mu.Lock()
+	defer c.s.mu.Unlock()
+	c.s.renewed++
+	return nil
+}
 func (c *fakeChat) Switch(_ context.Context, err error) bool {
 	if c.driver != "first" || !client.Unusable(err) {
 		return false
@@ -526,5 +532,35 @@ func TestSessionsReported(t *testing.T) {
 	}
 	if len(s.runs) != 2 || s.runs[0] != "run-1" {
 		t.Errorf("conversations tagged with %v", s.runs)
+	}
+}
+
+func TestSharedChatRenewedOnlyWhenFull(t *testing.T) {
+	l := lib(map[string]string{
+		"c": "---\nrounds: 15\n---\n## a\n- chat: one\n\nA{{round}}\n## b\n- chat: one\n\nB{{round}}",
+	})
+	// Thirty short messages: one conversation all along.
+	s := &site{reply: func(_, p string) (string, error) { return "ok " + p, nil }}
+	if _, err := start(t, s, s.runner(l), "c", map[string]string{"input": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.renewed != 0 || len(s.log) != 30 {
+		t.Fatalf("%d renewals in %d messages", s.renewed, len(s.log))
+	}
+	// Long answers fill it up: a new one before it would overflow.
+	big := strings.Repeat("y", agent.DefaultChatChars/4)
+	s = &site{reply: func(_, p string) (string, error) { return big, nil }}
+	var notes []string
+	r := s.runner(l)
+	r.OnEvent = func(e Event) {
+		if strings.HasPrefix(e.Text, "new conversation") {
+			notes = append(notes, e.Text)
+		}
+	}
+	if _, err := start(t, s, r, "c", map[string]string{"input": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.renewed == 0 || s.renewed != len(notes) || s.renewed > 10 {
+		t.Fatalf("%d renewals, notes %q", s.renewed, notes)
 	}
 }

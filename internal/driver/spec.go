@@ -91,9 +91,14 @@ type Spec struct {
 	// Full is FullRE, compiled (nil: none).
 	Full *regexp.Regexp `json:"-"`
 	// MaxTurns is how many messages a conversation takes before its answers
-	// get worse (0: unknown). Agents begin a new one after this many, with a
-	// hand-over.
+	// get worse (0: no such limit). Agents begin a new one after this many,
+	// with a hand-over.
 	MaxTurns int `json:"max_turns,omitempty"`
+	// MaxContext is how many characters, prompts and answers together, a
+	// conversation carries before its answers get worse (0: the default of
+	// agents and chains). They begin a new one before a message would go
+	// past it.
+	MaxContext int `json:"max_context,omitempty"`
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.
 	Opener string `json:"opener,omitempty"`

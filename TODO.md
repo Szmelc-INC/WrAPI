@@ -74,8 +74,10 @@ Chains already have endless rounds, resume after a reboot, stuck detection
 and patience. The agent gets what chains cannot do for it:
 
 - [x] `-steps 0` and `-timeout 0`: no limit.
-- [x] A new conversation every N turns (`-turns`, default by site) or when
-      the site says the chat is too long, with a hand-over: task, plan, notes,
+- [x] A new conversation only when needed: before a message would carry it
+      past its character budget (`-chat-chars`, the site's `max_context`,
+      else 160000), after `-turns` messages if set, or when the site says
+      the chat is too long, with a hand-over: task, plan, notes,
       what was done, the files touched. Web chats get worse as they grow.
 - [x] `@plan` (a checklist the model keeps) and `@note` (its notes), kept by
       the harness in `.wrapi/agent/<run>/` of the directory and sent with

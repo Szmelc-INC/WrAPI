@@ -220,11 +220,16 @@ wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume I
 - **No limits**: `-steps 0` and `-timeout 0`. `start` has no time limit unless
   `-timeout` is given. Steps count over the whole run, `-timeout` again on
   every resume; `resume -steps N` (or `-timeout`, `-patience`, `-turns`,
-  `-depth`) sets new limits for the rest of the run.
-- **New chats with a hand-over.** Web chats get worse as they grow, so after
-  `-turns` messages (default: the site's `max_turns`, else 20; `-1`: never),
-  or when the site says the chat is too long, the agent begins a new
-  conversation and hands over: the task, its plan and notes, what was done,
+  `-chat-chars`, `-depth`) sets new limits for the rest of the run.
+- **New chats with a hand-over, only when needed.** Web chats get worse as
+  they grow, so the agent counts the characters of a conversation, prompts
+  and answers together, and begins a new one just before a message would
+  carry it past `-chat-chars` (default: the site's `max_context`, else
+  160000, about 40k tokens; `-1`: never). A short exchange can thus go on for
+  many messages in one chat. It also begins a new one when the site says the
+  chat is too long, when the model gets stuck, and after `-turns` messages
+  if that is set (or the site's `max_turns`; no message limit otherwise).
+  Chains renew a shared `chat:` by the same rules. The agent hands over: the task, its plan and notes, what was done,
   the files it changed and the results of its last actions. A move to another
   site gets the same hand-over.
 - **Plan and notes** (`@plan`, `@note`) are kept by the harness and go with
@@ -813,7 +818,8 @@ How the pieces map to behaviour:
 | `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
 | `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
 | `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
-| `max_turns` | messages a conversation takes before its answers get worse; `wrapi agent` begins a new one with a hand-over after this many (default 20) |
+| `max_turns` | messages a conversation takes before its answers get worse; agents and chains begin a new one after this many (default: no message limit) |
+| `max_context` | characters (prompts and answers together) a conversation carries before its answers get worse; agents and chains begin a new one before a message would go past it (default 160000) |
 | `full_re` | answers that say the chat is too long to go on → HTTP 422 with `"code": "chat_full"`, and agents and chains go on in a new conversation; short answers of a conversation that has begun are also checked against a pattern common to all sites |
 | `single_tab` | all conversations share one tab (sites that allow only one) |
 | `logged_out_selector` | visible while a human has to log in or accept something → immediate, clear error, also after sending |

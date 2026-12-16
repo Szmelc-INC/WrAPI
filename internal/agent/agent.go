@@ -39,6 +39,9 @@ type (
 	// turnLimiter tells after how many messages the site's answers get
 	// worse (0: unknown).
 	turnLimiter interface{ MaxTurns() int }
+	// contextLimiter tells how many characters a conversation on the site
+	// carries before its answers get worse (0: unknown).
+	contextLimiter interface{ MaxContext() int }
 	// rewinder goes back to the first of its sites, after they all refused.
 	rewinder interface {
 		Rewind(ctx context.Context) error
@@ -85,10 +88,15 @@ type Agent struct {
 	MaxSteps  int // model replies; 0: no limit
 	MaxPrompt int // characters per message
 	// Turns is how many messages a conversation takes before the agent
-	// begins a new one with a hand-over: 0 the site's own number (or
-	// DefaultTurns), below 0 never.
-	Turns   int
-	OnEvent func(Event)
+	// begins a new one with a hand-over: 0 the site's own number (none
+	// when it gives none), below 0 never.
+	Turns int
+	// ChatChars is how many characters, prompts and answers together, a
+	// conversation carries before the agent begins a new one with a
+	// hand-over, ahead of the message that would go past it: 0 the site's
+	// own number (or DefaultChatChars), below 0 never.
+	ChatChars int
+	OnEvent   func(Event)
 	// Save stores the state after every step, so that the task can go on
 	// after a crash (see Resume). An error ends the run.
 	Save func(State) error
@@ -118,6 +126,7 @@ type Agent struct {
 
 	st    State
 	turns int // messages in the current conversation
+	size  int // characters of the current conversation
 	page  int // units a @read shows at most
 	evMu  sync.Mutex
 }
@@ -133,8 +142,10 @@ var (
 )
 
 const (
-	// DefaultTurns is the length of a conversation on sites that do not say.
-	DefaultTurns = 20
+	// DefaultChatChars is how many characters a conversation carries on
+	// sites that do not say, about 40k tokens: well inside what web chats
+	// keep in mind, before their answers get worse.
+	DefaultChatChars = 160000
 	// DefaultDepth limits helpers of helpers.
 	DefaultDepth = 3
 	// helperSteps is the step limit of a helper.
@@ -173,7 +184,8 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 	if a.MaxDepth == 0 {
 		a.MaxDepth = DefaultDepth
 	}
-	a.st, a.turns = st, 0
+	a.st = st
+	a.fresh()
 	room := a.room()
 	if room < 0 {
 		return "", fmt.Errorf("the task is too long: %d characters above what the site takes in one message (put it in a file and name it)", -room)
@@ -192,11 +204,11 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 	confused := 0
 	backoff, waited := FirstBackoff, time.Duration(0)
 	for a.MaxSteps <= 0 || a.st.Step < a.MaxSteps {
-		if limit := a.turnLimit(); limit > 0 && a.turns >= limit {
-			if err := a.renew(ctx, fmt.Sprintf("the chat reached %d messages", limit)); err != nil {
+		if why := a.tooLong(prompt); why != "" {
+			if err := a.renew(ctx, why); err != nil {
 				return "", err
 			}
-			prompt = a.handover(fmt.Sprintf("the earlier chat reached %d messages and answers get worse in long chats", limit))
+			prompt = a.handover("the earlier chat " + why + " and answers get worse in long chats")
 		}
 		reply, err := a.Model.Send(ctx, prompt)
 		if err != nil {
@@ -211,6 +223,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 			continue
 		}
 		a.turns++
+		a.size += Units(prompt) + Units(reply.Text)
 		backoff, waited = FirstBackoff, 0
 		a.st.Step++
 		step := a.st.Step
@@ -272,7 +285,7 @@ func (a *Agent) recover(ctx context.Context, err error, backoff, waited *time.Du
 	}
 	if s, ok := a.Model.(Switcher); ok && s.Switch(ctx, err) {
 		a.event(Event{Type: "note", Step: a.st.Step, Text: "moving to another site: " + err.Error()})
-		a.turns = 0
+		a.fresh()
 		a.st.Chats++
 		return "the earlier site refused to go on", nil
 	}
@@ -307,7 +320,7 @@ func (a *Agent) recover(ctx context.Context, err error, backoff, waited *time.Du
 			break
 		}
 	}
-	a.turns = 0
+	a.fresh()
 	a.st.Chats++
 	return "the sites refused for a while", nil
 }
@@ -317,23 +330,69 @@ func (a *Agent) renew(ctx context.Context, why string) error {
 	if err := a.Model.Restart(ctx); err != nil {
 		return err
 	}
-	a.turns = 0
+	a.fresh()
 	a.st.Chats++
 	a.event(Event{Type: "handover", Step: a.st.Step, OK: true, Text: "new chat: " + why})
 	return nil
 }
 
+// fresh marks the start of a new conversation.
+func (a *Agent) fresh() { a.turns, a.size = 0, 0 }
+
+// tooLong says why the conversation should start over before prompt, or
+// "" while it can go on. A conversation is renewed only when it must: the
+// next message would carry it past the characters it keeps in mind, or it
+// has as many messages as a limit set for the site or the run.
+func (a *Agent) tooLong(prompt string) string {
+	if a.turns == 0 {
+		return ""
+	}
+	if limit := a.turnLimit(); limit > 0 && a.turns >= limit {
+		return fmt.Sprintf("reached %d messages", limit)
+	}
+	if limit := a.charLimit(); limit > 0 && a.size+Units(prompt) > limit {
+		return fmt.Sprintf("holds %d characters, the next message would go past %d", a.size, limit)
+	}
+	return ""
+}
+
 func (a *Agent) turnLimit() int {
+	return TurnLimit(a.Turns, a.Model)
+}
+
+func (a *Agent) charLimit() int {
+	return CharLimit(a.ChatChars, a.Model)
+}
+
+// TurnLimit is how many messages a conversation with m takes before a new
+// one begins: set > 0, else the site's own number; 0 means no limit.
+func TurnLimit(set int, m any) int {
 	switch {
-	case a.Turns > 0:
-		return a.Turns
-	case a.Turns < 0:
+	case set > 0:
+		return set
+	case set < 0:
 		return 0
 	}
-	if t, ok := a.Model.(turnLimiter); ok && t.MaxTurns() > 0 {
+	if t, ok := m.(turnLimiter); ok && t.MaxTurns() > 0 {
 		return t.MaxTurns()
 	}
-	return DefaultTurns
+	return 0
+}
+
+// CharLimit is how many characters a conversation with m carries before a
+// new one begins: set > 0, else the site's own number, else
+// DefaultChatChars; 0 means no limit.
+func CharLimit(set int, m any) int {
+	switch {
+	case set > 0:
+		return set
+	case set < 0:
+		return 0
+	}
+	if c, ok := m.(contextLimiter); ok && c.MaxContext() > 0 {
+		return c.MaxContext()
+	}
+	return DefaultChatChars
 }
 
 func (a *Agent) sleep(ctx context.Context, d time.Duration) error {
@@ -608,7 +667,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 		steps = helperSteps
 	}
 	helper := &Agent{
-		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns,
+		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns, ChatChars: a.ChatChars,
 		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
 		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests,
 	}

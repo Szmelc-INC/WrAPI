@@ -196,3 +196,75 @@ func TestInlineActions(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// sized is a flaky model on a site that states its limits.
+type sized struct {
+	*flaky
+	turns, chars int
+}
+
+func (s sized) MaxTurns() int   { return s.turns }
+func (s sized) MaxContext() int { return s.chars }
+
+func TestNoRenewalWhileTheChatFits(t *testing.T) {
+	var replies []any
+	for range 40 {
+		replies = append(replies, reply("@list"))
+	}
+	m := &flaky{replies: append(replies, reply("@done\nok"))}
+	a := &Agent{Model: m, Work: workspace(t), MaxPrompt: 3000}
+	if sum, err := a.Run(context.Background(), "x"); err != nil || sum != "ok" {
+		t.Fatalf("%q %v", sum, err)
+	}
+	if m.restarts != 0 {
+		t.Errorf("%d restarts of a chat far below the size limit", m.restarts)
+	}
+}
+
+func TestRenewalBeforeTheChatOverflows(t *testing.T) {
+	var replies []any
+	for range 12 {
+		replies = append(replies, reply("@list"))
+	}
+	m := &flaky{replies: append(replies, reply("@done\nok"))}
+	a := &Agent{Model: sized{flaky: m, chars: 2500}, Work: workspace(t), MaxPrompt: 3000}
+	var notes []string
+	a.OnEvent = func(e Event) {
+		if e.Type == "handover" {
+			notes = append(notes, e.Text)
+		}
+	}
+	if sum, err := a.Run(context.Background(), "x"); err != nil || sum != "ok" {
+		t.Fatalf("%q %v", sum, err)
+	}
+	if m.restarts == 0 || len(notes) != m.restarts || !strings.Contains(notes[0], "would go past 2500") {
+		t.Fatalf("%d restarts, notes %q", m.restarts, notes)
+	}
+	// Each conversation stays within the limit.
+	size := 0
+	for i, p := range m.prompts {
+		if strings.Contains(p, "would go past") {
+			size = 0
+		}
+		size += Units(p) + Units(m.replies[min(i, len(m.replies)-1)].(string))
+		if size > 2500 {
+			t.Fatalf("prompt %d carries the chat to %d characters", i, size)
+		}
+	}
+	// -chat-chars -1 turns it off; a set number wins over the site's.
+	if l := CharLimit(-1, sized{chars: 9}); l != 0 {
+		t.Errorf("off: %d", l)
+	}
+	if l := CharLimit(7, sized{chars: 9}); l != 7 {
+		t.Errorf("set: %d", l)
+	}
+	if l := CharLimit(0, &flaky{}); l != DefaultChatChars {
+		t.Errorf("default: %d", l)
+	}
+	if l := TurnLimit(0, sized{turns: 5}); l != 5 {
+		t.Errorf("site turns: %d", l)
+	}
+	if l := TurnLimit(0, &flaky{}); l != 0 {
+		t.Errorf("no turn limit by default: %d", l)
+	}
+}
