@@ -147,6 +147,10 @@ func (m *Conversation) MaxPrompt() int {
 // before its answers get worse (0: unknown).
 func (m *Conversation) MaxTurns() int { return m.drivers[m.at].MaxTurns }
 
+// MaxContext is how many characters a conversation on the site in use
+// carries before its answers get worse (0: unknown).
+func (m *Conversation) MaxContext() int { return m.drivers[m.at].MaxContext }
+
 // Rewind goes back to the first site, after they all refused: the next
 // message begins a new conversation there.
 func (m *Conversation) Rewind(ctx context.Context) error {

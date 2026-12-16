@@ -152,20 +152,21 @@ type Answer struct {
 
 // Driver describes an installed site.
 type Driver struct {
-	ID        string   `json:"id"`
-	Label     string   `json:"label"`
-	Default   bool     `json:"default"`
-	LoginURL  string   `json:"login_url"`
-	MaxPrompt int      `json:"max_prompt"`
-	MaxTurns  int      `json:"max_turns,omitempty"`
-	Opener    string   `json:"opener"`
-	SingleTab bool     `json:"single_tab"`
-	Status    string   `json:"status"`     // ok | cooling | "" (not used yet)
-	CooldownS int      `json:"cooldown_s"` // while cooling
-	LastError string   `json:"last_error,omitempty"`
-	AvgMS     int      `json:"avg_ms,omitempty"`
-	Members   []string `json:"members,omitempty"` // of the pool
-	Kind      string   `json:"kind,omitempty"`    // "chain" for chains offered as models
+	ID         string   `json:"id"`
+	Label      string   `json:"label"`
+	Default    bool     `json:"default"`
+	LoginURL   string   `json:"login_url"`
+	MaxPrompt  int      `json:"max_prompt"`
+	MaxTurns   int      `json:"max_turns,omitempty"`
+	MaxContext int      `json:"max_context,omitempty"`
+	Opener     string   `json:"opener"`
+	SingleTab  bool     `json:"single_tab"`
+	Status     string   `json:"status"`     // ok | cooling | "" (not used yet)
+	CooldownS  int      `json:"cooldown_s"` // while cooling
+	LastError  string   `json:"last_error,omitempty"`
+	AvgMS      int      `json:"avg_ms,omitempty"`
+	Members    []string `json:"members,omitempty"` // of the pool
+	Kind       string   `json:"kind,omitempty"`    // "chain" for chains offered as models
 }
 
 // Drivers lists the installed sites; the pool is among them.

@@ -108,6 +108,23 @@ type Runner struct {
 type running struct {
 	Chat
 	turns int
+	size  int // characters of prompts and answers so far
+}
+
+// tooLong says why the conversation should start over before a message of
+// n characters, or "" while it can go on: only a limit the site sets, or
+// the characters it keeps in mind, end it.
+func (c *running) tooLong(n int) string {
+	if c.turns == 0 {
+		return ""
+	}
+	if limit := agent.TurnLimit(0, c.Chat); limit > 0 && c.turns >= limit {
+		return fmt.Sprintf("it reached %d messages", limit)
+	}
+	if limit := agent.CharLimit(0, c.Chat); limit > 0 && c.size+n > limit {
+		return fmt.Sprintf("it holds %d characters, the next message would go past %d", c.size, limit)
+	}
+	return ""
 }
 
 var (
@@ -122,7 +139,6 @@ var (
 const (
 	memoryLimit   = 6000 // UTF-16 units kept for {{memory}}
 	defaultPrompt = 8000
-	longestChat   = 20 // messages before a conversation starts over
 )
 
 // Start runs c from the beginning.
@@ -574,12 +590,6 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 				return err
 			}
 			chat = &running{Chat: fresh}
-		case chat.turns >= longestChat:
-			if err := chat.Restart(ctx); err != nil {
-				chat.Close(false)
-				return err
-			}
-			chat.turns = 0
 		}
 		var err error
 		out, err = r.talk(ctx, c, s, f, label, chat, fill)
@@ -587,7 +597,6 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 			chat.Close(false)
 			return err
 		}
-		chat.turns++
 		r.mu.Lock()
 		r.chats[key] = chat
 		r.mu.Unlock()
@@ -597,7 +606,7 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 }
 
 // talk sends the prompt of a step until the answer is as expected.
-func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label string, chat Chat, fill func(string) (string, error)) (string, error) {
+func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label string, chat *running, fill func(string) (string, error)) (string, error) {
 	body := s.Body
 	if c.Preamble != "" {
 		body = c.Preamble + "\n\n" + body
@@ -609,6 +618,15 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 	full, err := render(body, limit, fill)
 	if err != nil {
 		return "", err
+	}
+	if why := chat.tooLong(agent.Units(full)); why != "" {
+		// Renewed only when it must be: a shared conversation keeps what
+		// the steps before said.
+		if err := chat.Restart(ctx); err != nil {
+			return "", err
+		}
+		chat.turns, chat.size = 0, 0
+		r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: "new conversation: " + why})
 	}
 	prompt := full
 	renewed := false
@@ -624,6 +642,7 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 			if err := chat.Restart(ctx); err != nil {
 				return "", err
 			}
+			chat.turns, chat.size = 0, 0
 			r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: "new conversation: " + err.Error()})
 			prompt = full
 			continue
@@ -633,10 +652,13 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 			if !chat.Switch(ctx, err) {
 				return "", err
 			}
+			chat.turns, chat.size = 0, 0
 			r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: fmt.Sprintf("%s → %s: %v", from, chat.Driver(), err)})
 			prompt = full // the new site knows nothing yet
 			continue
 		}
+		chat.turns++
+		chat.size += agent.Units(prompt) + agent.Units(reply.Text)
 		problem := ""
 		switch {
 		case s.Expect != nil && s.Expect.Name == s.Name && !s.Expect.holds(reply.Text):
@@ -839,6 +861,11 @@ type counted struct {
 	f     *Frame
 	label string
 }
+
+// MaxTurns and MaxContext pass on the limits of the site, which the
+// embedded Chat does not show.
+func (m counted) MaxTurns() int   { return agent.TurnLimit(0, m.Chat) }
+func (m counted) MaxContext() int { return agent.CharLimit(0, m.Chat) }
 
 func (m counted) Send(ctx context.Context, prompt string) (agent.Reply, error) {
 	if err := m.r.count(); err != nil {

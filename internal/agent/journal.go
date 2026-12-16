@@ -19,25 +19,26 @@ const RunPrefix = "agent-"
 
 // Record describes a run; it does not change after its start.
 type Record struct {
-	ID       string         `json:"id"`
-	Task     string         `json:"task"`
-	Dir      string         `json:"dir"`
-	Driver   string         `json:"driver,omitempty"`
-	Steps    int            `json:"steps"` // 0: no limit
-	Turns    int            `json:"turns,omitempty"`
-	Depth    int            `json:"depth"`
-	Reply    time.Duration  `json:"reply_timeout"`
-	Command  time.Duration  `json:"run_timeout"`
-	Patience time.Duration  `json:"patience"` // 0: no limit
-	ReadOnly bool           `json:"read_only,omitempty"`
-	NoRun    bool           `json:"no_run,omitempty"`
-	Net      bool           `json:"net,omitempty"`
-	RO       []string       `json:"ro,omitempty"`
-	Keep     bool           `json:"keep,omitempty"`   // the conversations
-	Timeout  time.Duration  `json:"timeout"`          // for each run or resume; 0: no limit
-	Notify   string         `json:"notify,omitempty"` // command to run at the end
-	Prompts  prompts.Choice `json:"prompts,omitzero"`
-	Created  time.Time      `json:"created"`
+	ID        string         `json:"id"`
+	Task      string         `json:"task"`
+	Dir       string         `json:"dir"`
+	Driver    string         `json:"driver,omitempty"`
+	Steps     int            `json:"steps"` // 0: no limit
+	Turns     int            `json:"turns,omitempty"`
+	ChatChars int            `json:"chat_chars,omitempty"`
+	Depth     int            `json:"depth"`
+	Reply     time.Duration  `json:"reply_timeout"`
+	Command   time.Duration  `json:"run_timeout"`
+	Patience  time.Duration  `json:"patience"` // 0: no limit
+	ReadOnly  bool           `json:"read_only,omitempty"`
+	NoRun     bool           `json:"no_run,omitempty"`
+	Net       bool           `json:"net,omitempty"`
+	RO        []string       `json:"ro,omitempty"`
+	Keep      bool           `json:"keep,omitempty"`   // the conversations
+	Timeout   time.Duration  `json:"timeout"`          // for each run or resume; 0: no limit
+	Notify    string         `json:"notify,omitempty"` // command to run at the end
+	Prompts   prompts.Choice `json:"prompts,omitzero"`
+	Created   time.Time      `json:"created"`
 }
 
 // Status is how a run stands.
