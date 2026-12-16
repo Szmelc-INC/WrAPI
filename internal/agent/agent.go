@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"wrapi/internal/digest"
+	"wrapi/internal/functions"
 )
 
 // Reply is one answer of the model.
@@ -123,6 +124,9 @@ type Agent struct {
 	// Digests keeps the answers of @digest, so that a digest that stopped
 	// goes on where it was; nil: not kept.
 	Digests digest.Store
+	// Functions are our own tools the model may call with @fn; they run in
+	// the sandbox of the workspace, so they need one.
+	Functions []*functions.Function
 
 	st    State
 	turns int // messages in the current conversation
@@ -547,6 +551,8 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 		return a.read(ctx, act.Arg)
 	case "digest":
 		return a.digest(ctx, act.Arg, act.Body)
+	case "fn":
+		return a.fn(ctx, act.Arg, act.Body)
 	}
 	text, err := a.Work.Do(ctx, act)
 	if err == nil && (act.Tool == "write" || act.Tool == "edit") {
@@ -669,7 +675,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 	helper := &Agent{
 		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns, ChatChars: a.ChatChars,
 		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
-		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests,
+		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions,
 	}
 	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)
 	a.touch(helper.st.Touched...)

@@ -52,7 +52,7 @@ func (s *Sandbox) Check(ctx context.Context) error {
 	return nil
 }
 
-func (s *Sandbox) args(dir string, readOnly bool, mask []string) []string {
+func (s *Sandbox) args(dir string, readOnly, net bool, mask []string) []string {
 	const home = "/tmp/home"
 	a := []string{
 		"--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -62,7 +62,7 @@ func (s *Sandbox) args(dir string, readOnly bool, mask []string) []string {
 		"--ro-bind", "/usr", "/usr",
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", home,
 	}
-	if s.Net {
+	if net {
 		a = append(a, "--share-net")
 	}
 	for _, p := range []string{"/bin", "/sbin", "/lib", "/lib64"} {
@@ -111,15 +111,44 @@ func (s *Sandbox) binDirs() []string {
 
 // run executes a shell script and returns its combined output.
 func (s *Sandbox) run(ctx context.Context, dir string, readOnly bool, mask []string, script string) (string, int, error) {
-	timeout := s.Timeout
+	return s.exec(ctx, dir, readOnly, mask, job{argv: []string{"/bin/sh", "-c", script}, net: s.Net})
+}
+
+// job is one program to run in the sandbox.
+type job struct {
+	argv    []string
+	stdin   string
+	env     []string    // KEY=VALUE
+	binds   [][2]string // read-only: host path, path inside
+	net     bool
+	timeout time.Duration // 0: the sandbox's own
+}
+
+// exec runs a program and returns its combined output.
+func (s *Sandbox) exec(ctx context.Context, dir string, readOnly bool, mask []string, j job) (string, int, error) {
+	timeout := j.timeout
+	if timeout <= 0 {
+		timeout = s.Timeout
+	}
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
 	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, s.bin, append(s.args(dir, readOnly, mask), "--", "/bin/sh", "-c", script)...)
+	a := s.args(dir, readOnly, j.net && s.Net, mask)
+	for _, b := range j.binds {
+		a = append(a, "--ro-bind", b[0], b[1])
+	}
+	for _, kv := range j.env {
+		k, v, _ := strings.Cut(kv, "=")
+		a = append(a, "--setenv", k, v)
+	}
+	cmd := exec.CommandContext(tctx, s.bin, append(append(a, "--"), j.argv...)...)
 	// Killing bwrap ends its PID namespace; do not wait for stray pipes.
 	cmd.WaitDelay = 2 * time.Second
+	if j.stdin != "" {
+		cmd.Stdin = strings.NewReader(j.stdin)
+	}
 	var out capped
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()

@@ -34,9 +34,10 @@ type Record struct {
 	NoRun     bool           `json:"no_run,omitempty"`
 	Net       bool           `json:"net,omitempty"`
 	RO        []string       `json:"ro,omitempty"`
-	Keep      bool           `json:"keep,omitempty"`   // the conversations
-	Timeout   time.Duration  `json:"timeout"`          // for each run or resume; 0: no limit
-	Notify    string         `json:"notify,omitempty"` // command to run at the end
+	Functions []string       `json:"functions,omitempty"` // names offered as @fn
+	Keep      bool           `json:"keep,omitempty"`      // the conversations
+	Timeout   time.Duration  `json:"timeout"`             // for each run or resume; 0: no limit
+	Notify    string         `json:"notify,omitempty"`    // command to run at the end
 	Prompts   prompts.Choice `json:"prompts,omitzero"`
 	Created   time.Time      `json:"created"`
 }

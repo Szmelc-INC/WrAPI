@@ -16,6 +16,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
+	"wrapi/internal/functions"
 	"wrapi/internal/runs"
 )
 
@@ -124,6 +125,7 @@ func agentCmd(x *cli) error {
 	readOnly := x.fs.Bool("read-only", false, "do not change anything in the directory")
 	noRun := x.fs.Bool("no-run", false, "do not run commands")
 	network := x.fs.Bool("net", false, "let commands use the network, local services included")
+	fns := x.fs.String("fn", "", "offer these functions to the AI as @fn: `names` (a,b; see wrapi fn list); they run in the sandbox")
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	keep := x.fs.Bool("keep", false, "keep the conversations afterwards (see wrapi sessions)")
@@ -223,10 +225,26 @@ func agentCmd(x *cli) error {
 			return fmt.Errorf("%w; install it, or use --no-run to work without commands", err)
 		}
 	}
+	var fnNames []string
+	if strings.TrimSpace(*fns) != "" {
+		if *noRun {
+			return usageError("functions run in the sandbox: -fn does not go with --no-run")
+		}
+		picked, err := functionLibrary(work.Dir).Pick(*fns)
+		if err != nil {
+			return err
+		}
+		for _, f := range picked {
+			if err := f.Installed(); err != nil {
+				return err
+			}
+			fnNames = append(fnNames, f.Name)
+		}
+	}
 	rec := agent.Record{
 		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
 		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
-		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Keep: *keep, Notify: *notify, Prompts: choice,
+		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Functions: fnNames, Keep: *keep, Notify: *notify, Prompts: choice,
 	}
 	if background && !set["patience"] {
 		rec.Patience = 0
@@ -325,6 +343,16 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		}
 		work.Sandbox = sandbox
 	}
+	var fns []*functions.Function
+	if len(rec.Functions) > 0 {
+		if work.Sandbox == nil {
+			return "", errors.New("functions run in the sandbox: they do not go with --no-run")
+		}
+		// Loaded once, before the AI can change the project's own.
+		if fns, err = functionLibrary(rec.Dir).Pick(strings.Join(rec.Functions, ",")); err != nil {
+			return "", err
+		}
+	}
 	if err := j.Finish(rec.ID, runs.Running, ""); err != nil {
 		return "", err
 	}
@@ -411,8 +439,9 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 			}
 			return m, nil
 		},
-		Save:    func(st agent.State) error { return j.Save(rec.ID, st) },
-		Digests: digestStore(),
+		Save:      func(st agent.State) error { return j.Save(rec.ID, st) },
+		Digests:   digestStore(),
+		Functions: fns,
 		Keep: func(name, text string) error {
 			if rec.ReadOnly {
 				return os.WriteFile(j.Path(rec.ID, name), []byte(text+"\n"), 0o600)
