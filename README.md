@@ -62,6 +62,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
 | `wrapi prompt …`   | system, role, context and task prompts: `list`, `show`, `compose`, `new`, `path`, `check`, see [Prompts](#prompts) |
+| `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
 | `wrapi profile …`  | browser profiles and caches, see below |
@@ -179,6 +180,7 @@ model does not follow the protocol.
 | `@ask [SITE]` | a plain question to another AI, without the protocol: a second opinion, research |
 | `@delegate [SITE]` | a subtask for a helper agent in a chat of its own, which returns its summary |
 | `@digest PATH` | a question (body) about a file, directory or glob too large to read: other chats read it in parts, the answers are merged ([map-reduce](#big-inputs)) |
+| `@fn NAME` | run one of the [functions](#functions) given with `-fn a,b`; arguments as `key: value` lines or a JSON object |
 | `@done` | finish with a summary |
 
 An action is a fenced block: `@tool argument` on the first line, the raw body
@@ -257,6 +259,54 @@ A task that begins with one of the verbs (`run`, `start`, `ps`, `log`,
 `resume`, `stop`, `rm`) needs quotes or `--`: `wrapi agent -- start the server
 and …`. For a task too large for one agent there is the chain `solve`:
 a plan, then an agent for each open item, each checked, until the plan is done.
+
+## Functions
+
+A function is a tool of our own, in any language the machine runs, written
+as one Markdown file: a head that says what it takes and one fenced code
+block. The agent calls the functions it is given with `-fn` as `@fn NAME`.
+
+````markdown
+---
+about: evaluate an arithmetic expression exactly (bc)
+args:
+- expr (string, required): the expression
+timeout: 10s
+---
+```sh
+printf '%s\n' "$ARG_EXPR" | bc -l
+```
+````
+
+`needs: net, write` in the head asks for the network or a writable
+directory; without it a function has neither. `timeout` defaults to 30s.
+
+```sh
+wrapi fn list                              # every function and where it comes from
+wrapi fn test calc expr='2^64'             # key=value words or one JSON object
+wrapi fn test json-query '{"filter": ".a", "json": "{\"a\": 5}"}'
+wrapi agent -fn calc,now "How many seconds until the new year?"
+```
+
+- **Where:** `WRAPI_FUNCTIONS_DIR`, `~/.config/wrapi/functions/`,
+  `.wrapi/functions/` of the project, then the built-in ones (`calc`, `now`,
+  `json-query`); the first one with a name wins, so your own replace the
+  project's and the built-in ones (`wrapi fn path`).
+- **Languages:** the language of the block picks the program: `sh`, `bash`,
+  `js` (node), `python`, `lua`, `ruby`, `perl`, `awk`, or a `#!` line.
+  `wrapi fn check` tells which ones are missing.
+- **Arguments** (`string`, `number`, `integer`, `boolean`, `object`,
+  `array`) are checked against the head and arrive as a JSON object on stdin
+  and as `ARG_<NAME>` variables, **never inside the code**: what the model
+  sends cannot change what runs.
+- **Isolation:** functions run in the agent's sandbox, which they need (not
+  with `-no-run`). A function gets the network only when it says
+  `needs: net` *and* the run has `-net`, a writable directory only with
+  `needs: write` on a run that is not `-read-only`; otherwise the call is
+  refused with the reason. `wrapi fn test` grants them with `--net` and
+  `--write`.
+- Off unless enabled: the agent sees only the functions named by `-fn`, and
+  `wrapi agent resume` keeps them.
 
 ## Prompts
 

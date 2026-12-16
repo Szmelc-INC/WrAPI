@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"wrapi/internal/driver"
+	"wrapi/internal/functions"
 	"wrapi/internal/prompts"
 )
 
@@ -26,7 +27,11 @@ func TestIntroFitsWithSystemPrompt(t *testing.T) {
 	defer w.Close()
 	w.Sandbox = &Sandbox{}
 	// Every action offered: the longest intro.
-	a := &Agent{Work: w, Open: func(context.Context, string) (Model, error) { return nil, nil }, MaxDepth: DefaultDepth}
+	fns, bad := (&functions.Library{Sources: []functions.Source{functions.Builtin()}}).List()
+	if len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	a := &Agent{Work: w, Open: func(context.Context, string) (Model, error) { return nil, nil }, MaxDepth: DefaultDepth, Functions: fns}
 	task := strings.Repeat("Make the tests pass. ", 15)
 	intro := a.intro(task, strings.Repeat("x", 1500), "")
 	for _, d := range reg.List() {

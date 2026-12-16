@@ -31,6 +31,7 @@ var tools = map[string]bool{
 	"list": false, "read": false, "search": false,
 	"write": true, "edit": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
+	"fn": true,
 }
 
 // inline are the tools whose body may stand on the action line:
@@ -110,6 +111,11 @@ func parseAction(block []string) (Action, bool) {
 		case (a.Tool == "ask" || a.Tool == "delegate") && strings.ContainsAny(a.Arg, " \t"):
 			// Site names have no spaces: the question begins on the line.
 			a.Body, a.Arg = m[2]+"\n"+a.Body, ""
+		case a.Tool == "fn" && a.Body == "":
+			// "@fn calc expr: 2+2" on one line.
+			if n, rest, ok := strings.Cut(strings.TrimSpace(m[2]), " "); ok {
+				a.Arg, a.Body = strings.Trim(n, "\"'`"), strings.TrimSpace(rest)
+			}
 		case a.Tool == "digest" && a.Body == "":
 			// "@digest PATH QUESTION" on one line.
 			if p, q, ok := strings.Cut(strings.TrimSpace(m[2]), " "); ok {
@@ -181,6 +187,12 @@ You work on a directory through a script. You see and change it only through act
 			b.WriteString(" (no network)")
 		}
 		b.WriteString("\n")
+	}
+	if a.Work.Sandbox != nil && len(a.Functions) > 0 {
+		b.WriteString("@fn NAME - body: the arguments, one \"key: value\" line each or a JSON object; runs one of these functions (* marks required arguments):\n")
+		for _, f := range a.Functions {
+			b.WriteString("  " + f.Signature() + "\n")
+		}
 	}
 	b.WriteString("@plan - body: your checklist for the task, one line \"- [ ] step\" each, \"- [x] step\" when done; replaces the plan\n")
 	b.WriteString("@note - body: a note to keep (findings, decisions, what is left)\n")

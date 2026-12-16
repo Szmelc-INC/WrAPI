@@ -72,7 +72,8 @@ wrapi agent -C "$PWD" -driver pool -role coder -json -q \
 jq -r 'select(.type=="done").text' "${TMPDIR:-/tmp}/wrapi-agent.jsonl"
 ```
 
-Use `-read-only` for analysis, `-steps N` and `-timeout` to bound it. Exit
+Use `-read-only` for analysis, `-steps N` and `-timeout` to bound it.
+`-fn calc,now` offers functions (`wrapi fn list`) that it calls as `@fn`. Exit
 status: `0` done, `3` limit reached or stopped, `4` the model broke the
 protocol. Give it a copy or a branch for risky work, and review `git diff`
 afterwards like a pull request from a stranger.

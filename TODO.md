@@ -132,19 +132,22 @@ Until 0.14.0 `{{file:big}}` was silently shortened to fit one message.
 Inspired by Shell-GPT functions, without Python: a function is one Markdown
 file, like a chain.
 
-- [ ] `~/.config/wrapi/functions/NAME.md` and `.wrapi/functions/`: a head
+- [x] `~/.config/wrapi/functions/NAME.md` and `.wrapi/functions/`: a head
       with `about`, `args` (name, type, description, required), `needs`
       (`net`, `write`), `timeout`; the body is one fenced code block whose
       language picks the interpreter (`sh`, `bash`, `js` (node), `go`,
-      `lua`, `ruby`, `perl`, `awk`, or a `#!` line).
-- [ ] Arguments arrive as JSON on stdin and as `ARG_<NAME>` variables, never
+      `lua`, `ruby`, `perl`, `awk`, `python`, or a `#!` line). Not yet: `go`.
+- [x] Arguments arrive as JSON on stdin and as `ARG_<NAME>` variables, never
       interpolated into the code. The function runs in the agent's sandbox.
-- [ ] Off unless enabled: `-fn a,b` or `functions:` in the config.
-- [ ] Agent `@fn NAME` with JSON or `key: value` lines; chains `do: fn`;
-      MCP tools; OpenAI tool emulation runs them server-side when asked.
-- [ ] `wrapi fn list|show|new|test NAME '{…}'|check`.
-- [ ] Bundled examples: `http-get` (net), `json-query`, `git-log`, `calc`,
-      `now`.
+- [x] Off unless enabled: `-fn a,b` on the agent (kept by resume).
+- [ ] `functions:` in the config.
+- [x] Agent `@fn NAME` with JSON or `key: value` lines.
+- [ ] Chains `do: fn`; MCP tools; OpenAI tool emulation runs them
+      server-side when asked.
+- [x] `wrapi fn list|show|test NAME '{…}'|path|check`.
+- [ ] `wrapi fn new NAME`.
+- [x] Bundled examples: `json-query`, `calc`, `now`.
+- [ ] Bundled examples: `http-get` (net), `git-log`.
 
 ## 7. Better at code
 

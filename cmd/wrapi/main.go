@@ -67,6 +67,7 @@ func commands() []command {
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "[VERB] TASK…", "let the AI work on a directory: read, edit and run things, for as long as it takes (see `wrapi agent --help`)", agentCmd, agentVerbs, true},
 		{gTalk, "prompt", "[VERB] …", "system, role, context and task prompts: list | show | compose | new | path | check", promptCmd, promptVerbs, false},
+		{gTalk, "fn", "[VERB] …", "functions, our own tools in any language that agents call as @fn: list | show | test NAME ARGS | path | check", fnCmd, fnVerbs, false},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
 		{gSessions, "clear", "", "reset the current conversation", clearCmd, nil, false},
