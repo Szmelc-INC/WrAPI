@@ -35,4 +35,4 @@ jobs:
           ./wrapi completion zsh > _wrapi && zsh -n _wrapi
           ./wrapi completion fish > wrapi.fish && fish --no-execute wrapi.fish
       - name: Packaging
-        run: bash -n PKGBUILD
+        run: bash -n packaging/arch/PKGBUILD
