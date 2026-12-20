@@ -3,7 +3,7 @@
 # Go modules (no network needed beyond the source fetch).
 
 pkgname=wrapi
-pkgver=0.16.0
+pkgver=0.17.0
 pkgrel=1
 pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness, operation chains, MCP server, free-cloud catalog and account-free tunnels'
 arch=('x86_64')
@@ -14,7 +14,7 @@ makedepends=('git' 'go')
 optdepends=(
   'bubblewrap: lets wrapi agent run commands, sandboxed'
   'xorg-server-xvfb: virtual mode, a browser without any window (recommended)'
-  'hyprland: invisible window placement on a dedicated workspace'
+  'xorg-xwayland: control of the browser window on Plasma and GNOME Wayland sessions'
   'openssh: wrapi cloud tunnel through Pinggy, no account'
   'cloudflared: wrapi cloud tunnel through TryCloudflare, no account'
   'poppler: read PDFs with -f, wrapi digest and the agent'
@@ -26,7 +26,7 @@ sha256sums=('SKIP')
 pkgver() {
   cd "$pkgname"
   # No tags yet: version as revisions-since-import.
-  printf "0.16.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf "0.17.0.r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 prepare() {

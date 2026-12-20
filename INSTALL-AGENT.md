@@ -63,7 +63,8 @@ Ask the user before installing system packages:
 
 - `Xvfb` (Arch `xorg-server-xvfb`, Debian/Ubuntu `xvfb`): the browser runs
   without any window, also over SSH. Without it the browser needs a desktop
-  and shows a window (on Hyprland it is parked on a workspace of its own).
+  and has a window: parked on a workspace of its own (Hyprland, sway, i3) or
+  minimized (Plasma, GNOME and other desktops).
 - `bubblewrap` (`bwrap`): `wrapi agent` can run commands in a sandbox.
 - `jq`: reading the JSON output of `wrapi agent -json`.
 

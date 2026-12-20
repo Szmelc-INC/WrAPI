@@ -4,6 +4,12 @@ github.com/deckarep/golang-set/v2
 # github.com/go-stack/stack v1.8.1
 ## explicit; go 1.17
 github.com/go-stack/stack
+# github.com/jezek/xgb v1.3.1
+## explicit; go 1.11
+github.com/jezek/xgb
+github.com/jezek/xgb/randr
+github.com/jezek/xgb/render
+github.com/jezek/xgb/xproto
 # github.com/mxschmitt/playwright-go v0.6401.0
 ## explicit; go 1.22
 github.com/mxschmitt/playwright-go
