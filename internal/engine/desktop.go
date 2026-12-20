@@ -136,26 +136,57 @@ func (e *Engine) newPage(ctx pw.BrowserContext) (pw.Page, error) {
 			return nil, err
 		}
 	}
-	if err := setViewport(ctx, page); err != nil {
+	if err := preparePage(ctx, page); err != nil {
 		_ = page.Close()
-		return nil, fmt.Errorf("setting the page size: %w", err)
+		return nil, fmt.Errorf("preparing the page: %w", err)
 	}
 	return page, nil
 }
 
-// setViewport gives a page the size Playwright gives it by default.
-// Playwright would resize the window along with it, which brings a minimized
-// window back (so the context is launched with NoViewport).
-func setViewport(ctx pw.BrowserContext, page pw.Page) error {
-	// The size lasts as long as this session: until the page closes.
+// preparePage makes a page work in a window that may be minimized.
+func preparePage(ctx pw.BrowserContext, page pw.Page) error {
+	// Everything set here lasts as long as this session: until the page closes.
 	cdp, err := ctx.NewCDPSession(page)
 	if err != nil {
 		return err
 	}
-	_, err = cdp.Send("Emulation.setDeviceMetricsOverride", map[string]any{
+	// The size Playwright gives pages by default. Playwright would resize the
+	// window along with it, which brings a minimized window back (so the
+	// context is launched with NoViewport).
+	if _, err := cdp.Send("Emulation.setDeviceMetricsOverride", map[string]any{
 		"width": 1280, "height": 720, "screenWidth": 1280, "screenHeight": 720,
 		"deviceScaleFactor": 1, "mobile": false,
+	}); err != nil {
+		return err
+	}
+	// Chromium delays mouse input to tabs nobody sees by more than a second;
+	// a screencast counts as seeing. Its frames are never acknowledged, so it
+	// stops sending them after the first few and costs nothing.
+	_, err = cdp.Send("Page.startScreencast", map[string]any{
+		"format": "jpeg", "quality": 1, "maxWidth": 16, "maxHeight": 16, "everyNthFrame": 1000,
 	})
+	return err
+}
+
+// coverTabs puts an empty tab in front before the window is parked: a click
+// in the front tab would bring the window back.
+func (e *Engine) coverTabs() error {
+	e.mu.Lock()
+	ctx := e.ctx
+	e.mu.Unlock()
+	if ctx == nil {
+		return nil
+	}
+	pages := ctx.Pages()
+	for _, p := range pages {
+		if p.URL() == "about:blank" {
+			if len(pages) == 1 {
+				return nil
+			}
+			return p.BringToFront()
+		}
+	}
+	_, err := ctx.NewPage()
 	return err
 }
 
@@ -195,17 +226,25 @@ func (e *Engine) placeWindow() bool {
 		log.Printf("window placement skipped: %v", err)
 		return false
 	}
+	park := func() error {
+		if d.tabsRaise() && !w.hidden {
+			if err := e.coverTabs(); err != nil {
+				log.Printf("putting an empty tab in front: %v", err)
+			}
+		}
+		return d.park(w, e.cfg.Workspace)
+	}
 	switch e.windowMode {
 	case ModeMini:
 		if err = d.mini(w, e.cfg.MiniWidth, e.cfg.MiniHeight); err != nil {
 			log.Printf("mini placement did not settle (%v); falling back to workspace mode", err)
 			e.windowMode = ModeWorkspace
-			err = d.park(w, e.cfg.Workspace)
+			err = park()
 		}
 	case ModeVisible:
 		err = d.show(w, e.cfg.Workspace)
 	default: // workspace
-		err = d.park(w, e.cfg.Workspace)
+		err = park()
 	}
 	if err != nil {
 		log.Printf("%s placement failed on %s: %v", e.windowMode, d.name(), err)

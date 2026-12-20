@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -64,11 +63,7 @@ func TestDesktop(t *testing.T) {
 	}
 	t.Run("chat while parked", func(t *testing.T) { testChatSite(t, ModeWorkspace) })
 	t.Run("modes", func(t *testing.T) {
-		workspace := 8
-		if n, err := strconv.Atoi(os.Getenv("WRAPI_WORKSPACE")); err == nil {
-			workspace = n
-		}
-		e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(t.TempDir(), "a"), WindowMode: ModeWorkspace, Workspace: workspace, MiniWidth: 500, MiniHeight: 120})
+		e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(t.TempDir(), "a"), WindowMode: ModeWorkspace, Workspace: 8, MiniWidth: 500, MiniHeight: 120})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +77,7 @@ func TestDesktop(t *testing.T) {
 			return s
 		}
 		t.Logf("launched: %v", state())
-		hidden := func(s map[string]any) bool { return s["hidden"] == true || s["workspace"] == workspace }
+		hidden := func(s map[string]any) bool { return s["hidden"] == true || s["workspace"] == 8 }
 		if !hidden(state()) {
 			t.Error("the window is not parked")
 		}
@@ -103,12 +98,38 @@ func TestDesktop(t *testing.T) {
 		if _, err := page.Screenshot(pw.PageScreenshotOptions{Timeout: pw.Float(5000)}); err != nil {
 			t.Errorf("screenshot while parked: %v", err)
 		}
+		if _, err := page.Goto("data:text/html,<button>Send</button>"); err != nil {
+			t.Fatal(err)
+		}
+		// click must be fast and must not bring the window back.
+		click := func() {
+			t.Helper()
+			for range 3 {
+				start := time.Now()
+				if err := page.Locator("button").Click(pw.LocatorClickOptions{Timeout: pw.Float(5000)}); err != nil {
+					t.Error(err)
+				}
+				if d := time.Since(start); d > time.Second {
+					t.Errorf("a click in the parked window took %v", d)
+				}
+			}
+			time.Sleep(300 * time.Millisecond)
+			if s := state(); !hidden(s) {
+				t.Errorf("a click brought the window back: %v", s)
+			}
+		}
+		click()
 		for _, mode := range []string{ModeMini, ModeVisible, ModeMini, ModeVisible, ModeMini, ModeWorkspace, ModeMini, ModeWorkspace, ModeVisible} {
 			s, err := e.Place(mode)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("%s: %v", mode, s)
+			if mode == ModeWorkspace {
+				click()
+			} else if err := page.BringToFront(); err != nil { // as a user may
+				t.Error(err)
+			}
 			size, _ := s["size"].([]int)
 			switch {
 			case mode == ModeMini && s["desktop"] == "Hyprland" && s["mode"] == ModeWorkspace:

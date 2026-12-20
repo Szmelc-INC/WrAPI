@@ -102,23 +102,13 @@ func (d *x11) control(w *window, f func(c *xconn, win xproto.Window) error) erro
 	return f(c, xproto.Window(id))
 }
 
-// park uses the dedicated workspace when the desktop has that many. Most
-// have fewer (Plasma starts with one, GNOME adds them on demand) and adding
-// some would change the user's setup: there the window is minimized.
-func (d *x11) park(w *window, workspace int) error {
+// park minimizes the window. The dedicated workspace would do worse: most of
+// these desktops have few workspaces (Plasma starts with one, GNOME adds them
+// on demand), and Xwayland draws windows on a hidden one just once a second,
+// which slows down every click.
+func (d *x11) park(w *window, _ int) error {
 	return d.control(w, func(c *xconn, win xproto.Window) error {
 		d.restore(c, win)
-		if n := c.cardinal(c.root, "_NET_NUMBER_OF_DESKTOPS", 0); workspace >= 1 && workspace <= n {
-			c.send(win, "_NET_WM_DESKTOP", uint32(workspace-1), fromPager)
-			if settle(func() error {
-				if c.window(win).workspace != workspace {
-					return errors.New("not there yet")
-				}
-				return nil
-			}) == nil {
-				return nil
-			}
-		}
 		c.send(win, "WM_CHANGE_STATE", iconicState)
 		return settle(func() error {
 			if !c.window(win).hidden {

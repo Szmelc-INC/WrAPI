@@ -975,17 +975,16 @@ desktop offers; it is detected at every browser start and needs no setup:
 |---------|-----|------------------|
 | Hyprland ≥ 0.57 | `hyprctl eval` (Lua IPC) | workspace 8 |
 | sway, i3 | their IPC socket | workspace 8 |
-| KDE Plasma, GNOME, Xfce, Cinnamon, MATE and others, on X11 or Wayland | the X11 window manager protocol (EWMH); on Wayland the browser runs through Xwayland for this | workspace 8 if there are that many, otherwise minimized |
+| KDE Plasma, GNOME, Xfce, Cinnamon, MATE and others, on X11 or Wayland | the X11 window manager protocol (EWMH); on Wayland the browser runs through Xwayland for this | minimized |
 | anything else | not controlled: the window opens normally, and `wrapi window` says so | – |
 
-Plasma starts with one workspace and GNOME adds them on demand, so the window
-is usually minimized there; WrAPI adds no workspaces of its own. Pages keep
-running while minimized. `wrapi window` names the desktop it found.
+Pages keep running at full speed while the window is minimized, and new
+conversations do not bring it back. `wrapi window` names the desktop it found.
 
 | Mode (`-mode`) | Behaviour |
 |----------------|-----------|
 | `virtual` | no window: an ordinary headed browser on a private Xvfb display, protected by its own cookie. Works over SSH and without a desktop |
-| `workspace` | parked **silently** on workspace 8 (`-workspace N`), or minimized (see above) — your active workspace is not switched |
+| `workspace` | parked **silently** on workspace 8 (`-workspace N`) or minimized, see above — your active workspace is not switched |
 | `mini` | floated as a tiny bar in the corner of the focused monitor (`-mini-width`/`-mini-height`, default 500×120). Chromium's own minimum width is ~500px, so 10×10 is not physically possible; height can be tiny. **On Hyprland it only sticks when the browser launches while that workspace is focused** — the float dispatch no-ops on inactive workspaces, so at runtime `wrapi window mini` safely falls back to workspace mode |
 | `visible` | focused on workspace 8; on Plasma, GNOME and the like brought to the workspace you are on |
 | `headless` | no window at all — **experimental, Google bot-walls headless**; use `virtual` |
