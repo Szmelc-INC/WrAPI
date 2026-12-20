@@ -120,8 +120,10 @@ func TestDigestAction(t *testing.T) {
 		t.Error("no progress of the digest")
 	}
 	for _, h := range helpers {
-		if !h.closed || h.restarts == 0 {
-			t.Fatalf("chat closed %v, restarts %d", h.closed, h.restarts)
+		// Every part in a conversation of its own. How the parts spread over the
+		// chats is up to the scheduler: one chat may well get a single part.
+		if !h.closed || h.restarts != len(h.prompts)-1 {
+			t.Fatalf("chat closed %v, restarts %d, prompts %d", h.closed, h.restarts, len(h.prompts))
 		}
 	}
 	// Secrets stay out.

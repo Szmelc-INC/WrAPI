@@ -824,7 +824,7 @@ time). In-REPL commands:
 
 ## Packaging
 
-- **Arch**: `makepkg -f` with the provided `PKGBUILD` (builds from the GitHub
+- **Arch**: `makepkg -f` in `packaging/arch/` (builds from the GitHub
   repo, Go modules vendored in-tree; installs the binary, driver JSONs, shell
   completions and a systemd user unit).
 - **Nix**: `nix build` with the provided `flake.nix` (`vendorHash = null`
