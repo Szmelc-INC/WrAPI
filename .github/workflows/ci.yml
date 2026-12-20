@@ -1,9 +1,8 @@
 name: CI
 
+# gh-nightly-ci: CI runs only by dispatch; a local daily timer starts it when the default branch moved.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,4 +35,4 @@ jobs:
           ./wrapi completion zsh > _wrapi && zsh -n _wrapi
           ./wrapi completion fish > wrapi.fish && fish --no-execute wrapi.fish
       - name: Packaging
-        run: bash -n PKGBUILD
+        run: bash -n packaging/arch/PKGBUILD

@@ -35,7 +35,7 @@ else
   git clone --depth 1 https://github.com/Szmelc-INC/WrAPI ~/.local/src/WrAPI
 fi
 cd ~/.local/src/WrAPI
-go build -mod=vendor -ldflags "-X main.version=$(sed -n 's/^pkgver=//p' PKGBUILD)" -o ~/.local/bin/wrapi ./cmd/wrapi
+go build -mod=vendor -ldflags "-X main.version=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)" -o ~/.local/bin/wrapi ./cmd/wrapi
 ```
 
 Make sure `~/.local/bin` is on the `PATH` (`command -v wrapi`); if not, add
