@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"wrapi/internal/agent"
 )
@@ -76,10 +77,21 @@ func TestMapStep(t *testing.T) {
 
 	var mu sync.Mutex
 	specs := map[string]bool{}
+	both := make(chan struct{})
 	s = &site{reply: func(d, p string) (string, error) {
 		mu.Lock()
-		specs[d] = true
+		if !specs[d] {
+			if specs[d] = true; len(specs) == 2 {
+				close(both)
+			}
+		}
 		mu.Unlock()
+		// Answer only when both chats are busy: a fake that answers at once lets one
+		// chat take every part before the scheduler starts the other.
+		select {
+		case <-both:
+		case <-time.After(5 * time.Second):
+		}
 		return mapReply(d, p)
 	}}
 	r = s.runner(l)
