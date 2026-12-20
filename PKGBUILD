@@ -14,6 +14,7 @@ makedepends=('git' 'go')
 optdepends=(
   'bubblewrap: lets wrapi agent run commands, sandboxed'
   'xorg-server-xvfb: virtual mode, a browser without any window (recommended)'
+  'hyprland: window placement on a dedicated workspace (sway and i3 work too)'
   'xorg-xwayland: control of the browser window on Plasma and GNOME Wayland sessions'
   'openssh: wrapi cloud tunnel through Pinggy, no account'
   'cloudflared: wrapi cloud tunnel through TryCloudflare, no account'
