@@ -138,7 +138,8 @@ func testChatSite(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: mode})
+	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: mode,
+		Workspace: 8, MiniWidth: 500, MiniHeight: 120})
 	if err != nil {
 		t.Fatal(err)
 	}

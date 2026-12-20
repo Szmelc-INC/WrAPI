@@ -4,9 +4,9 @@
 // submit, how to read the streaming answer and where sources live. The
 // engine itself is one generic state machine.
 //
-// Window placement goes through Hyprland IPC (hyprctl eval, Lua API): the
-// browser is tagged with WM class "wrapi" and parked silently on a
-// dedicated workspace by default — it never appears on the user's desktop.
+// On a desktop the browser window is tagged with class "wrapi" and placed
+// through whatever the desktop offers: Hyprland IPC, the sway/i3 IPC, or the
+// X11 window manager protocol (Plasma, GNOME, Xfce, ...). See desktop.go.
 package engine
 
 import (
@@ -69,7 +69,7 @@ const (
 	ModeHeadless  = "headless"  // no window at all (experimental: gets bot-walled)
 )
 
-// WindowClass tags the browser window for hyprctl targeting.
+// WindowClass tags the browser window, so the desktop code can find it.
 const WindowClass = "wrapi"
 
 // sessionsFile keeps the conversation list inside the profile, so it
@@ -130,6 +130,7 @@ type Engine struct {
 	alive    bool     // ctx is usable
 	stopped  bool     // stopped on purpose: do not relaunch on demand
 	display  *display // the private display in virtual mode
+	desk     desktop  // controls the window on the desktop; nil when nothing can
 	profile  string
 	dir      string
 	sessions map[string]*Session
@@ -276,6 +277,14 @@ func (e *Engine) launch() error {
 		}
 		opts.Env = d.env()
 		opts.Args = append(opts.Args, "--ozone-platform=x11")
+	}
+	if on == onDesktop {
+		if desk := e.useDesktop(); desk != nil {
+			opts.Args = append(opts.Args, desk.args()...)
+			if desk.tabsRaise() {
+				opts.NoViewport = pw.Bool(true)
+			}
+		}
 	}
 	ctx, err := e.pw.Chromium.LaunchPersistentContext(dir, opts)
 	if err != nil {

@@ -968,16 +968,25 @@ The default, `auto`, is `virtual` when Xvfb is installed and `workspace`
 otherwise. `wrapi window MODE` changes the mode of a running server; between
 `virtual` and the others the browser restarts, conversations survive.
 
-In the Hyprland modes the browser window is tagged with WM class `wrapi` and placed via
-`hyprctl eval` (Hyprland ≥ 0.57 Lua IPC). Without Hyprland the window simply
-opens normally.
+The other modes control the browser window (class `wrapi`) through what the
+desktop offers; it is detected at every browser start and needs no setup:
+
+| Desktop | How | `workspace` mode |
+|---------|-----|------------------|
+| Hyprland ≥ 0.57 | `hyprctl eval` (Lua IPC) | workspace 8 |
+| sway, i3 | their IPC socket | workspace 8 |
+| KDE Plasma, GNOME, Xfce, Cinnamon, MATE and others, on X11 or Wayland | the X11 window manager protocol (EWMH); on Wayland the browser runs through Xwayland for this | minimized |
+| anything else | not controlled: the window opens normally, and `wrapi window` says so | – |
+
+Pages keep running at full speed while the window is minimized, and new
+conversations do not bring it back. `wrapi window` names the desktop it found.
 
 | Mode (`-mode`) | Behaviour |
 |----------------|-----------|
 | `virtual` | no window: an ordinary headed browser on a private Xvfb display, protected by its own cookie. Works over SSH and without a desktop |
-| `workspace` | parked **silently** on workspace 8 (`-workspace N`) — never visible, your active workspace is not switched |
-| `mini` | floated as a tiny bar in the corner of the focused monitor (`-mini-width`/`-mini-height`, default 500×120). Chromium's own minimum width is ~500px, so 10×10 is not physically possible; height can be tiny. **Only sticks when the browser launches while that workspace is focused** — Hyprland's float dispatch no-ops on inactive workspaces, so at runtime `wrapi window mini` safely falls back to workspace mode |
-| `visible` | deterministic: moved (non-silently) to workspace 8 and focused |
+| `workspace` | parked **silently** on workspace 8 (`-workspace N`) or minimized, see above — your active workspace is not switched |
+| `mini` | floated as a tiny bar in the corner of the focused monitor (`-mini-width`/`-mini-height`, default 500×120). Chromium's own minimum width is ~500px, so 10×10 is not physically possible; height can be tiny. **On Hyprland it only sticks when the browser launches while that workspace is focused** — the float dispatch no-ops on inactive workspaces, so at runtime `wrapi window mini` safely falls back to workspace mode |
+| `visible` | focused on workspace 8; on Plasma, GNOME and the like brought to the workspace you are on |
 | `headless` | no window at all — **experimental, Google bot-walls headless**; use `virtual` |
 
 Env equivalents: `WRAPI_MODE`, `WRAPI_WORKSPACE`, `WRAPI_MINI_WIDTH`,
@@ -995,7 +1004,7 @@ Env equivalents: `WRAPI_MODE`, `WRAPI_WORKSPACE`, `WRAPI_MINI_WIDTH`,
   `wrapi window visible` first. The `/sorry/` wall can also hit
   the IP after heavy use — it decays after a while.
 - If a wall/captcha needs manual solving: `wrapi window visible`
-  shows the window on workspace 8; click through once, then go back with
+  shows the window; click through once, then go back with
   `wrapi window virtual` — the profile keeps the clearance.
 
 ## Extraction ground truth
@@ -1029,7 +1038,7 @@ internal/mcp/       MCP server over stdio
 internal/cloud/     free-cloud catalog (providers.json, compiled in) and tunnels
 drivers/            bundled site drivers (JSON, compiled in)
 internal/driver/    driver specs and registry
-internal/engine/    browser lifecycle, sessions, asking, Markdown, Hyprland
+internal/engine/    browser lifecycle, sessions, asking, Markdown, window placement per desktop
 internal/history/   the history of every exchange: store, caps, search, export
 internal/profile/   profile store, export/import
 internal/server/    native + OpenAI-compatible HTTP handlers
@@ -1040,6 +1049,8 @@ tools/              DOM / Hyprland probe scripts (dev-only)
 
 `go test ./...` runs the tests; `WRAPI_E2E=1 go test ./...` also drives a real
 Chromium, headless and on a virtual display, against a fake chat site.
+`WRAPI_E2E=desktop go test ./internal/engine -run TestDesktop` does so on the
+desktop it runs on, switching through the window modes.
 
 ## License
 

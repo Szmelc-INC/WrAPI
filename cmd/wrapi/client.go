@@ -426,6 +426,8 @@ type windowState struct {
 	Error     string `json:"error,omitempty"`
 	Mode      string `json:"mode,omitempty"`
 	Display   string `json:"display,omitempty"`
+	Desktop   string `json:"desktop,omitempty"`
+	Hidden    bool   `json:"hidden,omitempty"`
 	Workspace int    `json:"workspace,omitempty"`
 	Floating  bool   `json:"floating,omitempty"`
 	At        []int  `json:"at,omitempty"`
@@ -439,12 +441,21 @@ func (w windowState) String() string {
 	if w.Mode == engine.ModeHeadless {
 		return "none (headless)"
 	}
+	if !w.Present && w.Desktop == "" && w.Error != "" {
+		return "not managed: " + w.Error
+	}
 	if !w.Present {
 		return "not found (" + w.Error + ")"
 	}
 	s := fmt.Sprintf("mode=%s workspace=%d floating=%v", w.Mode, w.Workspace, w.Floating)
+	if w.Hidden {
+		s += " hidden"
+	}
 	if len(w.At) == 2 && len(w.Size) == 2 {
 		s += fmt.Sprintf(" at=%d,%d size=%dx%d", w.At[0], w.At[1], w.Size[0], w.Size[1])
+	}
+	if w.Desktop != "" {
+		s += " on " + w.Desktop
 	}
 	return s
 }

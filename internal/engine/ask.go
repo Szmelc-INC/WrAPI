@@ -52,7 +52,7 @@ func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) err
 	e.mu.Unlock()
 	// Pages die with the browser (crash, profile switch): reopen on demand.
 	if s.tab.page == nil || s.tab.page.IsClosed() || s.tab.page.Context() != bctx {
-		page, err := bctx.NewPage()
+		page, err := e.newPage(bctx)
 		if err != nil {
 			return fmt.Errorf("opening page: %w", err)
 		}
