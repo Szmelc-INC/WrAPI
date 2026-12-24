@@ -14,8 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"syscall"
 	"time"
+	"wrapi/internal/flock"
 )
 
 // Statuses of a run.
@@ -120,7 +120,7 @@ func (s *Store) Lock(id string) (unlock func(), err error) {
 		return nil, err
 	}
 	for try := 0; ; try++ {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := flock.TryExclusive(f)
 		if err == nil {
 			break
 		}
@@ -141,7 +141,7 @@ func (s *Store) Alive(id string) bool {
 		return false
 	}
 	defer f.Close()
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil
+	return flock.TryShared(f) != nil
 }
 
 // Outcome is how a run stood when it last said so.

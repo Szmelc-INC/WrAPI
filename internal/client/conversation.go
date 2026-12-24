@@ -11,10 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/flock"
 	"wrapi/internal/prompts"
 )
 
@@ -204,7 +204,7 @@ func lockDriver(dir, id string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := flock.TryExclusive(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("%w %s, which has only one chat", ErrBusy, id)
 	}

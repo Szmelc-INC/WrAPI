@@ -137,7 +137,7 @@ func launchDisplay(bin string, n int) (*display, error) {
 	d.cmd.ExtraFiles = []*os.File{w}
 	d.cmd.Stderr = &stderr
 	// Own process group: Ctrl-C must reach the browser first.
-	d.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownGroup(d.cmd)
 	err = d.cmd.Start()
 	_ = w.Close()
 	if err != nil {
