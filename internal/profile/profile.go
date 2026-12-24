@@ -16,8 +16,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+	"wrapi/internal/flock"
 )
 
 // DefaultName is the profile used when none was ever selected.
@@ -119,7 +119,7 @@ func (s *Store) update(fn func(*registry) error) error {
 		return err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := flock.Exclusive(lock); err != nil {
 		return err
 	}
 	r, err := s.load()
@@ -392,6 +392,9 @@ func inCache(rel string) bool {
 // SingletonLock is a symlink to "<host>-<pid>"; a lock left behind by a dead
 // process on this host is stale, a lock from another host counts as live.
 func InUse(dir string) bool {
+	if held, known := browserLockHeld(dir); known {
+		return held
+	}
 	target, err := os.Readlink(filepath.Join(dir, "SingletonLock"))
 	if err != nil {
 		return false
@@ -407,8 +410,7 @@ func InUse(dir string) bool {
 	if host, err := os.Hostname(); err == nil && host != target[:i] {
 		return true
 	}
-	err = syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return pidAlive(pid)
 }
 
 // Resolve turns the serve setting into a directory. A spec containing a
