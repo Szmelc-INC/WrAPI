@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"wrapi/internal/client"
+	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/prompts"
 )
@@ -84,7 +86,7 @@ func sayCmd(x *cli) error { return x.prompt(true) }
 func (x *cli) prompt(say bool) error {
 	x.client()
 	session := x.fs.String("session", "", "session `id` (say: default is the current one)")
-	drv := x.fs.String("driver", "", "`driver` (site) to use; a list (a,b or pool) tries them in order")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; a list (a,b, pool, auto or auto:TAG) tries them in order")
 	sources := x.fs.Bool("sources", false, "print sources too")
 	timeout := x.fs.Int("timeout", 0, "request timeout in `seconds`")
 	pc := x.promptFlags()
@@ -299,12 +301,17 @@ func rmCmd(x *cli) error {
 // --- drivers / login / browser / window ---
 
 func driversCmd(x *cli) error {
-	if err := x.client().parse(); err != nil {
+	x.client()
+	byRank := x.fs.Bool("rank", false, "order the sites as `auto` would try them now, with what it goes by")
+	if err := x.parse(); err != nil {
 		return err
 	}
 	list, err := x.api().Drivers(context.Background())
 	if err != nil {
 		return err
+	}
+	if *byRank {
+		return x.driversRank(rankRows(list))
 	}
 	if x.json {
 		var raw struct {
@@ -329,7 +336,7 @@ func driversCmd(x *cli) error {
 		}
 		status := d.Status
 		if status == "cooling" {
-			status = paint(cErr, fmt.Sprintf("back in %s", (time.Duration(d.CooldownS)*time.Second).Round(time.Minute).String()))
+			status = paint(cErr, "back in "+backIn(d.CooldownS))
 		} else if d.AvgMS > 0 {
 			status = fmt.Sprintf("%s, %.0f s", d.Status, float64(d.AvgMS)/1000)
 		}
@@ -337,6 +344,103 @@ func driversCmd(x *cli) error {
 	}
 	table(os.Stdout, []string{" ", "DRIVER", "SITE", "LOGIN", "STATUS"}, rows)
 	return nil
+}
+
+// rankRow is what "auto" knows about one site.
+type rankRow struct {
+	Site      string   `json:"site"`
+	Score     *float64 `json:"score"`   // 0-100, less penalties; null: never chosen
+	Success   *float64 `json:"success"` // percent of the recent requests; null: none yet
+	Recent    int      `json:"recent"`  // how many requests that is
+	Today     int      `json:"today"`   // answers
+	Daily     int      `json:"daily"`   // the cap (0: none)
+	AvgMS     int      `json:"avg_ms"`
+	Good      []string `json:"good"`
+	Weak      []string `json:"weak"`
+	Cooling   int      `json:"cooldown_s"`
+	Excluded  string   `json:"excluded"` // "": may be chosen
+	LastError string   `json:"last_error"`
+}
+
+// rankRows puts the sites in the order in which "auto" tries them, those it
+// never chooses last.
+func rankRows(list []client.Driver) []rankRow {
+	place := map[string]int{}
+	for _, d := range list {
+		if d.ID == driver.AutoID {
+			for i, m := range d.Members {
+				place[m] = i - len(d.Members)
+			}
+		}
+	}
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(a, b client.Driver) int { return place[a.ID] - place[b.ID] })
+	percent := func(v float64) *float64 {
+		v = math.Round(v*1000) / 10
+		return &v
+	}
+	rows := []rankRow{}
+	for _, d := range list {
+		if len(d.Members) > 0 {
+			continue // auto and pool themselves
+		}
+		r := rankRow{
+			Site: d.ID, Recent: d.Recent, Today: d.Today, AvgMS: d.AvgMS, Good: []string{}, Weak: []string{},
+			Cooling: d.CooldownS, Excluded: d.Excluded, LastError: d.LastError,
+		}
+		if d.Recent > 0 {
+			r.Success = percent(float64(d.RecentOK) / float64(d.Recent))
+		}
+		if _, ok := place[d.ID]; ok && d.Auto != nil {
+			r.Score, r.Daily = percent(d.Score), d.Auto.Daily
+			r.Good, r.Weak = append(r.Good, d.Auto.Good...), append(r.Weak, d.Auto.Weak...)
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+func (x *cli) driversRank(list []rankRow) error {
+	if x.json {
+		return printJSON(list)
+	}
+	var rows [][]string
+	for _, r := range list {
+		score, success, today, avg := "-", "-", fmt.Sprint(r.Today), "-"
+		if r.Score != nil {
+			score = fmt.Sprintf("%.0f", *r.Score)
+		}
+		if r.Success != nil {
+			success = fmt.Sprintf("%.0f%% of %d", *r.Success, r.Recent)
+		}
+		if r.Daily > 0 {
+			today = fmt.Sprintf("%d/%d", r.Today, r.Daily)
+		}
+		if r.AvgMS > 0 {
+			avg = fmt.Sprintf("%.0f s", float64(r.AvgMS)/1000)
+		}
+		state := paint(cDim, r.Excluded)
+		if r.Cooling > 0 {
+			state = paint(cErr, "back in "+backIn(r.Cooling))
+			if r.LastError != "" {
+				state += paint(cDim, ": "+oneLine(r.LastError, 60))
+			}
+		}
+		rows = append(rows, []string{
+			paint(cAcc, r.Site), score, success, today, avg, strings.Join(r.Good, ","), strings.Join(r.Weak, ","), state,
+		})
+	}
+	table(os.Stdout, []string{"DRIVER", "SCORE", "SUCCESS", "TODAY", "TIME", "GOOD AT", "WEAK AT", "NOT NOW"}, rows)
+	return nil
+}
+
+// backIn shows the rest of a cooldown.
+func backIn(seconds int) string {
+	d := time.Duration(seconds) * time.Second
+	if d >= time.Minute {
+		return strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
+	}
+	return d.String()
 }
 
 func loginCmd(x *cli) error {

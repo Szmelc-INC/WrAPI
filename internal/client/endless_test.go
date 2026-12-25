@@ -30,7 +30,7 @@ func TestChatFullRewindTurns(t *testing.T) {
 	defer s.Close()
 	c := &Client{Addr: strings.TrimPrefix(s.URL, "http://")}
 	ctx := context.Background()
-	m, err := c.Converse(ctx, "a,b", t.TempDir(), time.Minute)
+	m, err := c.Converse(ctx, "a,b", "", t.TempDir(), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

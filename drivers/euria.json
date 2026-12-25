@@ -1,6 +1,11 @@
 {
   "id": "euria",
   "label": "Infomaniak Euria (guest)",
+  "auto": {
+    "quality": 67,
+    "long_quality": 10,
+    "daily": 5
+  },
   "start": {
     "strategy": "input",
     "url": "https://euria.infomaniak.com/",

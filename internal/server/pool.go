@@ -6,14 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/prompts"
-
-	pw "github.com/mxschmitt/playwright-go"
 )
 
 // PoolID is the driver name that stands for the configured pool.
@@ -22,111 +19,36 @@ const PoolID = "pool"
 // DefaultPool are the sites `pool` tries when none are configured.
 const DefaultPool = "google-ai,chatgpt,mercury,lumo,ecosia,deepai"
 
-// health remembers which sites refused lately, so that a choice between
-// several does not run into the same wall again. A limit is waited out, never
-// worked around: a cooling site is simply not asked.
-type health struct {
-	mu  sync.Mutex
-	now func() time.Time
-	all map[string]*record
-}
-
-type record struct {
-	until time.Time // cooling down
-	err   string
-	avg   time.Duration // of successful answers
-}
-
-func newHealth() *health { return &health{now: time.Now, all: map[string]*record{}} }
-
-// cooldown is how long a site is left alone after an error (0: the error
-// says nothing about the site).
-func cooldown(err error) time.Duration {
-	switch {
-	case errors.Is(err, context.Canceled):
-		return 0
-	case errors.Is(err, engine.ErrLimit):
-		return 30 * time.Minute
-	case errors.Is(err, engine.ErrBlocked), errors.Is(err, engine.ErrLoggedOut):
-		return 15 * time.Minute
-	case errors.Is(err, engine.ErrUnavailable):
-		return 3 * time.Minute
-	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrNoAnswer),
-		errors.Is(err, pw.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
-		return time.Minute
-	}
-	return 0
-}
-
-func (h *health) note(id string, err error, took time.Duration) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	r := h.all[id]
-	if r == nil {
-		r = &record{}
-		h.all[id] = r
-	}
-	if err == nil {
-		r.until, r.err = time.Time{}, ""
-		if r.avg == 0 {
-			r.avg = took
-		}
-		r.avg += (took - r.avg) / 5
-		return
-	}
-	if d := cooldown(err); d > 0 {
-		r.until, r.err = h.now().Add(d), err.Error()
-	}
-}
-
-// left is the remaining cooldown of a site.
-func (h *health) left(id string) time.Duration {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if r := h.all[id]; r != nil {
-		return max(0, r.until.Sub(h.now()))
-	}
-	return 0
-}
-
-// describe adds the state of a site to its metadata.
-func (h *health) describe(id string, d map[string]any) {
-	left := h.left(id)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	r := h.all[id]
-	switch {
-	case r == nil:
-		d["status"] = ""
-	case left > 0:
-		d["status"], d["cooldown_s"], d["last_error"] = "cooling", int(left.Seconds())+1, r.err
-	default:
-		d["status"] = "ok"
-	}
-	if r != nil && r.avg > 0 {
-		d["avg_ms"] = r.avg.Milliseconds()
-	}
-}
-
-// coolingError means that every candidate is cooling down.
+// coolingError means that every candidate is cooling down, or over the daily
+// cap that "auto" keeps to.
 type coolingError struct {
 	names []string
 	wait  time.Duration
 }
 
 func (e *coolingError) Error() string {
-	return fmt.Sprintf("all of %s are cooling down, the first is back in %s", strings.Join(e.names, ", "), e.wait.Round(time.Second))
+	return fmt.Sprintf("all of %s are cooling down or at their daily cap, the first is back in %s", strings.Join(e.names, ", "), e.wait.Round(time.Second))
 }
 
 func (e *coolingError) Is(target error) bool { return target == engine.ErrLimit }
 
 // expand turns a driver choice into ids: "" is the default, "pool" the
-// configured pool, "a,b" a list in order of preference.
-func expand(spec string, pool []string) []string {
+// configured pool, "a,b" a list in order of preference. auto gives the sites
+// of "auto" and "auto:TAG"; its error counts when the list names no others.
+func expand(spec string, pool []string, auto func(tag string) ([]string, error)) ([]string, error) {
 	var out []string
+	var none error
 	for _, n := range strings.Split(spec, ",") {
 		members := []string{strings.TrimSpace(n)}
-		if members[0] == PoolID {
+		tag, isAuto, err := driver.ParseAuto(members[0])
+		switch {
+		case err != nil:
+			return nil, err
+		case isAuto:
+			if members, err = auto(tag); err != nil {
+				none = err
+			}
+		case members[0] == PoolID:
 			members = pool
 		}
 		for _, m := range members {
@@ -136,9 +58,47 @@ func expand(spec string, pool []string) []string {
 		}
 	}
 	if len(out) == 0 {
-		return []string{""}
+		if none != nil {
+			return nil, none
+		}
+		return []string{""}, nil
 	}
-	return out
+	return out, nil
+}
+
+// members are all sites a driver choice may end up at, installed ones only.
+func (s *Server) members(spec string) ([]string, error) {
+	ids, err := expand(spec, s.opt.Pool, func(string) ([]string, error) {
+		var out []string
+		for _, c := range s.candidates() {
+			out = append(out, c.id)
+		}
+		if out == nil {
+			return nil, errNoAuto
+		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, err := s.drivers.Get(id); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// order are the sites to ask for a prompt of so many characters, one after
+// the other.
+func (s *Server) order(spec string, chars int) ([]string, error) {
+	ids, err := expand(spec, s.opt.Pool, func(tag string) ([]string, error) {
+		return chosen(rank(s.candidates(), tag, chars), chars, s.health.tillMidnight())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.health.usable(ids)
 }
 
 // usable filters the candidates that are not cooling down. A single
@@ -166,7 +126,7 @@ func (h *health) usable(ids []string) ([]string, error) {
 // another reports whether a different site might take the prompt that
 // failed with err.
 func another(err error) bool {
-	return cooldown(err) > 0 || errors.Is(err, engine.ErrTooLong) || errors.Is(err, engine.ErrDeclined)
+	return failure(err) != "" || errors.Is(err, engine.ErrTooLong) || errors.Is(err, engine.ErrDeclined)
 }
 
 // failover calls try with one candidate after the other until one succeeds.
@@ -213,12 +173,15 @@ type request struct {
 // ask carries out a request. A conversation that has begun stays on its
 // site; everything else moves on when a site refuses.
 func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *engine.Session, err error) {
-	ids := expand(req.driver, s.opt.Pool)
-	for _, id := range ids {
-		if _, err := s.eng.Drivers().Get(id); err != nil {
-			return nil, nil, err
-		}
+	choice := req.driver
+	if strings.TrimSpace(choice) == "" {
+		choice = s.drivers.Choice()
 	}
+	members, err := s.members(choice)
+	if err != nil {
+		return nil, nil, err
+	}
+	var ids []string // stays empty when the choice is open
 	if !req.ephemeral {
 		old, err := s.eng.Find(req.session)
 		switch {
@@ -226,7 +189,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			return nil, nil, err
 		case err == nil && (req.mode == engine.Followup || req.driver == ""):
 			ids = []string{old.Driver}
-		case err == nil && old.Turns() > 0 && slices.Contains(ids, old.Driver):
+		case err == nil && old.Turns() > 0 && slices.Contains(members, old.Driver):
 			ids = []string{old.Driver}
 		}
 	}
@@ -243,9 +206,18 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			return &a, sess, nil
 		}
 	}
-	if ids, err = s.health.usable(ids); err != nil {
-		return nil, nil, err
+	// The first site counts as busy from the moment it is chosen, or parallel
+	// requests would all choose the same one.
+	s.choosing.Lock()
+	if ids == nil {
+		// A new conversation, so the prompt is that of an unused session.
+		if ids, err = s.order(choice, units(req.prompt(&engine.Session{}))); err != nil {
+			s.choosing.Unlock()
+			return nil, nil, err
+		}
 	}
+	done := s.health.begin(ids[0])
+	s.choosing.Unlock()
 	var ex exchange
 	asked := time.Now()
 	defer func() {
@@ -260,6 +232,10 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		onDelta = func(d string) { began = true; req.onDelta(d) }
 	}
 	err = failover(ctx, ids, func() bool { return began }, func(id string) error {
+		if done == nil {
+			done = s.health.begin(id)
+		}
+		defer func() { done(); done = nil }()
 		if req.ephemeral {
 			sess, err = s.eng.Ephemeral(id)
 		} else {
@@ -287,7 +263,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 // request begins its conversation.
 // What was sent goes to ex, for the history.
 func (s *Server) send(ctx context.Context, req request, sess *engine.Session, onDelta func(string), ex *exchange) (*engine.Answer, error) {
-	spec, err := s.eng.Drivers().Get(sess.Driver)
+	spec, err := s.drivers.Get(sess.Driver)
 	if err != nil {
 		return nil, err
 	}

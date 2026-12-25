@@ -16,6 +16,7 @@ import (
 	"wrapi/internal/agent"
 	"wrapi/internal/chain"
 	"wrapi/internal/client"
+	"wrapi/internal/driver"
 	"wrapi/internal/prompts"
 	"wrapi/plugin"
 )
@@ -92,7 +93,7 @@ func chainCmd(x *cli) error {
 	x.client()
 	var f chainFlags
 	x.fs.Var(&f.inputs, "i", "set an input, `name=value` (value @FILE reads it; repeatable)")
-	x.fs.StringVar(&f.driver, "driver", "", "`driver` (site) to use instead of those of the template; a list (a,b or pool) is tried in order")
+	x.fs.StringVar(&f.driver, "driver", "", "`driver` (site) to use instead of those of the template; a list (a,b, pool, auto or auto:TAG) is tried in order")
 	x.fs.StringVar(&f.dir, "C", "", "`directory` the chain may work on; its contents go to the sites")
 	x.fs.BoolVar(&f.write, "write", false, "let the chain change files there")
 	x.fs.Var(&f.ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
@@ -299,7 +300,7 @@ func (x *cli) chainCheck(names []string) error {
 const newTemplate = `---
 about: One line for the list
 inputs: task, style = short and plain
-driver: pool
+driver: auto
 rounds: 3
 until: review contains APPROVED
 output: draft
@@ -413,9 +414,9 @@ func loadChain(l *chain.Library, name string) (*chain.Chain, error) {
 }
 
 // opener adapts the API client to chains.
-func opener(c *client.Client) func(context.Context, string, time.Duration, prompts.Choice) (chain.Chat, error) {
-	return func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (chain.Chat, error) {
-		m, err := c.Converse(ctx, driver, stateDir(), timeout)
+func opener(c *client.Client) func(context.Context, string, string, time.Duration, prompts.Choice) (chain.Chat, error) {
+	return func(ctx context.Context, driver, tag string, timeout time.Duration, p prompts.Choice) (chain.Chat, error) {
+		m, err := c.Converse(ctx, driver, tag, stateDir(), timeout)
 		if err != nil {
 			return nil, err
 		}
@@ -489,6 +490,9 @@ func (x *cli) chainStart(ctx context.Context, j *chain.Journal, rec chain.Record
 			all, err := x.api().Drivers(ctx)
 			if err != nil {
 				return nil, err
+			}
+			if driver.HasAuto(client.Fallback(all, spec, "")) {
+				return nil, nil // each part asks anew which site is best
 			}
 			return client.Sites(all, spec)
 		},

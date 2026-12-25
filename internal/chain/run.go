@@ -71,7 +71,7 @@ type Frame struct {
 type Runner struct {
 	Lib *Library
 	// Open begins a conversation; p goes before its first message.
-	Open func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (Chat, error)
+	Open func(ctx context.Context, driver, tag string, timeout time.Duration, p prompts.Choice) (Chat, error)
 	// Sites names the sites a driver choice stands for, so that the parts
 	// of a map step start on different ones; nil: every part on the
 	// choice as it is.
@@ -585,7 +585,7 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 			if err != nil {
 				return err
 			}
-			fresh, err := r.open(ctx, r.driver(c, s), s.Timeout, choice)
+			fresh, err := r.open(ctx, r.driver(c, s), "", s.Timeout, choice)
 			if err != nil {
 				return err
 			}
@@ -789,7 +789,7 @@ func (r *Runner) mapOver(ctx context.Context, c *Chain, s *Step, f *Frame, label
 	driver := r.driver(c, s)
 	limit := 0
 	err = r.patiently(ctx, c, f, label, func() error {
-		probe, err := r.open(ctx, driver, s.Timeout, choice)
+		probe, err := r.open(ctx, driver, "", s.Timeout, choice)
 		if err != nil {
 			return err
 		}
@@ -817,7 +817,7 @@ func (r *Runner) mapOver(ctx context.Context, c *Chain, s *Step, f *Frame, label
 			}
 			out := ""
 			err := r.patiently(ctx, c, f, label, func() error {
-				chat, err := r.open(ctx, spec, s.Timeout, choice)
+				chat, err := r.open(ctx, spec, "", s.Timeout, choice)
 				if err != nil {
 					return err
 				}
@@ -877,8 +877,8 @@ func (m counted) Send(ctx context.Context, prompt string) (agent.Reply, error) {
 }
 
 // open begins a conversation that belongs to the run.
-func (r *Runner) open(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (Chat, error) {
-	chat, err := r.Open(ctx, driver, timeout, p)
+func (r *Runner) open(ctx context.Context, driver, tag string, timeout time.Duration, p prompts.Choice) (Chat, error) {
+	chat, err := r.Open(ctx, driver, tag, timeout, p)
 	if err == nil && r.RunID != "" {
 		if t, ok := chat.(runTagger); ok {
 			t.SetRun(r.RunID)
@@ -912,7 +912,7 @@ func (r *Runner) agent(ctx context.Context, c *Chain, s *Step, f *Frame, label s
 		if err != nil {
 			return err
 		}
-		chat, err := r.open(ctx, r.driver(c, s), s.Timeout, choice)
+		chat, err := r.open(ctx, r.driver(c, s), "code", s.Timeout, choice)
 		if err != nil {
 			return err
 		}

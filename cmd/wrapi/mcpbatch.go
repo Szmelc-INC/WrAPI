@@ -11,7 +11,9 @@ import (
 	"strings"
 	"sync"
 
+	"wrapi/internal/client"
 	"wrapi/internal/digest"
+	"wrapi/internal/driver"
 	"wrapi/internal/mcp"
 )
 
@@ -107,6 +109,15 @@ func preview(text string) string {
 // fallbacks, so that parallel prompts start on different sites.
 func rotate(ids []string, i int) string { return digest.Rotate(ids, i) }
 
+// spread is rotate for the sites of spec, except that "auto" stays as it is:
+// the server knows the length of each prompt and how busy the sites are.
+func spread(spec string, ids []string, i int) string {
+	if driver.HasAuto(spec) {
+		return spec
+	}
+	return rotate(ids, i)
+}
+
 type batchArgs struct {
 	Prompts   []string
 	Template  string
@@ -154,7 +165,7 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 	return mcp.Tool{
 		Name: "wrapi_batch",
 		Description: "Fan out many independent, self-contained prompts to web AIs at once and collect every answer. " +
-			"Each prompt runs in a fresh conversation; parallel prompts start on different sites of the driver list (default: the pool) and fail over to the others. " +
+			"Each prompt runs in a fresh conversation; \"auto\", the default, sends each to the site that is best for it at the moment; with a list, parallel prompts start on different sites and fail over to the others. " +
 			"Use it for bulk work: one prompt per file, item, function or question. With save_dir the answers go to files and only a short index comes back.",
 		Schema: schema(nil, map[string]any{
 			"prompts":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the prompts, each self-contained"},
@@ -176,14 +187,14 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 			if err != nil {
 				return "", err
 			}
-			spec := orDefault(a.Driver, orDefault(drv, "pool"))
-			list, err := x.api().Pick(ctx, spec)
+			all, err := x.api().Drivers(ctx)
 			if err != nil {
 				return "", err
 			}
-			ids := make([]string, len(list))
-			for i, d := range list {
-				ids[i] = d.ID
+			spec := client.Fallback(all, orDefault(a.Driver, drv), "")
+			ids, err := client.Sites(all, spec)
+			if err != nil {
+				return "", err
 			}
 			n := a.Parallel
 			if n <= 0 {
@@ -212,7 +223,7 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 					defer func() { <-sem }()
 					var out apiAnswer
 					err := x.api().Call(ctx, "POST", "/v1/ask", map[string]any{
-						"prompt": p, "driver": rotate(ids, i), "timeout_s": a.TimeoutS, "ephemeral": true, "system": a.System, "role": a.Role,
+						"prompt": p, "driver": spread(spec, ids, i), "timeout_s": a.TimeoutS, "ephemeral": true, "system": a.System, "role": a.Role,
 					}, &out)
 					text := out.Answer
 					if err == nil && out.Partial {

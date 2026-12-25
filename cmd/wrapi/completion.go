@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"strings"
+
+	"wrapi/internal/driver"
 )
 
 // profileNameVerbs take an existing profile name as their next argument.
@@ -48,6 +50,18 @@ const listFunctions = `wrapi fn list --no-color 2>/dev/null | awk 'NR>1 { print 
 // listProfiles lists profile names without depending on JSON tooling.
 const listProfiles = `wrapi profile list --no-color 2>/dev/null | awk 'NR>1 { sub(/^[* ] +/, ""); print $1 }'`
 
+// listDrivers lists what -driver takes: the sites, auto and the pool.
+const listDrivers = `wrapi drivers --no-color 2>/dev/null | awk 'NR>1 { sub(/^[* ] +/, ""); print $1 }'`
+
+// autoTags are the choices auto:TAG.
+func autoTags() string {
+	var out []string
+	for _, t := range driver.Tags {
+		out = append(out, driver.AutoID+":"+t)
+	}
+	return strings.Join(out, " ")
+}
+
 func completion(shell string) (string, error) {
 	var b strings.Builder
 	cmds := commands()
@@ -59,6 +73,7 @@ func completion(shell string) (string, error) {
 	case "bash":
 		fmt.Fprintf(&b, "# bash completion for wrapi\n_wrapi() {\n  local cur=${COMP_WORDS[COMP_CWORD]}\n  local words=\"\"\n")
 		fmt.Fprintf(&b, "  if [ \"$COMP_CWORD\" -eq 1 ]; then\n    words=\"%s help\"\n", strings.Join(names, " "))
+		fmt.Fprintf(&b, "  elif [[ ${COMP_WORDS[COMP_CWORD-1]} == -driver || ${COMP_WORDS[COMP_CWORD-1]} == --driver ]]; then\n    words=\"$(%s) %s\"\n", listDrivers, autoTags())
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = profile ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(profileNameVerbs, "|"), listProfiles)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = chain ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n      %s) words=$(%s) ;;\n", strings.Join(chainNameVerbs, "|"), listChains, strings.Join(chainRunVerbs, "|"), listRuns)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = agent ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(agentRunVerbs, "|"), listAgents)
@@ -79,6 +94,7 @@ func completion(shell string) (string, error) {
 			fmt.Fprintf(&b, "    '%s:%s'\n", c.name, strings.ReplaceAll(text, "'", `'\''`))
 		}
 		b.WriteString("    'help:show help'\n  )\n  if (( CURRENT == 2 )); then\n    _describe command cmds\n    return\n  fi\n")
+		fmt.Fprintf(&b, "  if [[ $words[CURRENT-1] == (-driver|--driver) ]]; then\n    compadd -- ${(f)\"$(%s)\"} %s\n    return\n  fi\n", listDrivers, autoTags())
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == profile && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(profileNameVerbs, "|"), listProfiles)
 		for _, v := range []struct {
 			verbs []string
@@ -107,6 +123,8 @@ func completion(shell string) (string, error) {
 				fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from %s; and test (count (commandline -opc)) -eq 2' -f -a '%s'\n", c.name, strings.Join(c.words, " "))
 			}
 		}
+		fmt.Fprintf(&b, "function __wrapi_drivers\n  %s\n  string split ' ' '%s'\nend\n", listDrivers, autoTags())
+		b.WriteString("complete -c wrapi -n 'contains -- (commandline -opc)[-1] -driver --driver' -f -a '(__wrapi_drivers)'\n")
 		fmt.Fprintf(&b, "function __wrapi_profiles\n  %s\nend\n", listProfiles)
 		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from profile; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from %s' -f -a '(__wrapi_profiles)'\n", strings.Join(profileNameVerbs, " "))
 		fmt.Fprintf(&b, "function __wrapi_prompts\n  %s\nend\n", listPrompts)

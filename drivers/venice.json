@@ -1,6 +1,12 @@
 {
   "id": "venice",
   "label": "Venice AI (guest)",
+  "auto": {
+    "quality": 89,
+    "long_quality": 10,
+    "daily": 7,
+    "weak": ["long"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://venice.ai/chat",

@@ -10,10 +10,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/driver"
 	"wrapi/internal/flock"
 	"wrapi/internal/prompts"
 )
@@ -33,6 +36,7 @@ type Conversation struct {
 
 	c       *Client
 	drivers []Driver
+	auto    bool // "auto" chose the sites, before it knew the prompt
 	lockDir string
 	at      int
 	session string
@@ -42,53 +46,69 @@ type Conversation struct {
 
 // Converse prepares a conversation; the site is first contacted by Send.
 // lockDir keeps two conversations out of the one chat of a single-tab site,
-// where they would read each other's messages. An empty spec is the default
-// site followed by the pool, see Fallback.
-func (c *Client) Converse(ctx context.Context, spec, lockDir string, timeout time.Duration) (*Conversation, error) {
+// where they would read each other's messages. With an empty spec "auto"
+// chooses, sites good at tag first, see Fallback.
+func (c *Client) Converse(ctx context.Context, spec, tag, lockDir string, timeout time.Duration) (*Conversation, error) {
 	all, err := c.Drivers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	drivers, err := pick(all, Fallback(all, spec))
+	spec = Fallback(all, spec, tag)
+	drivers, err := pick(all, spec)
 	if err != nil {
 		return nil, err
 	}
 	if drivers, err = ready(drivers); err != nil {
 		return nil, err
 	}
-	m := &Conversation{Timeout: timeout, c: c, drivers: drivers, lockDir: lockDir, at: -1}
+	m := &Conversation{Timeout: timeout, c: c, drivers: drivers, auto: driver.HasAuto(spec), lockDir: lockDir, at: -1}
 	if err := m.next(); err != nil {
 		return nil, err
 	}
 	return m, nil
 }
 
-// Fallback is the choice of sites for a conversation: spec when it names
-// any, else the default site and then the pool, so that a task goes on
-// elsewhere when the default site refuses (a usage limit, a bot wall).
-func Fallback(all []Driver, spec string) string {
+// Fallback is the choice of sites for a task: spec when it names any, else
+// "auto" (for tag, when there is one) with the rest of the pool behind it, so
+// that a task goes on elsewhere when a site refuses. A server without "auto"
+// gets the default site and then the pool.
+func Fallback(all []Driver, spec, tag string) string {
 	if strings.TrimSpace(spec) != "" {
 		return spec
 	}
-	def, pool := "", ""
+	def, pool, auto := "", "", ""
 	for _, d := range all {
 		if d.Default {
 			def = d.ID
 		}
-		if len(d.Members) > 0 {
+		switch {
+		case d.ID == driver.AutoID:
+			auto = d.ID
+		case len(d.Members) > 0:
 			pool = d.ID
 		}
 	}
-	if def == "" || pool == "" {
+	if auto != "" && tag != "" {
+		auto += ":" + tag
+	}
+	first := orElse(auto, def)
+	if first == "" || pool == "" {
 		return spec
 	}
-	return def + "," + pool
+	return first + "," + pool
+}
+
+func orElse(s, other string) string {
+	if s == "" {
+		return other
+	}
+	return s
 }
 
 // Sites names the sites a spec stands for, after Fallback: a pool is its
 // members.
 func Sites(all []Driver, spec string) ([]string, error) {
-	drivers, err := pick(all, Fallback(all, spec))
+	drivers, err := pick(all, Fallback(all, spec, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -226,6 +246,11 @@ func (m *Conversation) Send(ctx context.Context, prompt string) (agent.Reply, er
 
 // Ask sends the next message of the conversation.
 func (m *Conversation) Ask(ctx context.Context, prompt string) (*Answer, error) {
+	if !m.begun {
+		if err := m.settle(len(utf16.Encode([]rune(prompt)))); err != nil {
+			return nil, err
+		}
+	}
 	path := "/v1/followup"
 	if !m.begun {
 		path = "/v1/ask"
@@ -255,6 +280,31 @@ func (m *Conversation) Ask(ctx context.Context, prompt string) (*Answer, error) 
 	}
 	m.begun = true
 	return a, nil
+}
+
+// settle moves a conversation that is about to begin to the next site that
+// follows a prompt of so many characters, when "auto" chose one that does
+// not. Without such a site the first one tries.
+func (m *Conversation) settle(chars int) error {
+	rest := m.drivers[m.at:]
+	if !m.auto || follows(rest[0], chars) {
+		return nil
+	}
+	i := slices.IndexFunc(rest, func(d Driver) bool { return d.Auto != nil && follows(d, chars) })
+	if i < 0 {
+		return nil
+	}
+	// Those passed over stay in the list, behind it.
+	next := append([]Driver{rest[i]}, append(slices.Clone(rest[:i]), rest[i+1:]...)...)
+	m.drivers = append(slices.Clone(m.drivers[:m.at]), next...)
+	m.at--
+	return m.next()
+}
+
+// follows reports whether a site copes with a prompt that long, as far as
+// is known.
+func follows(d Driver, chars int) bool {
+	return (d.MaxPrompt <= 0 || chars <= d.MaxPrompt) && (d.Auto == nil || d.Auto.Follows(chars))
 }
 
 func (m *Conversation) post(ctx context.Context, path, prompt string) (*Answer, error) {

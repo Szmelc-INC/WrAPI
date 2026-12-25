@@ -1,6 +1,11 @@
 {
   "id": "alice",
   "label": "Yandex Alice AI (guest)",
+  "auto": {
+    "quality": 89,
+    "long_quality": 10,
+    "weak": ["long"]
+  },
   "stable_polls": 6,
   "start": {
     "strategy": "input",

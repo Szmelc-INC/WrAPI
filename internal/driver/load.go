@@ -21,6 +21,7 @@ type Registry struct {
 	byID      map[string]*Spec
 	order     []string
 	defaultID string
+	choice    string // what "" stands for: defaultID, or "auto"
 }
 
 // Load reads the bundled specs and then every *.json in dirs; a spec in a
@@ -43,6 +44,13 @@ func Load(preferred string, dirs ...string) (*Registry, error) {
 		r.order = append(r.order, id)
 	}
 	sort.Strings(r.order)
+	r.choice = preferred
+	if _, auto, err := ParseAuto(preferred); err != nil {
+		return nil, err
+	} else if auto {
+		// Some things need one site all the same, such as a login page.
+		preferred = ""
+	}
 	if preferred == "" {
 		preferred = DefaultID
 	}
@@ -50,6 +58,9 @@ func Load(preferred string, dirs ...string) (*Registry, error) {
 		return nil, err
 	}
 	r.defaultID = preferred
+	if r.choice == "" {
+		r.choice = preferred
+	}
 	return r, nil
 }
 
@@ -89,6 +100,9 @@ func Parse(b []byte) (*Spec, error) {
 	if s.ID == "" || s.Label == "" || s.Start.URL == "" || s.Start.WaitSelector == "" ||
 		s.StateJS == "" || s.ExtractJS == "" {
 		return nil, errors.New("fields id, label, start.url, start.wait_selector, state_js, extract_js are required")
+	}
+	if _, auto, _ := ParseAuto(s.ID); auto {
+		return nil, fmt.Errorf("the id %q is reserved", s.ID)
 	}
 	switch s.Start.Strategy {
 	case "":
@@ -137,6 +151,11 @@ func Parse(b []byte) (*Spec, error) {
 	if s.MaxContext < 0 {
 		return nil, errors.New("max_context must not be negative")
 	}
+	if s.Auto != nil {
+		if err := s.Auto.check(); err != nil {
+			return nil, err
+		}
+	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50
 	}
@@ -161,19 +180,36 @@ func (r *Registry) Get(id string) (*Spec, error) {
 // ErrUnknown marks driver ids that are not installed.
 var ErrUnknown = errors.New("unknown driver")
 
+// Specs returns the specs, sorted by id.
+func (r *Registry) Specs() []*Spec {
+	out := make([]*Spec, len(r.order))
+	for i, id := range r.order {
+		out[i] = r.byID[id]
+	}
+	return out
+}
+
 // List returns metadata for /v1/models and `wrapi drivers`.
 func (r *Registry) List() []map[string]any {
 	out := make([]map[string]any, 0, len(r.order))
 	for _, id := range r.order {
 		s := r.byID[id]
-		out = append(out, map[string]any{
-			"id": s.ID, "label": s.Label, "default": id == r.defaultID,
+		d := map[string]any{
+			"id": s.ID, "label": s.Label, "default": id == r.choice,
 			"login_url": s.LoginURL, "login_hint": s.LoginHint,
 			"max_prompt": s.Followup.MaxChars, "max_turns": s.MaxTurns, "max_context": s.MaxContext, "opener": s.Opener, "single_tab": s.SingleTab,
-		})
+		}
+		if s.Auto != nil {
+			d["auto"] = s.Auto
+		}
+		out = append(out, d)
 	}
 	return out
 }
+
+// Choice is what an empty driver choice stands for: the id of the default
+// site, or "auto" with or without a tag.
+func (r *Registry) Choice() string { return r.choice }
 
 // Default returns the default spec.
 func (r *Registry) Default() *Spec { return r.byID[r.defaultID] }

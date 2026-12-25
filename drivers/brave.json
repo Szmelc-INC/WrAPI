@@ -1,6 +1,12 @@
 {
   "id": "brave",
   "label": "Brave Ask",
+  "auto": {
+    "quality": 78,
+    "long_quality": 62,
+    "daily": 25,
+    "good": ["search"]
+  },
   "blocked_selector": "a[href=\"/help/pow-captcha\"]",
   "start": {
     "strategy": "input",

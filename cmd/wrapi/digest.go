@@ -157,7 +157,7 @@ func (x *cli) fanOut(ctx context.Context, spec, target string, extra map[string]
 		backoff, waited := client.FirstBackoff, time.Duration(0)
 		for {
 			body := maps.Clone(extra)
-			body["prompt"], body["driver"], body["ephemeral"] = prompt, rotate(ids, worker), true
+			body["prompt"], body["driver"], body["ephemeral"] = prompt, spread(spec, ids, worker), true
 			var out apiAnswer
 			err := x.api().Call(ctx, "POST", "/v1/ask", body, &out)
 			if err == nil {
@@ -241,7 +241,7 @@ func (x *cli) withFiles(ctx context.Context, question string, inputs []digest.In
 func digestCmd(x *cli) error {
 	x.client()
 	q := x.fs.String("q", "", "the `question` about the files (default: a summary)")
-	drv := x.fs.String("driver", "", "`driver`s (sites) to spread the parts over (default: pool)")
+	drv := x.fs.String("driver", "", "`driver`s (sites) to spread the parts over: a list, pool, auto or auto:TAG (default: pool)")
 	parallel := x.fs.Int("parallel", batchParallel, fmt.Sprintf("`parts` in flight at once, 1-%d", batchParallelN))
 	join := x.fs.Bool("join", false, "do the task (-q) on each part and join the results in order, without merging (translate, rewrite, review each part)")
 	fresh := x.fs.Bool("fresh", false, "ask again instead of taking the answers kept from an earlier run")

@@ -108,6 +108,9 @@ type Spec struct {
 	// SingleTab makes all sessions share one tab, for sites that allow only
 	// one at a time.
 	SingleTab bool `json:"single_tab,omitempty"`
+
+	// Auto lets the driver "auto" choose the site; nil: it never does.
+	Auto *AutoSpec `json:"auto,omitempty"`
 	// StablePolls is how many polls (every 500 ms) without growth end an
 	// answer that has no complete flag (default 3).
 	StablePolls   int         `json:"stable_polls,omitempty"`
