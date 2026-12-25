@@ -42,6 +42,8 @@ box.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.shiftKey) return;
   e.preventDefault();
   if (window.drop && box.innerText.includes('late')) return;
+  // Lumo at its guest limit: no new turn, the text stays, a card above the composer.
+  if (box.innerText.includes('lumoquota')) { const c = document.createElement('div'); c.className = 'composer-pre-input'; c.innerHTML = '<div class="upsell-card"><p class="error-card-title">You\'ve reached your Lumo 2.0 Max limit</p><p class="error-card-message">Sign up for free to continue chatting.</p><button>Create a free account</button></div>'; document.body.append(c); return; }
   const text = box.innerText.trim(); box.textContent = '';
   fetch('/sent', { method: 'POST', body: JSON.stringify({ chat: window.chat, text }) });
   add('me', '');
@@ -126,17 +128,20 @@ func testChatSite(t *testing.T, mode string) {
 	if err := os.WriteFile(filepath.Join(drivers, "guest.json"), []byte(guest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The limit notice of Google AI Mode, found by the shipped selector.
-	var google struct {
-		Limit string `json:"limit_selector"`
-	}
-	if raw, err := fs.ReadFile(shipped.FS, "google-ai-mode.json"); err != nil || json.Unmarshal(raw, &google) != nil || google.Limit == "" {
-		t.Fatalf("google-ai limit selector: %v", err)
-	}
-	limited, _ := json.Marshal(google.Limit)
-	glimit := strings.Replace(strings.Replace(guest, `"#limit"`, string(limited), 1), `"guest"`, `"glimit"`, 1)
-	if err := os.WriteFile(filepath.Join(drivers, "glimit.json"), []byte(glimit), 0o600); err != nil {
-		t.Fatal(err)
+	// The limit notices of Google AI Mode and Lumo, found by the shipped
+	// selectors.
+	for id, file := range map[string]string{"glimit": "google-ai-mode.json", "llimit": "lumo.json"} {
+		var sel struct {
+			Limit string `json:"limit_selector"`
+		}
+		if raw, err := fs.ReadFile(shipped.FS, file); err != nil || json.Unmarshal(raw, &sel) != nil || sel.Limit == "" {
+			t.Fatalf("%s limit selector: %v", file, err)
+		}
+		limited, _ := json.Marshal(sel.Limit)
+		spec := strings.Replace(strings.Replace(guest, `"#limit"`, string(limited), 1), `"guest"`, `"`+id+`"`, 1)
+		if err := os.WriteFile(filepath.Join(drivers, id+".json"), []byte(spec), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	root := t.TempDir()
 	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: mode,
@@ -288,6 +293,11 @@ func testChatSite(t *testing.T, mode string) {
 	}
 	if _, err := ask("glimit", Fresh, "aimode", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Come back at 22:20 CET") {
 		t.Fatalf("AI Mode limit: %v", err)
+	}
+	// Lumo takes no turn at its limit: the notice, not "not submitted", and
+	// only its title.
+	if _, err := ask("llimit", Fresh, "lumoquota", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Lumo 2.0 Max limit") || strings.Contains(err.Error(), "free account") {
+		t.Fatalf("Lumo limit: %v", err)
 	}
 	// A notice of the site is not an answer.
 	if _, err := ask("guest", Fresh, "botwall", nil); !errors.Is(err, ErrBlocked) {
