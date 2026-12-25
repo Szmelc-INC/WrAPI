@@ -196,6 +196,10 @@ text it reads, so:
 - commands run in bubblewrap: no network, no home directory, no environment
   variables, only the directory is writable (`.git` read-only), with a time
   limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off;
+- `-runner "PROG ARGS"` hands every command to a program of yours instead, as
+  `PROG ARGS -- argv…` (stdin, combined output and exit code pass through): for
+  directories you do not trust, e.g. a container that has the directory mounted.
+  Documents (PDF, DOCX, …) are then converted through it as well;
 - `-net` gives commands the network **including services on this machine**,
   the WRAPI API among them: set a `token` first;
 - **everything the model reads is sent to the site of the driver.** Do not point it

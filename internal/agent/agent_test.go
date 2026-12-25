@@ -172,6 +172,55 @@ func TestSandbox(t *testing.T) {
 	}
 }
 
+// With a runner nothing of the directory is executed or parsed by our own
+// programs: neither commands nor documents.
+func TestRunner(t *testing.T) {
+	w := workspace(t)
+	log := filepath.Join(t.TempDir(), "log")
+	bin := filepath.Join(t.TempDir(), "runner")
+	body := "#!/bin/sh\necho \"$*\" >> " + log + `
+[ "$1" = box ] && [ "$2" = -- ] || exit 99
+shift 2
+case "$1" in
+pdftotext) tr a-z A-Z ;;
+*) case "$3" in true) exit 0 ;; slow) exec sleep 30 ;; esac; echo "ran $3"; exit 7 ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &Sandbox{Runner: []string{bin, "box"}, Timeout: time.Second}
+	if err := s.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.Sandbox = s
+	if _, err := w.run(context.Background(), "make"); err == nil || !strings.Contains(err.Error(), "exit code 7\nran make") {
+		t.Errorf("run: %v", err)
+	}
+	if _, err := w.run(context.Background(), "slow"); err == nil || !strings.Contains(err.Error(), "killed after") {
+		t.Errorf("timeout: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Dir, "a.pdf"), []byte("text of a pdf"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := w.Text(context.Background(), "a.pdf"); err != nil || text != "TEXT OF A PDF" {
+		t.Errorf("document: %q, %v", text, err)
+	}
+	if _, _, err := s.exec(context.Background(), w.Dir, true, nil, job{argv: []string{"true"}, binds: [][2]string{{"/etc", "/x"}}}); err == nil {
+		t.Error("a function ran with a runner")
+	}
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "box -- /bin/sh -c true\nbox -- /bin/sh -c make\nbox -- /bin/sh -c slow\nbox -- pdftotext -layout -enc UTF-8 - -\n"; string(got) != want {
+		t.Errorf("the runner got\n%s", got)
+	}
+	if err := (&Sandbox{Runner: []string{bin, "other"}}).Check(context.Background()); err == nil {
+		t.Error("a failing runner passed the check")
+	}
+}
+
 // script is a model that replies from a list.
 type script struct {
 	replies  []string

@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -19,6 +21,10 @@ type Sandbox struct {
 	Net     bool
 	RO      []string // extra read-only directories, e.g. toolchains
 	Timeout time.Duration
+	// Runner, when set, replaces bubblewrap: commands run as "Runner -- argv…",
+	// for example in a container that has the directory mounted. What they may
+	// see and change is up to the runner; Net and RO do not apply.
+	Runner []string
 
 	bin string
 }
@@ -30,8 +36,18 @@ var etcFiles = []string{
 	"protocols", "resolv.conf", "services", "ssl", "static",
 }
 
-// Check finds bubblewrap and makes sure it works here.
+// Check finds bubblewrap, or takes the runner, and makes sure it works here.
 func (s *Sandbox) Check(ctx context.Context) error {
+	if len(s.Runner) > 0 {
+		out, code, err := s.run(ctx, "", false, nil, "true")
+		if err == nil && code != 0 {
+			err = fmt.Errorf("exit code %d %s", code, strings.TrimSpace(out))
+		}
+		if err != nil {
+			return fmt.Errorf("the runner %s does not work: %w", s.Runner[0], err)
+		}
+		return nil
+	}
 	bin, err := exec.LookPath("bwrap")
 	if err != nil {
 		return errors.New("bubblewrap (bwrap) is not installed")
@@ -135,7 +151,15 @@ func (s *Sandbox) exec(ctx context.Context, dir string, readOnly bool, mask []st
 	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	a := s.args(dir, readOnly, j.net && s.Net, mask)
+	bin, a := s.bin, []string(nil)
+	if len(s.Runner) > 0 {
+		if len(j.binds) > 0 || len(j.env) > 0 {
+			return "", 0, errors.New("a runner cannot run functions")
+		}
+		bin, a = s.Runner[0], slices.Clone(s.Runner[1:])
+	} else {
+		a = s.args(dir, readOnly, j.net && s.Net, mask)
+	}
 	for _, b := range j.binds {
 		a = append(a, "--ro-bind", b[0], b[1])
 	}
@@ -143,9 +167,14 @@ func (s *Sandbox) exec(ctx context.Context, dir string, readOnly bool, mask []st
 		k, v, _ := strings.Cut(kv, "=")
 		a = append(a, "--setenv", k, v)
 	}
-	cmd := exec.CommandContext(tctx, s.bin, append(append(a, "--"), j.argv...)...)
+	cmd := exec.CommandContext(tctx, bin, append(append(a, "--"), j.argv...)...)
 	// Killing bwrap ends its PID namespace; do not wait for stray pipes.
 	cmd.WaitDelay = 2 * time.Second
+	if len(s.Runner) > 0 {
+		// The command lives elsewhere: ask first, so that the runner can end it.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 5 * time.Second
+	}
 	if j.stdin != "" {
 		cmd.Stdin = strings.NewReader(j.stdin)
 	}

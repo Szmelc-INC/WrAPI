@@ -269,7 +269,12 @@ func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text, err := files.Text(ctx, filepath.Base(p), b)
+	var text string
+	if isDoc && w.Sandbox != nil && len(w.Sandbox.Runner) > 0 {
+		text, err = w.convert(ctx, filepath.Base(p), b)
+	} else {
+		text, err = files.Text(ctx, filepath.Base(p), b)
+	}
 	if err == nil && isDoc && w.doc != nil {
 		w.doc.mu.Lock()
 		w.doc.key, w.doc.text = key, text
@@ -279,6 +284,25 @@ func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
 		return "", errors.New("not a text file")
 	}
 	return text, err
+}
+
+// convert turns a document into text with the runner. Whoever asked for one
+// does not trust the directory, and parsers of documents are easy to attack:
+// here they would run with our rights.
+func (w *Workspace) convert(ctx context.Context, name string, data []byte) (string, error) {
+	argv, _ := files.Converter(name)
+	out, code, err := w.Sandbox.exec(ctx, w.Dir, true, nil, job{argv: argv, stdin: string(data)})
+	if err != nil {
+		return "", err
+	}
+	out = strings.ToValidUTF8(strings.ReplaceAll(out, "\f", "\n\n"), "")
+	switch {
+	case code != 0:
+		return "", fmt.Errorf("%s: %s failed: exit code %d %s", name, argv[0], code, strings.TrimSpace(out))
+	case strings.TrimSpace(out) == "":
+		return "", fmt.Errorf("%s: %s found no text in it", name, argv[0])
+	}
+	return out, nil
 }
 
 // Text returns a text file or document of the directory, under the same

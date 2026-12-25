@@ -80,9 +80,15 @@ func Document(name string) (string, bool) {
 	return c[0], true
 }
 
+// Converter is the command that turns a document (on stdin) into text.
+func Converter(name string) ([]string, bool) {
+	c, ok := converters[strings.ToLower(filepath.Ext(name))]
+	return c, ok
+}
+
 // Convert turns a document into text.
 func Convert(ctx context.Context, name string, data []byte) (string, error) {
-	c, ok := converters[strings.ToLower(filepath.Ext(name))]
+	c, ok := Converter(name)
 	if !ok {
 		return "", fmt.Errorf("%s: %w", name, ErrBinary)
 	}
