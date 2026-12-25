@@ -128,6 +128,7 @@ func agentCmd(x *cli) error {
 	fns := x.fs.String("fn", "", "offer these functions to the AI as @fn: `names` (a,b; see wrapi fn list); they run in the sandbox")
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
+	runner := x.fs.String("runner", "", "run commands as `COMMAND` -- argv… instead of in bubblewrap, e.g. in a container that has the directory mounted; split at spaces, no quoting")
 	keep := x.fs.Bool("keep", false, "keep the conversations afterwards (see wrapi sessions)")
 	notify := x.fs.String("notify", "", "`command` to run at the end (WRAPI_RUN, WRAPI_STATUS and WRAPI_TEXT are set)")
 	quiet := x.fs.Bool("q", false, "print only the summary")
@@ -211,6 +212,20 @@ func agentCmd(x *cli) error {
 		return usageError("usage: wrapi agent [flags] [run|start] TASK   (- reads it from stdin; see wrapi agent --help)")
 	}
 	background := verb == "start"
+	run := strings.Fields(*runner)
+	if set["runner"] {
+		// Falling back to bubblewrap would weaken what was asked for.
+		switch {
+		case len(run) == 0:
+			return usageError("--runner needs a command")
+		case *noRun:
+			return usageError("--runner does not go with --no-run")
+		case strings.TrimSpace(*fns) != "":
+			return usageError("functions need our own sandbox: --fn does not go with --runner")
+		case *network || len(ro) > 0:
+			return usageError("network and directories are up to the runner: --net and --ro do not go with --runner")
+		}
+	}
 	choice, err := pc.choice(*dir)
 	if err != nil {
 		return err
@@ -221,8 +236,8 @@ func agentCmd(x *cli) error {
 	}
 	work.Close()
 	if !*noRun {
-		if err := (&agent.Sandbox{}).Check(context.Background()); err != nil {
-			return fmt.Errorf("%w; install it, or use --no-run to work without commands", err)
+		if err := checkSandbox(context.Background(), &agent.Sandbox{Runner: run}); err != nil {
+			return err
 		}
 	}
 	var fnNames []string
@@ -250,7 +265,7 @@ func agentCmd(x *cli) error {
 	rec := agent.Record{
 		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
 		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
-		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Functions: fnNames, Keep: *keep, Notify: *notify, Prompts: choice,
+		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Runner: run, Functions: fnNames, Keep: *keep, Notify: *notify, Prompts: choice,
 	}
 	if background && !set["patience"] {
 		rec.Patience = 0
@@ -335,6 +350,14 @@ func (x *cli) agentRun(ctx context.Context, id string, onEvent func(agent.Event)
 	return out, err
 }
 
+func checkSandbox(ctx context.Context, s *agent.Sandbox) error {
+	err := s.Check(ctx)
+	if err != nil && len(s.Runner) == 0 {
+		err = fmt.Errorf("%w; install it, or use --no-run to work without commands", err)
+	}
+	return err
+}
+
 func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record, st *agent.State, onEvent func(agent.Event)) (string, error) {
 	work, err := agent.OpenWorkspace(rec.Dir)
 	if err != nil {
@@ -343,9 +366,9 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	defer work.Close()
 	work.ReadOnly = rec.ReadOnly
 	if !rec.NoRun {
-		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Timeout: rec.Command}
-		if err := sandbox.Check(ctx); err != nil {
-			return "", fmt.Errorf("%w; install it, or use --no-run to work without commands", err)
+		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command}
+		if err := checkSandbox(ctx, sandbox); err != nil {
+			return "", err
 		}
 		work.Sandbox = sandbox
 	}

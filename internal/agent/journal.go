@@ -34,6 +34,7 @@ type Record struct {
 	NoRun     bool           `json:"no_run,omitempty"`
 	Net       bool           `json:"net,omitempty"`
 	RO        []string       `json:"ro,omitempty"`
+	Runner    []string       `json:"runner,omitempty"`    // runs the commands instead of bubblewrap
 	Functions []string       `json:"functions,omitempty"` // names offered as @fn
 	Keep      bool           `json:"keep,omitempty"`      // the conversations
 	Timeout   time.Duration  `json:"timeout"`             // for each run or resume; 0: no limit
