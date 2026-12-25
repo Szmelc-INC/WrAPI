@@ -1,6 +1,11 @@
 {
   "id": "iask",
   "label": "iAsk",
+  "auto": {
+    "quality": 78,
+    "long_quality": 10,
+    "weak": ["search", "long"]
+  },
   "stable_polls": 6,
   "start": {
     "strategy": "input",

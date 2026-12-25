@@ -66,7 +66,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
 | `wrapi profile …`  | browser profiles and caches, see below |
-| `wrapi drivers`    | list site drivers |
+| `wrapi drivers`    | list site drivers; `--rank` shows them as `auto` would try them now, and why, see [The best site](#the-best-site-auto) |
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
 | `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
 | `wrapi window [MODE]` | show or change where the browser lives: `virtual` \| `workspace` \| `mini` \| `visible` |
@@ -206,10 +206,11 @@ Sites allow a limited rate; Meta AI has one chat, so one agent at a time.
 
 With a list of drivers (`-driver chatgpt,mercury` or `-driver pool`) the task
 moves to the next site when one refuses; the new one is told what was already
-done. Without `-driver` the list is the default site followed by the pool, so a
-usage limit of the default site (Google AI Mode has one) does not stop the
-task; chain steps and the MCP `agent` tool do the same. A named driver stays
-the only one.
+done. Without `-driver` the agent takes `auto:code`, the [best
+site](#the-best-site-auto) for code at the moment, with the rest of the pool
+behind it as a last resort, so a usage limit does not stop the task. The MCP
+`agent` tool and `agent` steps of chains do the same, other chain steps take
+`auto`. A named driver stays the only one.
 
 ### Long and endless tasks
 
@@ -424,7 +425,7 @@ its input as `{{input}}`.
 |--------|-|
 | `about` | one line for the list |
 | `inputs` | names, `name = default` makes one optional (default: `input`) |
-| `driver` | sites in order of preference, `chatgpt, mercury` or `pool` |
+| `driver` | sites in order of preference, `chatgpt, mercury`, `pool`, `auto` or `auto:TAG` (default: [`auto`](#the-best-site-auto), then the pool) |
 | `rounds` | how often the steps repeat: a number or `forever` (default 1) |
 | `until` | condition that ends the rounds |
 | `pause` | time between rounds (`30s`, `6h`) |
@@ -544,7 +545,7 @@ check the result.
 
 | Tool | For |
 |------|-----|
-| `wrapi_batch` | many independent prompts at once: a list, or a `template` with `{{item}}` and `items`. Up to 50, 3 in flight (`parallel` up to 6), each starting on another site of the pool and failing over to the rest |
+| `wrapi_batch` | many independent prompts at once: a list, or a `template` with `{{item}}` and `items`. Up to 50, 3 in flight (`parallel` up to 6), each on the [best site](#the-best-site-auto) at that moment, which spreads them; with a list, each starts on another site of it and fails over to the rest |
 | `save`, `save_dir` | the answer goes to a file in the project and only its path and a preview come back, so long output stays out of the agent's context |
 | `wrapi_ask` / `wrapi_say` | one question, or a conversation with one helper |
 | `wrapi agent` | work on files in a sandbox; the agent runs it through its shell in the background (`-json`) |
@@ -562,15 +563,81 @@ agent checks them before it uses them.
 ## Several sites: the pool
 
 A driver choice may be a list, `chatgpt,mercury`, or `pool`, the configured
-list. The first site that takes the prompt answers. A site that reported a
-usage limit (30 minutes), a bot wall or a missing login (15 minutes) or a
-failure (1–3 minutes) cools down and is skipped meanwhile; `wrapi drivers`
-shows it. When all of them cool down the request fails with `429` and
-`Retry-After`. A conversation stays on its site.
+list. The first site that takes the prompt answers. A site that refused cools
+down and is skipped meanwhile; `wrapi drivers` shows it:
+
+| What happened | Left alone for |
+|---------------|----------------|
+| usage limit | 30 minutes, then 2 hours, then 8 hours, then until midnight (8 hours at least) |
+| no answer, or the prompt was not taken | 1, 5, then 30 minutes; a site with a daily cap (`auto.daily`): from the second time on until midnight, since such sites stop without a word |
+| bot wall, missing login | 15 minutes |
+| the AI is not available | 3 minutes |
+
+The longer times are for failures in a row; an answer resets them. When all
+sites cool down the request fails with `429` and `Retry-After`. A conversation
+stays on its site, and a single site asked for by name is always tried.
+
+What the server learns about the sites (cooldowns, answers of the day, the
+last 50 results, the time they take) is kept in
+`~/.local/state/wrapi/health.json` and survives restarts.
 
 The pool is the setting `pool` (default
 `google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
 see what you send.
+
+### The best site: `auto`
+
+`auto` chooses for each prompt the site of the pool that is most likely to
+answer it well; `auto:TAG` prefers sites that are good at something: `code`,
+`search`, `long`, `fast`, `reasoning` or `bulk`. Both work wherever `pool`
+does, in lists too (`auto:search,pool`), and as the `driver` setting. The
+others follow in order when a site refuses. **A site outside the pool is never
+used.**
+
+```sh
+wrapi ask -driver auto:search "what is the latest stable Linux kernel?"
+wrapi drivers --rank           # the order now, and what it goes by
+```
+
+It leaves out sites that cool down, are over their daily cap or do not take a
+prompt that long. The rest is ordered by the share of good answers to expect:
+the measured quality of the site, which counts as 20 results, mixed with its
+last 50 here. Slow sites, sites with requests under way (so parallel prompts
+spread) and sites that have used up much of their daily cap lose some points;
+the cap counts less for `code` and `reasoning`, which it is saved for. With a
+tag, sites good at it come first and those weak at it last. For a prompt above
+8000 characters the quality for long prompts counts, and sites below 50 there
+are only a last resort.
+
+An agent run, a chain step or a batch without a driver uses `auto` (agents
+`auto:code`) and then the rest of the pool. `say` and `ask` without a driver
+keep the default site.
+
+| Site | Quality | Long prompts | Daily cap | Good at | Weak at |
+|------|---------|--------------|-----------|---------|---------|
+| `chatgpt` | 89 | 87 | 50 | code, reasoning, long | |
+| `google-ai` | 88 | 40 | | search, fast, bulk | code (declines it) |
+| `mercury` | 88 | 94 | | code, long, bulk | search (no fresh knowledge) |
+| `lumo` | 89 | 10 | | | long (empty answers) |
+| `deepai` | 88 | 88 | 100 | long | reasoning (wrong arithmetic) |
+| `ecosia` | 86 | 20 | | | reasoning, long |
+| `brave` | 78 | 62 | 25 | search | |
+| `alice` | 89 | 10 | | | long |
+| `iask` | 78 | 10 | | | search, long |
+| `venice` | 89 | 10 | 7 | | long |
+| `grammarly` | 67 | 15 | 10 | | reasoning, search, long |
+| `gigachat` | 67 | 10 | | | search, long |
+| `euria` | 67 | 10 | 5 | | |
+| `longcat` | 56 | 10 | 5 | | |
+
+`meta-ai` (a personal WhatsApp) and `bsc-alia` (was never up) have no numbers
+and are never chosen. The numbers are a starting point, not a verdict. They
+come from two measurements: short prompts from a benchmark of 7 tasks on each
+of 16 sites (2026-12-12), long prompts and most daily caps from a single night
+of work with 1558 answers (December 2026). The caps are WRAPI's own, set below
+the point where a site began to refuse. A [driver spec](#drivers-adding-any-siteai) of your
+own with other `auto` values replaces them; it replaces the whole bundled spec,
+so one without an `auto` object is never chosen.
 
 ## History
 
@@ -721,6 +788,9 @@ wrapi profile rename|rm|path|current …
 }
 ```
 
+`driver` is the default site, or `auto` / `auto:TAG` for the [best
+one](#the-best-site-auto) at the moment.
+
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
 `cache_dir`, `drivers_dir`, `history` (`on`/`off`), `history_dir`,
 `history_mb`, `hl`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
@@ -741,11 +811,11 @@ origins, cross-site requests and unknown `Host` names are refused. With
 
 | Endpoint                  | Description |
 |---------------------------|-------------|
-| `GET  /v1/models`         | one model per driver and the pool, with their state (`wrapi.status`, `cooldown_s`, `last_error`, `avg_ms`) |
+| `GET  /v1/models`         | one model per driver, `auto` and the pool, with their state (`wrapi.status`, `cooldown_s`, `last_error`, `avg_ms`, `today`, `recent_ok` of `recent`) and what `auto` makes of it (`score`, `excluded`; `members` and `tagged` of `auto` are its order now) |
 | `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`, `run`, `system`, `role`, `context` ([prompts](#prompts) of a new conversation). Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
 `model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
-list of them, `pool` or `chain/NAME`.
+list of them, `pool`, `auto`, `auto:TAG` or `chain/NAME`.
 
 Web chats have no function calls, so `tools` are emulated: described in the
 prompt, and JSON blocks in the answer become `tool_calls`. Streams with tools
@@ -872,6 +942,11 @@ How the pieces map to behaviour:
 | `max_context` | characters (prompts and answers together) a conversation carries before its answers get worse; agents and chains begin a new one before a message would go past it (default 160000) |
 | `full_re` | answers that say the chat is too long to go on → HTTP 422 with `"code": "chat_full"`, and agents and chains go on in a new conversation; short answers of a conversation that has begun are also checked against a pattern common to all sites |
 | `single_tab` | all conversations share one tab (sites that allow only one) |
+| `auto` | what [`auto`](#the-best-site-auto) knows about the site before it is used; without it the site is never chosen by `auto`: |
+| `auto.quality` | good answers to expect of 100 |
+| `auto.long_quality` | the same for prompts above 8000 characters; below 50 the site is a last resort for them (default: `quality`) |
+| `auto.daily` | answers a day `auto` takes from the site (default: no cap) |
+| `auto.good`, `auto.weak` | what it is better or worse at: `code`, `search`, `long`, `fast`, `reasoning`, `bulk` |
 | `logged_out_selector` | visible while a human has to log in or accept something → immediate, clear error, also after sending |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |
 | `followup.*` | where and how to type + submit follow-ups (Enter, Send-button fallback) |
@@ -960,7 +1035,8 @@ Looked at and left out:
 
 Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`, `"driver"` in
 native API requests, `"model": "wrapi/my-ai"` in `/v1/chat/completions`, the
-`driver` setting for the default. `wrapi drivers` lists what is installed.
+`driver` setting for the default. A list, `pool`, `auto` and `auto:TAG` work in
+place of one id. `wrapi drivers` lists what is installed.
 
 ## Window modes
 

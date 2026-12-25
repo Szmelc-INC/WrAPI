@@ -1,6 +1,13 @@
 {
   "id": "deepai",
   "label": "DeepAI Chat",
+  "auto": {
+    "quality": 88,
+    "long_quality": 88,
+    "daily": 100,
+    "good": ["long"],
+    "weak": ["reasoning"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://deepai.org/chat",

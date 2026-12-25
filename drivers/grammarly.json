@@ -1,6 +1,12 @@
 {
   "id": "grammarly",
   "label": "Grammarly AI Chat (guest)",
+  "auto": {
+    "quality": 67,
+    "long_quality": 15,
+    "daily": 10,
+    "weak": ["reasoning", "search", "long"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://www.grammarly.com/ai-chat",

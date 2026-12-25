@@ -112,7 +112,7 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 
 func agentCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b or pool) the task moves on when a site refuses (default: the default site, then the pool)")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on when a site refuses (default: auto:code, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies in all (0: no limit; resume takes a new one)")
 	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, none if it sets none; -1: never)")
@@ -381,7 +381,8 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	// found in the history.
 	seen := &seenSessions{m: map[string]bool{}}
 	open := func(ctx context.Context, spec string) (*trackedModel, error) {
-		m, err := x.api().Converse(ctx, orDefault(spec, rec.Driver), stateDir(), rec.Reply)
+		// Not every site follows the protocol of an agent: those good at code do.
+		m, err := x.api().Converse(ctx, orDefault(spec, rec.Driver), "code", stateDir(), rec.Reply)
 		if err != nil {
 			return nil, err
 		}

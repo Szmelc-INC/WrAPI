@@ -116,14 +116,14 @@ Until 0.14.0 `{{file:big}}` was silently shortened to fit one message.
 
 ## 5. Choosing the best site by itself
 
-- [ ] `driver: auto`: score the sites of the pool by success rate, speed,
+- [x] `driver: auto`: score the sites of the pool by success rate, speed,
       cool-down and whether the message fits their `max_chars`; never sites
       outside the pool (Meta AI is a personal WhatsApp).
-- [ ] Health statistics kept on disk, so they survive restarts.
-- [ ] Driver specs say what a site is good at (`tags`: `code`, `search`,
+- [x] Health statistics kept on disk, so they survive restarts.
+- [x] Driver specs say what a site is good at (`auto.good`: `code`, `search`,
       `long`, `fast`, `reasoning`); a step or role asks for a tag
       (`driver: auto:code`).
-- [ ] `wrapi drivers --rank` shows the scores.
+- [x] `wrapi drivers --rank` shows the scores.
 - [ ] Councils over different sites: `driver: each` runs a step once per
       site of the pool and keeps every answer.
 

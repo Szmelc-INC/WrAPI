@@ -1,6 +1,11 @@
 {
   "id": "lumo",
   "label": "Proton Lumo (guest)",
+  "auto": {
+    "quality": 89,
+    "long_quality": 10,
+    "weak": ["long"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://lumo.proton.me/guest",

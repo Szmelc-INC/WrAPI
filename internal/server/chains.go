@@ -30,7 +30,7 @@ const (
 // Chains configures chains as models.
 type Chains struct {
 	Library *chain.Library
-	Open    func(ctx context.Context, driver string, timeout time.Duration, p prompts.Choice) (chain.Chat, error)
+	Open    func(ctx context.Context, driver, tag string, timeout time.Duration, p prompts.Choice) (chain.Chat, error)
 }
 
 func (s *Server) chainModels() []map[string]any {

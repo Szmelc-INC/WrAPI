@@ -1,6 +1,11 @@
 {
   "id": "gigachat",
   "label": "GigaChat (guest)",
+  "auto": {
+    "quality": 67,
+    "long_quality": 10,
+    "weak": ["search", "long"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://giga.chat/",

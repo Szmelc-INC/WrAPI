@@ -186,7 +186,7 @@ func (c *fakeChat) Close(bool) {
 func (s *site) runner(l *Library) *Runner {
 	return &Runner{
 		Lib: l,
-		Open: func(_ context.Context, driver string, _ time.Duration, p prompts.Choice) (Chat, error) {
+		Open: func(_ context.Context, driver, _ string, _ time.Duration, p prompts.Choice) (Chat, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.choices = append(s.choices, p)

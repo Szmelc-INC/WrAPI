@@ -1,6 +1,11 @@
 {
   "id": "ecosia",
   "label": "Ecosia AI Chat",
+  "auto": {
+    "quality": 86,
+    "long_quality": 20,
+    "weak": ["reasoning", "long"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://www.ecosia.org/ai-chat",

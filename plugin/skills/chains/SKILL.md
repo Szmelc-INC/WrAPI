@@ -70,7 +70,7 @@ its input as `{{input}}`.
 |--------|-|
 | `about` | one line for the list |
 | `inputs` | names, `name = default` makes one optional (default: `input`) |
-| `driver` | sites in order of preference, `chatgpt, mercury` or `pool` |
+| `driver` | sites in order of preference: `chatgpt, mercury`, `pool`, `auto` (the best site now) or `auto:TAG` (`code`, `search`, `long`, `fast`, `reasoning`, `bulk`); default: `auto`, then the pool |
 | `rounds` | how often the steps repeat: a number or `forever` (default 1) |
 | `until` | condition that ends the rounds |
 | `pause` | time between rounds (`30s`, `6h`) |
@@ -120,7 +120,8 @@ list, put a line of text before it.
 - A loop needs a judge: a `review` step with `until`, or a real check with
   `do: run` and `until: check.ok is yes`.
 - Endless chains need `{{memory}}`, or they repeat themselves.
-- Web AIs can refuse: give several drivers, `optional: yes` where a gap is
+- Web AIs can refuse: leave the driver out, or name several (`auto:search,
+  pool`); `optional: yes` where a gap is
   bearable.
 
 ## Mind

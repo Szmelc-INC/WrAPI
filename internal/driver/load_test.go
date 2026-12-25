@@ -54,3 +54,57 @@ func TestLoad(t *testing.T) {
 		t.Fatal("broken spec accepted")
 	}
 }
+
+func TestAutoSpec(t *testing.T) {
+	spec := func(auto string) error {
+		_, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e","auto":` + auto + `}`))
+		return err
+	}
+	for _, ok := range []string{`null`, `{}`, `{"quality":100,"long_quality":1,"daily":3,"good":["code"],"weak":["search","bulk"]}`} {
+		if err := spec(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		`{"quality":101}`, `{"quality":-1}`, `{"long_quality":101}`, `{"daily":-1}`, `{"good":["cooking"]}`, `{"weak":["cooking"]}`,
+		`{"good":["code"],"weak":["code"]}`,
+	} {
+		if err := spec(bad); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+	if _, err := Parse([]byte(`{"id":"auto","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e"}`)); err == nil {
+		t.Error("the id auto accepted")
+	}
+
+	a := AutoSpec{Quality: 90, LongQuality: 40}
+	if a.Expect(LongChars) != 90 || a.Expect(LongChars+1) != 40 || !a.Follows(LongChars) || a.Follows(LongChars+1) {
+		t.Error("long prompts")
+	}
+	if a = (AutoSpec{Quality: 60}); a.Expect(LongChars+1) != 60 || !a.Follows(LongChars+1) {
+		t.Error("long_quality defaults to quality")
+	}
+}
+
+func TestAutoAsDefault(t *testing.T) {
+	r, err := Load("auto:code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Choice() != "auto:code" || r.Default().ID != DefaultID {
+		t.Fatalf("%s, %s", r.Choice(), r.Default().ID)
+	}
+	if _, err := Load("auto:cooking"); err == nil {
+		t.Fatal("unknown tag accepted")
+	}
+	if r, _ = Load("mercury"); r.Choice() != "mercury" {
+		t.Fatal(r.Choice())
+	}
+	// These may be private or were never up: a choice made for the user must
+	// not end there.
+	for _, id := range []string{"meta-ai", "bsc-alia"} {
+		if s, _ := r.Get(id); s.Auto != nil {
+			t.Errorf("auto may choose %s", id)
+		}
+	}
+}

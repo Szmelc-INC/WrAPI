@@ -1,6 +1,12 @@
 {
   "id": "mercury",
   "label": "Inception Mercury (guest)",
+  "auto": {
+    "quality": 88,
+    "long_quality": 94,
+    "good": ["code", "long", "bulk"],
+    "weak": ["search"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://chat.inceptionlabs.ai/",

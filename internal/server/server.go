@@ -50,17 +50,21 @@ type Options struct {
 	History *history.Store
 	// Cache is how long answers to one-shot queries are reused (0: never).
 	Cache time.Duration
+	// Health is the file that remembers the state of the sites; "": none.
+	Health string
 }
 
 // Server wires engine calls to HTTP handlers.
 type Server struct {
-	eng *engine.Engine
-	opt Options
-	mux *http.ServeMux
+	eng     *engine.Engine
+	drivers *driver.Registry // of eng
+	opt     Options
+	mux     *http.ServeMux
 
-	health  *health
-	cache   *answerCache
-	started time.Time
+	health   *health
+	choosing sync.Mutex // held while a request chooses its site
+	cache    *answerCache
+	started  time.Time
 
 	pendMu  sync.Mutex
 	pending map[string]bool // sessions whose preamble waits for the message after the opener
@@ -72,7 +76,16 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	if err := checkPool(e.Drivers(), opt.Pool); err != nil {
 		return nil, err
 	}
-	s := &Server{eng: e, opt: opt, mux: http.NewServeMux(), health: newHealth(), cache: newAnswerCache(opt.Cache), started: time.Now()}
+	s := &Server{eng: e, drivers: e.Drivers(), opt: opt, mux: http.NewServeMux(), health: newHealth(), cache: newAnswerCache(opt.Cache), started: time.Now()}
+	if driver.HasAuto(s.drivers.Choice()) && len(s.candidates()) == 0 {
+		return nil, fmt.Errorf("driver: %w", errNoAuto)
+	}
+	for _, d := range s.drivers.Specs() {
+		s.health.capped[d.ID] = d.Auto != nil && d.Auto.Daily > 0
+	}
+	if opt.Health != "" {
+		s.health.open(opt.Health)
+	}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	// OpenAI-compatible surface.
 	s.mux.HandleFunc("GET /v1/models", s.handleModels)
@@ -95,6 +108,9 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	s.mux.HandleFunc("GET /v1/page.html", s.handlePageHTML)
 	return s, nil
 }
+
+// Close writes what is still in memory only.
+func (s *Server) Close() { s.health.flush() }
 
 // timeout is the time limit of a request that asks for the given seconds.
 func (s *Server) timeout(seconds int) time.Duration {
@@ -216,17 +232,21 @@ type chatRequest struct {
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	drivers := s.eng.Drivers().List()
-	data := make([]map[string]any, 0, len(drivers))
+	drivers := s.drivers.List()
+	for _, d := range drivers {
+		s.health.describe(d["id"].(string), d)
+	}
+	// "auto" goes before the pool: older clients take the last list for it.
+	if auto := s.describeAuto(drivers); auto != nil {
+		drivers = append(drivers, auto)
+	}
 	if len(s.opt.Pool) > 0 {
 		drivers = append(drivers, map[string]any{
 			"id": PoolID, "label": "first usable of " + strings.Join(s.opt.Pool, ", "), "default": false, "members": s.opt.Pool,
 		})
 	}
+	data := make([]map[string]any, 0, len(drivers))
 	for _, d := range drivers {
-		if id, _ := d["id"].(string); id != PoolID {
-			s.health.describe(id, d)
-		}
 		data = append(data, map[string]any{
 			"id": d["id"], "object": "model",
 			"created": 1730000000, "owned_by": "wrapi",
@@ -322,9 +342,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// The status line waits for the first text, so early failures still get
 	// a proper HTTP status.
 	out := &stream{w: w, contentType: "text/event-stream"}
-	model := "wrapi/" + strings.Join(expand(job.driver, s.opt.Pool), ",")
-	if job.driver == "" {
-		model = "wrapi"
+	model := "wrapi"
+	if ids, err := s.members(job.driver); err == nil && job.driver != "" {
+		model = "wrapi/" + strings.Join(ids, ",")
 	}
 	chunk := func(delta map[string]any, finish any) map[string]any {
 		return map[string]any{
@@ -547,12 +567,41 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	sess, err := s.eng.NewSession(req.ID, req.Driver)
+	site, err := s.sessionSite(req.ID, req.Driver)
+	if err != nil {
+		respondErr(w, err)
+		return
+	}
+	sess, err := s.eng.NewSession(req.ID, site)
 	if err != nil {
 		respondErr(w, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"session": sess.ID, "driver": sess.Driver})
+}
+
+// sessionSite settles a choice that is left to "auto" when a session is
+// created: it needs its site before any prompt is known.
+func (s *Server) sessionSite(id, choice string) (string, error) {
+	if id != "" {
+		if old, err := s.eng.Find(id); err == nil {
+			members, err := s.members(choice)
+			if choice == "" || err == nil && slices.Contains(members, old.Driver) {
+				return old.Driver, nil
+			}
+		}
+	}
+	if choice == "" {
+		choice = s.drivers.Choice()
+	}
+	if !driver.HasAuto(choice) {
+		return choice, nil
+	}
+	ids, err := s.order(choice, 0)
+	if err != nil {
+		return "", err
+	}
+	return ids[0], nil
 }
 
 // handleLogin opens the driver's login page in the shared browser so a
@@ -689,7 +738,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	b := s.eng.BrowserState()
 	respondJSON(w, http.StatusOK, map[string]any{
 		"status": "ok", "browser": b["state"], "profile": b["profile"],
-		"model": "wrapi/" + s.eng.Drivers().Default().ID, "mode": s.eng.Mode(), "pid": os.Getpid(),
+		"model": "wrapi/" + s.drivers.Choice(), "mode": s.eng.Mode(), "pid": os.Getpid(),
 		"uptime_s": int(time.Since(s.started).Seconds()),
 	})
 }

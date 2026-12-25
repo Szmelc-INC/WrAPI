@@ -1,6 +1,12 @@
 {
   "id": "google-ai",
   "label": "Google AI Mode",
+  "auto": {
+    "quality": 88,
+    "long_quality": 40,
+    "good": ["search", "fast", "bulk"],
+    "weak": ["code"]
+  },
   "opener": "Reply only with the word READY.",
   "start": {
     "strategy": "url",

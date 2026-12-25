@@ -3,7 +3,7 @@
 # Go modules (no network needed beyond the source fetch).
 
 pkgname=wrapi
-pkgver=0.18.0
+pkgver=0.19.0
 pkgrel=1
 pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness, operation chains, MCP server, free-cloud catalog and account-free tunnels'
 arch=('x86_64')

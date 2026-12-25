@@ -1,6 +1,12 @@
 {
   "id": "chatgpt",
   "label": "ChatGPT (guest)",
+  "auto": {
+    "quality": 89,
+    "long_quality": 87,
+    "daily": 50,
+    "good": ["code", "reasoning", "long"]
+  },
   "start": {
     "strategy": "input",
     "url": "https://chatgpt.com/",

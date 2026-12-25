@@ -83,7 +83,7 @@ func serveCmd(x *cli) error {
 	hl := fs.String("hl", envStr("WRAPI_HL", "en"), "site UI `language`")
 	timeout := fs.Duration("timeout", envDur("WRAPI_TIMEOUT", 90*time.Second), "default request timeout")
 	driversDir := fs.String("drivers", os.Getenv("WRAPI_DRIVERS_DIR"), "extra driver specs `directory`")
-	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id (default google-ai)")
+	defaultDriver := fs.String("driver", os.Getenv("WRAPI_DRIVER"), "default `driver` id, or auto (default google-ai)")
 	pool := fs.String("pool", envStr("WRAPI_POOL", server.DefaultPool), "`drivers` that the name \"pool\" stands for, in order of preference")
 	system := fs.String("system", envStr("WRAPI_SYSTEM", prompts.Auto), "system prompt of new conversations: auto, none or prompt `names` (see wrapi prompt list)")
 	keep := fs.String("history", envStr("WRAPI_HISTORY", "on"), "keep every exchange on disk (see wrapi history): on|off")
@@ -172,6 +172,7 @@ func serveCmd(x *cli) error {
 	api, err := server.New(e, server.Options{
 		Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains,
 		Prompts: lib, System: *system, History: hist, Cache: *answerCache,
+		Health: filepath.Join(stateDir(), "health.json"),
 	})
 	if err != nil {
 		_ = e.Close()
@@ -196,6 +197,7 @@ func serveCmd(x *cli) error {
 	grace, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(grace)
+	api.Close()
 	if cerr := e.Close(); cerr != nil && err == nil {
 		fmt.Fprintf(os.Stderr, "wrapi: closing the browser: %v\n", cerr)
 	}

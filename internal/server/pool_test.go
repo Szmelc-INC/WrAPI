@@ -11,17 +11,33 @@ import (
 	"testing"
 	"time"
 
+	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 )
 
 func TestExpand(t *testing.T) {
 	pool := []string{"a", "b"}
+	auto := func(tag string) ([]string, error) {
+		if tag == "long" {
+			return nil, engine.ErrTooLong
+		}
+		return []string{"b" + tag, "a"}, nil
+	}
 	for in, want := range map[string][]string{
 		"": {""}, "x": {"x"}, "pool": {"a", "b"}, "x, pool,b": {"x", "a", "b"}, " , ": {""},
+		"auto": {"b", "a"}, "auto:code": {"bcode", "a"}, "x, auto,pool": {"x", "b", "a"},
+		// What "auto" cannot do, the rest of the list still may.
+		"auto:long,x": {"x"},
 	} {
-		if got := expand(in, pool); !reflect.DeepEqual(got, want) {
-			t.Errorf("%q: %q", in, got)
+		if got, err := expand(in, pool, auto); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %q %v", in, got, err)
 		}
+	}
+	if _, err := expand("auto:long", pool, auto); !errors.Is(err, engine.ErrTooLong) {
+		t.Error(err)
+	}
+	if _, err := expand("x,auto:cooking", pool, auto); !errors.Is(err, driver.ErrUnknown) || !strings.Contains(err.Error(), "reasoning") {
+		t.Errorf("an unknown tag must name the valid ones: %v", err)
 	}
 }
 
@@ -79,7 +95,7 @@ func TestFailover(t *testing.T) {
 	if tried, err := run(false, map[string]error{"a": engine.ErrDeclined}); err != nil || len(tried) != 2 {
 		t.Fatalf("declined prompt did not move on: %q %v", tried, err)
 	}
-	if cooldown(engine.ErrDeclined) != 0 {
+	if failure(engine.ErrDeclined) != "" {
 		t.Fatal("one declined prompt cools the site down")
 	}
 	all := map[string]error{"a": engine.ErrNoAnswer, "b": engine.ErrNoAnswer, "c": engine.ErrLimit}

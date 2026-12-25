@@ -57,7 +57,7 @@ takes to make it?" If yes, delegate. If no, do it yourself.
 | a question about files too large for one message (logs, docs, PDFs, a directory) | `wrapi digest FILE… -q "…"` through Bash: read part by part over the pool, answers merged; `-join` for a task per part |
 | work on files: read, edit, run tests in a sandbox | `wrapi agent` through Bash, below |
 
-Without the MCP tools use the CLI through Bash: `wrapi ask -driver pool "…"`,
+Without the MCP tools use the CLI through Bash: `wrapi ask -driver auto "…"`,
 `wrapi ask … > notes/x.md`, `wrapi chain run NAME "input"`.
 
 ### The file agent, in the background
@@ -67,7 +67,7 @@ no home directory, `.git` read-only). It takes minutes, so run it in the
 background and keep working:
 
 ```sh
-wrapi agent -C "$PWD" -driver pool -role coder -json -q \
+wrapi agent -C "$PWD" -driver auto:code,pool -role coder -json -q \
   "TASK. Done when: CHECK." > "${TMPDIR:-/tmp}/wrapi-agent.jsonl"
 jq -r 'select(.type=="done").text' "${TMPDIR:-/tmp}/wrapi-agent.jsonl"
 ```
@@ -108,9 +108,12 @@ which splits it for you.
 
 ## Run it well
 
-- Driver: leave the default for `wrapi_batch` (the pool) or give a list
-  (`chatgpt,mercury,lumo`), so a site that refuses or hits its usage limit
-  hands over to the next. `wrapi_drivers` shows which are cooling down.
+- Driver: leave the default for `wrapi_batch` and agents (`auto`: the site of
+  the pool that is best now, the others behind it). Name a strength when the
+  job has one: `auto:code`, `auto:search` (fresh facts), `auto:long`,
+  `auto:fast`, `auto:reasoning`, `auto:bulk`. Or give a list
+  (`chatgpt,mercury,lumo`). `wrapi_drivers` shows what is cooling down,
+  `wrapi drivers --rank` why a site is or is not chosen.
 - Parallel: `wrapi_batch` runs 3 at once by default (up to 6), each starting
   on a different site. It takes at most 50 prompts; send more in further
   batches, and prefer `save_dir` for big ones, which keeps every answer that

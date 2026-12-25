@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/driver"
 	"wrapi/internal/mcp"
 	"wrapi/internal/prompts"
 	"wrapi/plugin"
@@ -25,7 +26,7 @@ import (
 // mcpCmd serves WRAPI to an agent harness over the Model Context Protocol.
 func mcpCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "default `driver` of the tools; a list (a,b or pool) tries them in order")
+	drv := x.fs.String("driver", "", "default `driver` of the tools; a list (a,b, pool, auto or auto:TAG) tries them in order")
 	dir := x.fs.String("C", "", "offer the agent tool, confined to this `directory`")
 	write := x.fs.Bool("write", false, "let the agent tool change files and run sandboxed commands (with -C)")
 	start := x.fs.Bool("start", true, "start the background service when no server answers")
@@ -120,7 +121,10 @@ func prop(kind, description string) map[string]any {
 }
 
 func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
-	driverProp := prop("string", "site to ask, or several in order of preference: \"a,b\"; \"pool\" is the configured list (default: "+orDefault(drv, "the default site")+"). See wrapi_drivers.")
+	siteProp := func(def string) map[string]any {
+		return prop("string", "site to ask, or several in order of preference: \"a,b\"; \"pool\" is the configured list, \"auto\" the site of it that is best now, \"auto:TAG\" one good at TAG ("+strings.Join(driver.Tags, ", ")+") (default: "+def+"). See wrapi_drivers.")
+	}
+	driverProp := siteProp(orDefault(drv, "the default site"))
 	systemProp := prop("string", "system prompt put before the first message: auto (the Szmelc agent), none, built-in names (plain, strict, agent) or your own text")
 	roleProp := prop("string", "role to take on: coder, reviewer, architect, planner, researcher, writer, critic, translator, summarizer, tester, debugger, teacher, or your own text")
 	saveProp := prop("string", "write the answer to this file (relative to the project) and return only its path and a preview, to keep a long answer out of your context")
@@ -225,7 +229,7 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 		},
 		{
 			Name: "wrapi_drivers", ReadOnly: true,
-			Description: "List the web AIs that can be asked and which are cooling down after a usage limit.",
+			Description: "List the web AIs that can be asked and which are cooling down after a usage limit, with what \"auto\" knows about them.",
 			Schema:      schema(nil, map[string]any{}),
 			Run: func(ctx context.Context, c mcp.Call) (string, error) {
 				list, err := x.api().Drivers(ctx)
@@ -241,12 +245,15 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 					if d.Status == "cooling" {
 						fmt.Fprintf(&b, " [cooling down for %s: %s]", time.Duration(d.CooldownS)*time.Second, d.LastError)
 					}
+					if d.Auto != nil && len(d.Auto.Good) > 0 {
+						fmt.Fprintf(&b, " [good at %s]", strings.Join(d.Auto.Good, ", "))
+					}
 					b.WriteString("\n")
 				}
 				return b.String(), nil
 			},
 		},
-		x.mcpBatchTool(drv, root, driverProp, systemProp, roleProp),
+		x.mcpBatchTool(drv, root, siteProp(orDefault(drv, "auto, then the pool")), systemProp, roleProp),
 	}
 	if dir != "" {
 		what := "read"
@@ -257,7 +264,7 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 			Name: "wrapi_agent", ReadOnly: !write,
 			Description: "Hand a task to a web AI that may " + what + " the directory " + dir + " step by step. Whatever it reads goes to that site. Takes minutes; returns its summary.",
 			Schema: schema([]string{"task"}, map[string]any{
-				"task": prop("string", "what to do, with a way to check it"), "driver": driverProp,
+				"task": prop("string", "what to do, with a way to check it"), "driver": siteProp(orDefault(drv, "auto:code, then the pool")),
 				"steps": prop("integer", "limit on replies (default 30)"),
 				"role":  roleProp,
 			}),
@@ -297,7 +304,7 @@ func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, s
 		}
 		work.Sandbox = box
 	}
-	model, err := x.api().Converse(ctx, drv, stateDir(), 2*time.Minute)
+	model, err := x.api().Converse(ctx, drv, "code", stateDir(), 2*time.Minute)
 	if err != nil {
 		return "", err
 	}

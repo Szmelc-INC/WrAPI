@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"wrapi/internal/driver"
 )
 
 // Client is one server.
@@ -165,11 +167,21 @@ type Driver struct {
 	CooldownS  int      `json:"cooldown_s"` // while cooling
 	LastError  string   `json:"last_error,omitempty"`
 	AvgMS      int      `json:"avg_ms,omitempty"`
-	Members    []string `json:"members,omitempty"` // of the pool
+	Members    []string `json:"members,omitempty"` // of the pool, and of "auto" with the best first
 	Kind       string   `json:"kind,omitempty"`    // "chain" for chains offered as models
+
+	// What "auto" goes by, see driver.AutoSpec.
+	Auto     *driver.AutoSpec    `json:"auto,omitempty"`      // nil: never chosen
+	Score    float64             `json:"score,omitempty"`     // about 0 to 1
+	RecentOK int                 `json:"recent_ok,omitempty"` // answers among the Recent results
+	Recent   int                 `json:"recent,omitempty"`
+	Today    int                 `json:"today,omitempty"`    // answers
+	CappedS  int                 `json:"capped_s,omitempty"` // until its daily cap ends
+	Excluded string              `json:"excluded,omitempty"` // why "auto" does not choose it now
+	Tagged   map[string][]string `json:"tagged,omitempty"`   // of "auto": its members by tag
 }
 
-// Drivers lists the installed sites; the pool is among them.
+// Drivers lists the installed sites; "auto" and the pool are among them.
 func (c *Client) Drivers(ctx context.Context) ([]Driver, error) {
 	var out struct {
 		Data []struct {
@@ -189,8 +201,8 @@ func (c *Client) Drivers(ctx context.Context) ([]Driver, error) {
 }
 
 // Pick resolves a driver choice ("" is the default, "a,b" a list in order of
-// preference, "pool" the configured one). Sites that are cooling down go
-// last.
+// preference, "pool" the configured one, "auto" the best of it). Sites that
+// are cooling down go last.
 func (c *Client) Pick(ctx context.Context, spec string) ([]Driver, error) {
 	all, err := c.Drivers(ctx)
 	if err != nil {
@@ -201,45 +213,70 @@ func (c *Client) Pick(ctx context.Context, spec string) ([]Driver, error) {
 
 func pick(all []Driver, spec string) ([]Driver, error) {
 	byID := map[string]Driver{}
-	var names []string
+	def := ""
 	for _, d := range all {
 		byID[d.ID] = d
-		if spec == "" && d.Default {
-			names = []string{d.ID}
+		if d.Default {
+			def = d.ID
 		}
+	}
+	if strings.TrimSpace(spec) == "" {
+		spec = def
+	}
+	var usable, cooling, capped []Driver
+	seen := map[string]bool{}
+	add := func(id string, auto bool) {
+		d, ok := byID[id]
+		switch {
+		case !ok || seen[id]:
+			return
+		case auto && d.CappedS > 0:
+			// Only "auto" keeps to the cap: the list may still name the site.
+			capped = append(capped, d)
+			return
+		case d.Status == "cooling":
+			cooling = append(cooling, d)
+		default:
+			usable = append(usable, d)
+		}
+		seen[id] = true
 	}
 	for _, n := range strings.Split(spec, ",") {
 		if n = strings.TrimSpace(n); n == "" {
 			continue
 		}
+		tag, auto, err := driver.ParseAuto(n)
+		if err != nil {
+			return nil, err
+		}
+		if auto {
+			n = driver.AutoID
+		}
 		d, ok := byID[n]
 		if !ok {
 			return nil, fmt.Errorf("unknown driver %q (see wrapi drivers)", n)
 		}
-		if len(d.Members) > 0 {
-			names = append(names, d.Members...)
-		} else {
-			names = append(names, n)
+		members := d.Members
+		if tag != "" {
+			members = d.Tagged[tag]
+		}
+		if len(members) == 0 {
+			members = []string{n}
+		}
+		for _, m := range members {
+			add(m, auto)
 		}
 	}
-	var ready, cooling []Driver
-	seen := map[string]bool{}
-	for _, n := range names {
-		d, ok := byID[n]
-		if !ok || seen[n] {
-			continue
-		}
-		seen[n] = true
-		if d.Status == "cooling" {
+	for _, d := range capped {
+		if !seen[d.ID] {
+			d.Status, d.CooldownS = "cooling", max(d.CooldownS, d.CappedS)
 			cooling = append(cooling, d)
-		} else {
-			ready = append(ready, d)
 		}
 	}
-	if len(ready)+len(cooling) == 0 {
+	if len(usable)+len(cooling) == 0 {
 		return nil, fmt.Errorf("no driver matches %q (see wrapi drivers)", spec)
 	}
-	return append(ready, cooling...), nil
+	return append(usable, cooling...), nil
 }
 
 // DeleteSession drops a conversation.

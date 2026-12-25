@@ -55,15 +55,21 @@ func TestSolve(t *testing.T) {
 	}}
 	l := &Library{Sources: []Source{{Label: "bundled", FS: plugin.Chains()}}}
 	r := s.runner(l)
-	open := r.Open
-	r.Open = func(ctx context.Context, d string, to time.Duration, p prompts.Choice) (Chat, error) {
-		c, err := open(ctx, d, to, p)
+	open, agents := r.Open, 0
+	r.Open = func(ctx context.Context, d, tag string, to time.Duration, p prompts.Choice) (Chat, error) {
+		if tag == "code" {
+			agents++
+		}
+		c, err := open(ctx, d, tag, to, p)
 		return wideChat{c.(*fakeChat)}, err
 	}
 	r.Work, r.Write = w, true
 	out, err := start(t, s, r, "solve", map[string]string{"task": "write two files"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if agents == 0 {
+		t.Error("no step asked for sites that can work as an agent")
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, ".wrapi/solve/plan.md"))
 	if string(b) != "- [x] a.txt\n- [x] b.txt\n" || !strings.Contains(out, "- [x] b.txt") {

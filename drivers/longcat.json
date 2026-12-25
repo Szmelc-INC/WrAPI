@@ -1,6 +1,11 @@
 {
   "id": "longcat",
   "label": "LongCat (guest)",
+  "auto": {
+    "quality": 56,
+    "long_quality": 10,
+    "daily": 5
+  },
   "start": {
     "strategy": "input",
     "url": "https://longcat.chat/t",
