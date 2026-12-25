@@ -54,6 +54,7 @@ box.addEventListener('keydown', e => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
       ? '<p>Hi  <strong> <b>bo</b>ld</strong> <span data-xpm-latex="O(n)" data-xpm-math-type="inline"><img alt=x></span> <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>x^2</mi></mrow><annotation encoding="application/x-tex">x^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">x^2</span></span> <a href="https://example.com/">link</a></p><p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a+b</mi></mrow><annotation encoding="application/x-tex">a+b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">a+b</span></span></span></p><ul><li>one<ul><li>deep</li></ul></li><li>two</li></ul><div><div>python</div><pre><code>def f():\n    return 1\n</code></pre></div><button>Copy</button><pre class="language-sh"><div>sh</div><code><button>Copy</button><span style="display:block">a</span><span style="display:block"></span><span style="display:block">b</span></code></pre><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>'
+      : text.includes('term') ? '<p><strong><u><span role="button"><span>Riga</span></span></u></strong> is it. <span role="button">Copy</span><button>Share</button></p>'
       : text.includes('alpha') ? 'ALPHA' : text, 300);
   }, 800);
 });
@@ -176,6 +177,9 @@ func testChatSite(t *testing.T, mode string) {
 	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {
 		t.Fatalf("streamed %q", s)
 	}
+	// A linked term is text, other things that act as buttons are not.
+	a, err = ask("fake", Auto, "term", nil)
+	want(a, err, "**Riga** is it.")
 	// A site that stays busy while its answer grows streams it in parts.
 	var parts []string
 	a, err = ask("fake", Auto, "grow", func(d string) { parts = append(parts, d) })
@@ -203,7 +207,7 @@ func testChatSite(t *testing.T, mode string) {
 		t.Fatal("typed into a chat that is not the AI one")
 	}
 	mu.Lock()
-	if len(sent) != 7 || sent[1].Text != "first\nsecond" {
+	if len(sent) != 8 || sent[1].Text != "first\nsecond" {
 		t.Fatalf("sent %v", sent)
 	}
 	for _, m := range sent {
