@@ -19,7 +19,7 @@
           vendorHash = null;
           subPackages = [ "cmd/wrapi" ];
           CGO_ENABLED = 0;
-          ldflags = [ "-s" "-w" "-X main.version=0.17.0" ];
+          ldflags = [ "-s" "-w" "-X main.version=0.18.0" ];
           nativeBuildInputs = [ pkgs.installShellFiles pkgs.makeWrapper ];
           postInstall = ''
             install -Dm644 -t $out/share/wrapi/drivers ${self}/drivers/*.json
