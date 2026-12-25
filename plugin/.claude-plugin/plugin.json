@@ -1,6 +1,6 @@
 {
   "name": "wrapi",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Free web AIs (Google AI Mode, ChatGPT, Mercury, …) as a crew of helpers: delegate bulk work in parallel, run operation chains, keep your context for the thinking",
   "author": { "name": "Szmelc-INC" },
   "homepage": "https://github.com/Szmelc-INC/WrAPI",
