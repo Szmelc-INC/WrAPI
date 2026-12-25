@@ -4,9 +4,13 @@
 const md = (root, skip) => {
   const BLOCK = new Set(['DIV', 'P', 'SECTION', 'ARTICLE', 'UL', 'OL', 'LI', 'PRE', 'TABLE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'FIGURE']);
   const DROP = new Set(['SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'TEMPLATE', 'NOSCRIPT', 'VIDEO', 'AUDIO', 'INPUT', 'TEXTAREA']);
+  // An underlined word that opens an explanation (Google AI Mode) is a button
+  // by role, but part of the sentence, often the whole of a short answer.
+  const term = el => el.tagName === 'SPAN' && el.parentElement && el.parentElement.closest('u') !== null;
   const hidden = el => {
     if (DROP.has(el.tagName.toUpperCase())) return true;
-    if (el.getAttribute('aria-hidden') === 'true' || ['button', 'status', 'alert', 'progressbar', 'tooltip'].includes(el.getAttribute('role'))) return true;
+    const role = el.getAttribute('role');
+    if (el.getAttribute('aria-hidden') === 'true' || ['status', 'alert', 'progressbar', 'tooltip'].includes(role) || (role === 'button' && !term(el))) return true;
     if (skip && el.matches(skip)) return true;
     const cs = getComputedStyle(el);
     return cs.display === 'none' || cs.visibility === 'hidden';
