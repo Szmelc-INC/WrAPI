@@ -12,6 +12,7 @@
   {"id":"gigachat","label":"GigaChat (guest)","category":"guest","status":"live","summary":"Sber's Russian assistant, usable as a guest. Strongest in Russian.","url":"https://giga.chat"},
   {"id":"longcat","label":"LongCat (guest)","category":"guest","status":"live","summary":"Meituan's LongCat chat, keyless. Good at Chinese.","url":"https://longcat.ai"},
   {"id":"ernie","label":"Baidu ERNIE (guest)","category":"guest","status":"live","summary":"Baidu's Wenxin assistant (ERNIE), usable as a guest. Strongest in Chinese; Baidu may show a slider check.","url":"https://chat.baidu.com"},
+  {"id":"metaso","label":"Metaso AI Search (guest)","category":"guest","status":"live","summary":"Metaso (Mita), a Chinese AI search engine without ads, usable as a guest. Answers in the language of the question.","url":"https://metaso.cn"},
   {"id":"bsc-alia","label":"BSC ALIA assistants","category":"guest","status":"live","summary":"Open ALIA models served by the Barcelona Supercomputing Center on Hugging Face chat. Keyless, a quota per session.","url":"https://huggingface.co/chat"},
   {"id":"euria","label":"Infomaniak Euria (guest)","category":"guest","status":"live","summary":"A Swiss-hosted assistant from Infomaniak, built around privacy.","url":"https://euria.ch"},
   {"id":"grammarly","label":"Grammarly AI Chat (guest)","category":"guest","status":"live","summary":"Grammarly's assistant. More than a spell checker when asked for general answers.","url":"https://www.grammarly.com"},
