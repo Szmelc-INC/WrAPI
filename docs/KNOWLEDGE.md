@@ -11,7 +11,7 @@ hits under both are one item.
 
 | What | Where | State (2026-12-26) |
 |---|---|---|
-| Main checkout | `~/Projects-5/WRAPI` (`Szmelc-INC/WrAPI`, public) | `main` = origin, merged up to PR #48 |
+| Main checkout | `~/Projects-5/WRAPI` (`Szmelc-INC/WrAPI`, public) | **the one development clone**: branches and worktrees start here, `main` is only fast-forwarded |
 | Version | `packaging/arch/PKGBUILD`, `flake.nix`, `plugin/.claude-plugin/plugin.json` | 0.21.0; last tag/release v0.21.0 |
 | Plan | `TODO.md` | §1–6 done (prompts, history, endless agent, big inputs, auto routing, functions); §7 code tools open |
 | Research notes (local only) | `FREE-AGENTS.md` (ignored), `FREE-CLOUD.md` | December 2026 directories of free web AIs and free cloud tiers; source of the driver and `cloud providers` lists |
@@ -31,7 +31,7 @@ hits under both are one item.
 | State | `~/.local/state/wrapi/` | `health.json` ledger, `agents/`, `runs/`, `cloud/`, `digest/`, `session/` |
 | Service | `~/.config/systemd/user/wrapi.service` | unit inactive; the daemon runs as a plain `wrapi serve` process (port 8787) |
 | MCP | `wrapi mcp` | one process per Claude/Codex session that loads the plugin |
-| Claude plugin | `~/.claude/plugins/marketplaces/wrapi` (clone of this repo), `cache/wrapi/wrapi/{0.11.1,0.19.1}` | cache holds stale versions (T-0176) |
+| Claude plugin | `~/.claude/plugins/marketplaces/wrapi` (clone of this repo), `cache/wrapi/wrapi/<version>` | managed by Claude Code, which updates it from GitHub: never develop there; 0.21.0 installed, older cached versions remain |
 | Codex skills | `~/.codex/skills/wrapi-chains`, `wrapi-delegate` | out of sync with `plugin/skills/*` (T-0176) |
 
 Session browser state (`wrapi-sessions.json`, profiles, cookies) is private and was not read.
