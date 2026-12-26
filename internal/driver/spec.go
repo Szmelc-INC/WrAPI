@@ -71,9 +71,11 @@ type Spec struct {
 	// LoggedOutSelector is visible only while a human has to do something
 	// first: log in, or accept the site's terms.
 	LoggedOutSelector string `json:"logged_out_selector,omitempty"`
-	// LimitSelector is visible only while the site refuses messages because
-	// a usage limit is reached.
+	// LimitSelector is visible only once a usage limit is reached.
 	LimitSelector string `json:"limit_selector,omitempty"`
+	// LimitAfterAnswer: LimitSelector already shows with the last answer the
+	// limit allows, outside of its text, so an answer under it counts.
+	LimitAfterAnswer bool `json:"limit_after_answer,omitempty"`
 	// UnavailableRE matches answers that are really a notice of the site
 	// ("the model is starting"), not text of the AI.
 	UnavailableRE string `json:"unavailable_re,omitempty"`

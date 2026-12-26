@@ -33,6 +33,10 @@ var markdownJS string
 
 const pollEvery = 500 * time.Millisecond
 
+// limitGrace is how long the limit notice of a LimitAfterAnswer site may be
+// up before a missing answer counts as refused: the two do not come at once.
+const limitGrace = 3 * time.Second
+
 // use runs fn on the session's tab with the browser held open.
 func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) error {
 	if err := e.acquire(ctx); err != nil {
@@ -166,6 +170,8 @@ type run struct {
 	before     probe
 	beforePane string
 	turns      int
+	// The limit notice was already up: it may be about the last answer.
+	beforeLimit bool
 }
 
 // probe is the result of a driver's state_js.
@@ -302,9 +308,21 @@ func (r *run) refused() error {
 	if r.blocked() {
 		return fmt.Errorf("%s: %w", r.spec.Label, ErrBlocked)
 	}
-	if r.visible(r.spec.LimitSelector) {
-		return fmt.Errorf("%s: %w%s", r.spec.Label, ErrLimit, r.notice(r.spec.LimitSelector))
+	if r.limited() {
+		return r.limitErr()
 	}
+	return r.loggedOut()
+}
+
+// limited reports whether the site shows its usage limit notice.
+func (r *run) limited() bool { return r.visible(r.spec.LimitSelector) }
+
+func (r *run) limitErr() error {
+	return fmt.Errorf("%s: %w%s", r.spec.Label, ErrLimit, r.notice(r.spec.LimitSelector))
+}
+
+// loggedOut returns an error while the site wants a human first.
+func (r *run) loggedOut() error {
 	if !r.visible(r.spec.LoggedOutSelector) {
 		return nil
 	}
@@ -320,6 +338,7 @@ func (r *run) sendPrompt() error {
 	r.before = r.state()
 	r.beforePane = r.evalString(r.spec.PaneTextJS)
 	r.turns = r.countTurns()
+	r.beforeLimit = r.spec.LimitAfterAnswer && r.limited()
 	if err := r.typePrompt(); err != nil {
 		// Sites lock the composer then.
 		if err := r.refused(); err != nil {
@@ -454,12 +473,13 @@ func (r *run) clickSend() {
 
 // waitSubmitted polls until the conversation shows the new turn.
 func (r *run) waitSubmitted(wait time.Duration) bool {
-	clicked := time.Now()
-	for deadline := clicked.Add(wait); time.Now().Before(deadline) && r.ctx.Err() == nil; r.sleep(300 * time.Millisecond) {
+	start := time.Now()
+	clicked := start
+	for deadline := start.Add(wait); time.Now().Before(deadline) && r.ctx.Err() == nil; r.sleep(300 * time.Millisecond) {
 		if r.newTurn() {
 			return true
 		}
-		if r.visible(r.spec.LimitSelector) {
+		if (!r.beforeLimit || time.Since(start) > limitGrace) && r.limited() {
 			return false
 		}
 		// Sites ignore sending while they still finish the previous answer.
@@ -497,16 +517,33 @@ func (r *run) stream() error {
 	r.domTurns = r.countTurns()
 	started := !r.before.ready
 	last, seen, stable := "", false, 0
+	var idle time.Time // since when the limit notice is up without an answer
 	for r.ctx.Err() == nil {
 		r.sleep(pollEvery)
 		if r.blocked() {
 			return ErrBlocked
 		}
 		// Some sites ask only after the first message.
-		if err := r.refused(); err != nil {
+		if err := r.loggedOut(); err != nil {
 			return err
 		}
+		limited := r.limited()
+		if limited && !r.spec.LimitAfterAnswer {
+			return r.limitErr()
+		}
 		st := r.state()
+		// The notice came up with the last answer the limit allows, unless
+		// the site writes none.
+		if limited && !r.answering(st) {
+			if idle.IsZero() {
+				idle = time.Now()
+			}
+			if time.Since(idle) > limitGrace {
+				return r.limitErr()
+			}
+			continue
+		}
+		idle = time.Time{}
 		if !st.ok || !st.ready {
 			continue
 		}
@@ -542,6 +579,9 @@ func (r *run) stream() error {
 		}
 	}
 	if !seen {
+		if r.ctx.Err() != context.Canceled && r.limited() {
+			return r.limitErr()
+		}
 		return fmt.Errorf("%s: no answer appeared: %w", r.spec.ID, r.ctx.Err())
 	}
 	if r.ctx.Err() == context.Canceled {
@@ -549,6 +589,13 @@ func (r *run) stream() error {
 	}
 	r.partial = true // best effort on deadline
 	return nil
+}
+
+// answering reports whether the site writes an answer to the new message, or
+// has written one.
+func (r *run) answering(st probe) bool {
+	return st.ok && (st.busy || (st.ready && strings.TrimSpace(st.text) != "")) &&
+		(r.newTurn() || (st.turn == "" && st.text != r.before.text))
 }
 
 // emit passes the not yet streamed part of the cleaned text to onDelta.
