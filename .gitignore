@@ -4,3 +4,6 @@
 *.html
 /.claude/
 /FREE-AGENTS.md
+/FREE-CLOUD.md
+/.zsh_history
+/serve*.pid
