@@ -64,16 +64,90 @@ var Engines = []Engine{
 	{"exa", "Exa", "keyed", "EXA_API_KEY", "Search by meaning and by text, with page contents. Research, similar pages.", "https://exa.ai"},
 	{"jina", "Jina (s.jina.ai)", "keyed", "JINA_API_KEY", "Search results ranked for a model, by Jina. General search.", "https://jina.ai"},
 	{"searxng", "SearXNG", "selfhosted", "", "A metasearch you run yourself, over many engines: WRAPI_SEARXNG_URL is its address.", "https://searxng.org"},
+	{"crates", "crates.io", "keyless", "", "Rust crates: what there is, how much it is used.", "https://crates.io"},
+	{"npm", "npm", "keyless", "", "JavaScript packages: what there is, how much it is downloaded.", "https://www.npmjs.com"},
+	{"packagist", "Packagist", "keyless", "", "PHP packages: Composer's registry.", "https://packagist.org"},
+	{"aur", "AUR (Arch)", "keyless", "", "The Arch User Repository: packages and their votes.", "https://aur.archlinux.org"},
+	{"gitlab", "GitLab", "keyless", "", "Projects on gitlab.com.", "https://gitlab.com"},
+	{"wikidata", "Wikidata", "keyless", "", "Things and concepts, each with an identifier: for a name, a place, a work.", "https://www.wikidata.org"},
+	{"wiktionary", "Wiktionary", "keyless", "", "Words: definitions, translations, pronunciation, in many languages.", "https://en.wiktionary.org"},
+	{"openlibrary", "Open Library", "keyless", "", "Books: who wrote them, when, which edition.", "https://openlibrary.org"},
+	{"crossref", "Crossref", "keyless", "", "Papers with their DOIs: the register of what was published.", "https://www.crossref.org"},
+	{"archiveorg", "Internet Archive", "keyless", "", "What was saved: texts, films, recordings, software.", "https://archive.org"},
+	{"nominatim", "OpenStreetMap (Nominatim)", "keyless", "", "Places with coordinates: addresses, towns, landmarks.", "https://www.openstreetmap.org"},
 }
 
-// DefaultEngines are those that need nothing: the keyless ones.
-func DefaultEngines() (ids []string) {
-	for _, e := range Engines {
-		if e.Kind == "keyless" {
-			ids = append(ids, e.ID)
+// Groups are engines that go well together, named for `-engines`.
+var Groups = []struct {
+	Name, About string
+	Engines     []string
+}{
+	{"default", "general search, an encyclopedia and technology news", []string{"duckduckgo", "bing", "wikipedia", "hackernews"}},
+	{"code", "code: repositories, packages, questions, packages of Arch", []string{"github", "gitlab", "stackexchange", "crates", "npm", "packagist", "aur"}},
+	{"papers", "papers: before and after publication", []string{"arxiv", "crossref"}},
+	{"books", "books and the words in them", []string{"openlibrary", "wiktionary"}},
+	{"places", "places and things, with identifiers", []string{"nominatim", "wikidata"}},
+	{"archive", "what was saved of the web, of film, of sound", []string{"archiveorg"}},
+	{"all", "every keyless engine", nil},
+}
+
+// DefaultEngines are those asked without -engines: the default group.
+func DefaultEngines() []string { return ExpandGroups(nil) }
+
+// expandGroups turns groups into their engines and drops what is named
+// twice; empty means the default group.
+func ExpandGroups(ids []string) []string {
+	if len(ids) == 0 {
+		ids = []string{"default"}
+	}
+	var out []string
+	add := func(id string) {
+		if !containsID(out, id) {
+			out = append(out, id)
 		}
 	}
-	return ids
+	for _, id := range ids {
+		if group, ok := groupNamed(id); ok {
+			if group.Engines == nil {
+				for _, e := range Engines {
+					if e.Kind == "keyless" {
+						add(e.ID)
+					}
+				}
+			} else {
+				for _, e := range group.Engines {
+					add(e)
+				}
+			}
+			continue
+		}
+		add(id)
+	}
+	return out
+}
+
+func groupNamed(name string) (struct {
+	Name, About string
+	Engines     []string
+}, bool) {
+	for _, g := range Groups {
+		if g.Name == name {
+			return g, true
+		}
+	}
+	return struct {
+		Name, About string
+		Engines     []string
+	}{}, false
+}
+
+func containsID(list []string, id string) bool {
+	for _, v := range list {
+		if v == id {
+			return true
+		}
+	}
+	return false
 }
 
 // Find is an engine by id.
@@ -106,9 +180,7 @@ func Search(ctx context.Context, query string, o Options) ([]Result, []Failure, 
 	if strings.TrimSpace(query) == "" {
 		return nil, nil, errors.New("a query is needed")
 	}
-	if len(o.Engines) == 0 {
-		o.Engines = DefaultEngines()
-	}
+	o.Engines = ExpandGroups(o.Engines)
 	for _, id := range o.Engines {
 		if _, ok := Find(id); !ok {
 			return nil, nil, fmt.Errorf("unknown engine %q (see `wrapi search engines`)", id)
@@ -153,6 +225,9 @@ func Search(ctx context.Context, query string, o Options) ([]Result, []Failure, 
 			if r.URL == "" || seen[r.URL] {
 				continue
 			}
+			if strings.HasPrefix(r.URL, "//") {
+				r.URL = "https:" + r.URL
+			}
 			seen[r.URL], n = true, n+1
 			r.Engine = id
 			out = append(out, r)
@@ -176,6 +251,17 @@ var searchers = map[string]func(ctx context.Context, c *http.Client, q string, k
 	"github":        github,
 	"arxiv":         arxiv,
 	"stackexchange": stackexchange,
+	"crates":        crates,
+	"npm":           npm,
+	"aur":           aur,
+	"packagist":     packagist,
+	"gitlab":        gitlab,
+	"openlibrary":   openlibrary,
+	"crossref":      crossref,
+	"wiktionary":    mediawiki("en.wiktionary.org"),
+	"wikidata":      wikidata,
+	"nominatim":     nominatim,
+	"archiveorg":    archiveorg,
 	"brave":         brave,
 	"serper":        serper,
 	"tavily":        tavily,
@@ -277,17 +363,23 @@ func clipShort(s string, max int) string {
 func ddg(ctx context.Context, c *http.Client, q string, k int) ([]Result, error) {
 	// The results page without JavaScript: a link and a snippet per hit.
 	if page, err := get(ctx, c, nil, "https://html.duckduckgo.com/html/?q="+url.QueryEscape(q)); err == nil {
-		links := ddgLink.FindAllStringSubmatch(string(page), k)
-		snips := ddgSnippet.FindAllStringSubmatch(string(page), k)
-		if len(links) > 0 {
-			var out []Result
-			for i, m := range links {
-				r := Result{Title: clipShort(m[2], 120), URL: ddgURL(html.UnescapeString(href(m[1])))}
-				if i < len(snips) {
-					r.Snippet = clipShort(snips[i][1], 300)
-				}
-				out = append(out, r)
+		links := ddgLink.FindAllStringSubmatch(string(page), 2*k)
+		snips := ddgSnippet.FindAllStringSubmatch(string(page), 2*k)
+		var out []Result
+		for i, m := range links {
+			if strings.Contains(m[1], "result__ad") {
+				continue // an advertisement is not a result
 			}
+			r := Result{Title: clipShort(m[2], 120), URL: ddgURL(html.UnescapeString(href(m[1])))}
+			if i < len(snips) {
+				r.Snippet = clipShort(snips[i][1], 300)
+			}
+			out = append(out, r)
+			if len(out) >= k {
+				break
+			}
+		}
+		if len(out) > 0 {
 			return out, nil
 		}
 	}
@@ -331,6 +423,9 @@ var hrefRE = regexp.MustCompile(`(?is)href=["']([^"']+)["']`)
 
 // ddgURL unwraps a redirect of DuckDuckGo.
 func ddgURL(href string) string {
+	if strings.Contains(href, "/y.js") || strings.Contains(href, "ad_domain") {
+		return "" // an advertisement
+	}
 	if u, err := url.Parse(href); err == nil && strings.Contains(u.Host, "duckduckgo.com") {
 		if target := u.Query().Get("uddg"); target != "" {
 			return target

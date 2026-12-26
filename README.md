@@ -467,16 +467,22 @@ Every agent harness that speaks MCP gets the same tools:
 `wrapi agents add ID`.
 
 ```sh
-wrapi search "reciprocal rank fusion"              # every keyless engine at once
-wrapi search QUERY -engines duckduckgo,arxiv -k 3
-wrapi search engines                               # the catalog: what each needs and is good at
+wrapi search "reciprocal rank fusion"              # the default group: DuckDuckGo, Bing, Wikipedia, Hacker News
+wrapi search QUERY -engines code -k 3              # a group: GitHub, GitLab, Stack Exchange, crates.io, npm, Packagist, AUR
+wrapi search QUERY -engines duckduckgo,arxiv       # or single engines
+wrapi search engines                               # the catalog: what each needs and is good at, and the groups
 wrapi search fetch https://example.com -max 4000   # a page as text
 ```
 
 | Engine | Needs | |
 |--------|-------|-|
-| `duckduckgo`, `bing`, `wikipedia`, `hackernews`, `arxiv`, `stackexchange` | nothing | the default: all asked at once, hits in the order of the engines |
-| `github` | `GITHUB_TOKEN` (optional) | repositories; the token lifts the rate limit |
+| `duckduckgo`, `bing`, `wikipedia`, `hackernews` | nothing | **the default group**: all asked at once, hits in the order of the engines |
+| `github` (`GITHUB_TOKEN` optional), `gitlab`, `stackexchange`, `crates`, `npm`, `packagist`, `aur` | nothing | the **code** group: repositories, packages, questions |
+| `arxiv`, `crossref` | nothing | the **papers** group |
+| `openlibrary`, `wiktionary` | nothing | the **books** group |
+| `nominatim` (OpenStreetMap), `wikidata` | nothing | the **places** group |
+| `archiveorg` | nothing | the **archive** group |
+| `all` | | every keyless engine |
 | `brave`, `serper`, `tavily`, `exa`, `jina` | their key in the environment (`BRAVE_API_KEY`, …) | APIs made for agents and programs |
 | `searxng` | `WRAPI_SEARXNG_URL` (the setting `searxng_url`) | a metasearch you run |
 | `wrapi` | the service | a web AI asked through the drivers (`-driver auto`): it searches for you |
