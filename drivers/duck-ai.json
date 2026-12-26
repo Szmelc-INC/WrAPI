@@ -18,7 +18,7 @@
     "focus_click": true
   },
   "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
-  "state_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope]\", \"busy\": \"button[aria-label=\\\"Stop generating\\\"]:not([disabled])\", \"sources\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope] a[href^=\\\"http\\\"]\"})",
-  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope]\", \"busy\": \"button[aria-label=\\\"Stop generating\\\"]:not([disabled])\", \"sources\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope] a[href^=\\\"http\\\"]\"})",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope]\", \"skip\": \"[data-streamdown=\\\"code-block-header\\\"], [data-streamdown=\\\"code-block-actions\\\"]\", \"busy\": \"button[aria-label=\\\"Stop generating\\\"]:not([disabled])\", \"sources\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope]\", \"skip\": \"[data-streamdown=\\\"code-block-header\\\"], [data-streamdown=\\\"code-block-actions\\\"]\", \"busy\": \"button[aria-label=\\\"Stop generating\\\"]:not([disabled])\", \"sources\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope] a[href^=\\\"http\\\"]\"})",
   "cleanup": {}
 }
