@@ -39,7 +39,7 @@ func newFakeRouter(t *testing.T) *fakeRouter {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"pong"}}],"freellm_via":"groq/x","model":"fast"}`))
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"pong"}}],"freellm_via":"wrong/asked-for","model":"fast"}`))
 	}))
 	t.Cleanup(f.srv.Close)
 	return f

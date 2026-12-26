@@ -219,8 +219,12 @@ func (s *Server) askRouter(ctx context.Context, r *http.Request, model, prompt s
 		}
 		return "", "", &routerError{status, "szmelc-router: " + msg}
 	}
-	if via = out.Via; via == "" {
-		via = out.Model
+	// The header names the provider/model that answered; the body's
+	// freellm_via can still name the one asked for after a fallback.
+	if via = resp.Header.Get("X-Freellm-Routed-Via"); via == "" {
+		if via = out.Via; via == "" {
+			via = out.Model
+		}
 	}
 	return out.Choices[0].Message.Content, via, nil
 }
