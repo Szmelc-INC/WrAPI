@@ -1,0 +1,25 @@
+{
+  "id": "qwen",
+  "label": "Qwen Chat",
+  "login_url": "https://chat.qwen.ai/",
+  "login_hint": "Click Log in (top right) and sign in to Qwen Chat (Google works; Alibaba may show a slider check, slide it yourself). Guests cannot send: Qwen opens its login dialog instead. The profile keeps the login.",
+  "logged_out_selector": "button.header-right-auth-button, [class*=\"welcome-modal\"], [class*=\"auth-page\"]",
+  "stable_polls": 6,
+  "blocked_selector": "#aliyunCaptcha-window-popup.window-show, .baxia-dialog",
+  "start": {
+    "strategy": "input",
+    "url": "https://chat.qwen.ai/",
+    "wait_selector": "textarea.message-input-textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea.message-input-textarea",
+    "input_mode": "fill",
+    "send_button": "button.send-button, .message-input-right-button-send button",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"use necessary cookies only\", \"necessary cookies only\", \"only necessary\", \"reject non-essential\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\"]; for (const b of document.querySelectorAll('button, [role=\"button\"]')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \".qwen-chat-message-user\", \"ai\": \".qwen-chat-message-assistant .chat-response-message-right\", \"skip\": \"[class*=\\\"qwen-chat-thinking\\\"], .response-message-footer, [class*=\\\"markdown-code-header\\\"], .qwen-markdown-table-header-action-item, .qwen-markdown-table-header-export-item, .qwen-chat-markdown-tokens-container-title\", \"busy\": \".stop-button, .qwen-chat-message-awaiting-response\", \"done\": \".qwen-chat-message-assistant .response-message-footer\", \"sources\": \".qwen-chat-message-assistant a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \".qwen-chat-message-user\", \"ai\": \".qwen-chat-message-assistant .chat-response-message-right\", \"skip\": \"[class*=\\\"qwen-chat-thinking\\\"], .response-message-footer, [class*=\\\"markdown-code-header\\\"], .qwen-markdown-table-header-action-item, .qwen-markdown-table-header-export-item, .qwen-chat-markdown-tokens-container-title\", \"busy\": \".stop-button, .qwen-chat-message-awaiting-response\", \"done\": \".qwen-chat-message-assistant .response-message-footer\", \"sources\": \".qwen-chat-message-assistant a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

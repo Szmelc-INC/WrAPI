@@ -1,0 +1,24 @@
+{
+  "id": "zai",
+  "label": "Z.ai Chat (guest)",
+  "login_url": "https://chat.z.ai/auth",
+  "login_hint": "Not needed for a few guest messages (GLM-5.3-Flash); after them Z.ai shows a slider check that WRAPI reports as blocked. Signing in (top right: Google, GitHub or email) may keep the check away longer and unlocks larger GLM models. The profile keeps the login.",
+  "stable_polls": 6,
+  "blocked_selector": "#aliyunCaptcha-window-popup.window-show",
+  "start": {
+    "strategy": "input",
+    "url": "https://chat.z.ai/",
+    "wait_selector": "#chat-input",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#chat-input",
+    "input_mode": "fill",
+    "send_button": "#send-message-button",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"use necessary cookies only\", \"necessary cookies only\", \"only necessary\", \"reject non-essential\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\"]; for (const b of document.querySelectorAll('button, [role=\"button\"]')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \".chat-user [data-user-bubble]\", \"ai\": \".chat-assistant .chat-markdown\", \"skip\": \".not-prose\", \"busy\": \"[data-slot=\\\"agent-thinking\\\"]\", \"done\": \"._response-message-scope.buttons\", \"sources\": \".chat-assistant .chat-markdown a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \".chat-user [data-user-bubble]\", \"ai\": \".chat-assistant .chat-markdown\", \"skip\": \".not-prose\", \"busy\": \"[data-slot=\\\"agent-thinking\\\"]\", \"done\": \"._response-message-scope.buttons\", \"sources\": \".chat-assistant .chat-markdown a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

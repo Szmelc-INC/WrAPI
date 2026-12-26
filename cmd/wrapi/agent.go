@@ -112,7 +112,7 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 
 func agentCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on when a site refuses (default: auto:code, then the pool)")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on at once when a site fails, refuses, times out or replies with nothing usable: to a random healthy one of pool/auto, to the next of a list (default: auto:code, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies in all (0: no limit; resume takes a new one)")
 	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, none if it sets none; -1: never)")
