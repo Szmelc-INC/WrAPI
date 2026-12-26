@@ -31,7 +31,7 @@
             substitute ${./packaging/wrapi.service} $out/lib/systemd/user/wrapi.service \
               --replace-fail /usr/bin/wrapi $out/bin/wrapi
             # Xvfb for the virtual mode, bubblewrap for `wrapi agent`, ssh for `wrapi cloud tunnel`.
-            wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver pkgs.bubblewrap pkgs.openssh ]}
+            wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver pkgs.bubblewrap pkgs.openssh pkgs.sqlite pkgs.libsecret ]}
             installShellCompletion --cmd wrapi \
               --bash <($out/bin/wrapi completion bash) \
               --zsh <($out/bin/wrapi completion zsh) \

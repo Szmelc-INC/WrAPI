@@ -965,7 +965,10 @@ wrapi profile use default                # switch back
 wrapi profile link ext /mnt/usb/profile  # use any directory in place, without copying
 wrapi profile export work -o work.tar.gz # everything needed to move it elsewhere
 wrapi profile import laptop work.tar.gz  # …and back, under any name
-wrapi profile import chrome ~/.config/chromium  # or copy a Chromium user-data directory
+wrapi profile import thorium ~/.config/thorium --cache   # or take one profile of another browser
+wrapi profile import brave ~/.config/BraveSoftware/Brave-Browser --from-profile "Profile 2"
+wrapi profile import g ~/.config/chromium --only cookies,passwords --domains google.com
+wrapi profile export work --to-browser ~/.config/chromium  # …and back, as profile "WrAPI-work"
 wrapi profile clean work                 # drop regenerable caches, keep logins
 wrapi profile rename|rm|path|current …
 ```
@@ -986,9 +989,55 @@ wrapi profile rename|rm|path|current …
 - Do not run the same WhatsApp login from two copies of a profile: their
   encryption state diverges and WhatsApp may unlink the device. Move it, or
   log in separately.
-- Cookies of a desktop Chromium/Chrome are encrypted with the system keyring,
-  which WRAPI's browser does not use: sites may ask for a login again after
-  importing such a directory.
+
+### Moving logins between WRAPI and other browsers
+
+`import NAME DIR` takes **one** profile (`--from-profile`, default `Default`;
+DIR may also be that profile directory itself) of any Chromium-family browser
+(Chromium, Thorium, Chrome, Brave, Edge, Vivaldi) and makes it the `Default`
+profile of a new WRAPI profile. `profile list` then shows the Google account
+it is signed in to.
+
+- Only the chosen profile is read. The other profiles of the source, and
+  their entries in its `Local State` (names, accounts), are never copied:
+  WRAPI writes a fresh `Local State` that knows only the imported profile.
+- The source browser may be running. SQLite databases are copied with the
+  online backup, or, when the browser holds them exclusively, as a file plus
+  journal that is then rolled back to a consistent state and checked.
+  LevelDB stores are copied as they are, without their `LOCK` files.
+- `--only` picks kinds: `cookies`, `passwords` (saved passwords, autofill,
+  payment methods, browser sign-in tokens), `storage` (Local/Session Storage,
+  IndexedDB, service workers), `history`, `bookmarks`, `settings` (everything
+  else), `sessions`, `extensions`, `cache`, or `all`. The default is all but
+  `sessions` (the first start would reopen the source's tabs), `extensions`
+  (WRAPI's browser runs with `--disable-extensions`) and `cache` (`--cache`
+  adds it, also from `~/.cache/<browser>`, where Linux Chromium keeps it).
+- `--domains a.com,b.org` keeps only those sites (and their subdomains):
+  cookies and passwords by row, IndexedDB by origin. Stores that mix all
+  sites (Local Storage, service workers, history, Web Data) are then left out.
+- `export NAME --to-browser DIR [--to-profile X]` is the reverse: it adds
+  the profile to another browser's user-data dir as `X` (default
+  `WrAPI-NAME`) and registers it in that browser's `Local State` (the old
+  file is kept as `Local State.wrapi-bak`). That browser must be closed.
+  When it is older and its cookie or password database has another schema
+  version, the rows are moved into a database of its own schema. Start it
+  with `--profile-directory=X`.
+
+**Encryption.** Chromium on Linux encrypts cookie values, passwords and
+sign-in tokens with AES-128-CBC. A `v10` value uses a key derived from the
+fixed password `peanuts` (the "basic" store, which Playwright, and so WRAPI,
+uses); a `v11` value uses a key derived from a password in the desktop
+keyring (libsecret item "Chromium Safe Storage" with `application=chromium`;
+`chrome`, `brave`, … for the others; override with `--keyring-app`). Every
+Linux Chromium reads `v10`, so WRAPI converts `v11` values to `v10` while
+importing and writes `v10` when exporting. The keyring password is read with
+`secret-tool` into memory only; keys and decrypted values are never printed,
+logged or written anywhere but the target database, and statements reach
+`sqlite3` on stdin, never on a command line. Values whose key is not
+available (keyring locked, KWallet) are counted as undecryptable and left as
+they were; those sites ask for a login again. Since cookie schema 24 a value
+starts with the SHA-256 of its host, which the export adds or strips for an
+older or newer target. Needs `sqlite3`; keyring sources need `secret-tool`.
 - `serve -profile NAME|DIR` overrides the selection for one run; `-cache-dir
   DIR` keeps the HTTP cache elsewhere and `-cache-mb N` limits its size.
 

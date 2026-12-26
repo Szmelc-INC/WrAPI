@@ -20,6 +20,8 @@ optdepends=(
   'cloudflared: wrapi cloud tunnel through TryCloudflare, no account'
   'poppler: read PDFs with -f, wrapi digest and the agent'
   'pandoc: read .docx, .odt, .epub, .rtf, .pptx and .xlsx files'
+  'sqlite: wrapi profile import/export from and to other browsers'
+  'libsecret: decrypt logins of browsers that keep their key in the keyring'
 )
 source=("$pkgname::git+$url.git#branch=main")
 sha256sums=('SKIP')

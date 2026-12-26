@@ -39,6 +39,7 @@ type Info struct {
 	Size    int64     `json:"size_bytes"`
 	Cache   int64     `json:"cache_bytes"`
 	Browser string    `json:"browser_version,omitempty"`
+	Account string    `json:"account,omitempty"` // signed-in Google account
 	Updated time.Time `json:"updated"`
 }
 
@@ -317,6 +318,7 @@ func Describe(dir string) Info {
 	if b, err := os.ReadFile(filepath.Join(dir, "Last Version")); err == nil {
 		info.Browser = strings.TrimSpace(string(b))
 	}
+	info.Account = Account(dir)
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return nil
