@@ -138,6 +138,11 @@ func TestRefusalFallsBackToLocal(t *testing.T) {
 	if s.health.left("local") != 0 {
 		t.Error("a quiet GPU must not cool the driver down")
 	}
+	// The fallback waits for the gate even when its driver does not say gpu.
+	plain := fallbackServer(t, "good", urls)
+	if code, got := askJSON(t, plain, one); code != http.StatusBadGateway || goodN.Load() != 1 {
+		t.Fatalf("quiet, plain fallback: HTTP %d %+v", code, got)
+	}
 
 	// Without a fallback a refusal is an answer, as it always was.
 	gate(t, true)

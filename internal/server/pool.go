@@ -293,7 +293,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 // mayFallBack reports whether a request that every site of ids declined
 // (err) goes once more to the fallback driver: one is set, the request
 // may go to local models, the fallback was not asked already, and the GPU
-// it runs on is free. A conversation that has begun stays on its site
+// quiet gate is open. A conversation that has begun stays on its site
 // (its history cannot move), and an answer that began to stream cannot be
 // taken back; ask checks those.
 func (s *Server) mayFallBack(req request, ids []string, err error) bool {
@@ -301,15 +301,14 @@ func (s *Server) mayFallBack(req request, ids []string, err error) bool {
 	if fb == "" || req.noLocal || !errors.Is(err, engine.ErrDeclined) || slices.Contains(ids, fb) {
 		return false
 	}
-	spec, gerr := s.drivers.Get(fb)
-	if gerr != nil {
+	if _, gerr := s.drivers.Get(fb); gerr != nil {
 		return false
 	}
-	if spec.API != nil && spec.API.GPU {
-		if g := gpugate.Read(); !g.Open {
-			log.Printf("every site declined the prompt; %s is quiet (%s)", fb, g.Reason)
-			return false
-		}
+	// The fallback is the local model: it waits for the quiet gate even
+	// when a driver of the user's that overrides it does not say gpu.
+	if g := gpugate.Read(); !g.Open {
+		log.Printf("every site declined the prompt; %s is quiet (%s)", fb, g.Reason)
+		return false
 	}
 	return true
 }
