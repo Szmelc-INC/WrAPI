@@ -1011,6 +1011,22 @@ time). In-REPL commands:
 
 ## Drivers: adding any site/AI
 
+**The catalog.** `wrapi drivers catalog` lists every site WRAPI knows — the
+live ones, the one being written and the ones waiting for an account —
+colored by category (`guest`, `account`, `api`) and by status, each with a
+plain sentence and what it needs:
+
+```bash
+wrapi drivers catalog             # all of them; -category guest | account | api
+wrapi drivers show lumo           # what a site is, what it takes, where it lives
+wrapi drivers                     # the live status (needs the server)
+```
+
+A test keeps the catalog and the bundled drivers describing each other: a
+driver without an entry, or a site marked `live` without a driver, fails the
+build. A site gets its entry in `internal/driver/catalog.json` the moment it
+is named — `planned` until the driver lands.
+
 Every site the engine can talk to is a declarative JSON spec. The bundled
 ones (`drivers/`) are compiled in; adding or overriding one is dropping a file
 into `~/.config/wrapi/drivers/` (or `-drivers DIR`) — no recompilation:
