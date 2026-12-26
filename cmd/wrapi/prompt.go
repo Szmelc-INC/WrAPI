@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,7 @@ import (
 	"wrapi/internal/prompts"
 )
 
-var promptVerbs = []string{"list", "show", "compose", "new", "path", "check"}
+var promptVerbs = []string{"list", "show", "compose", "new", "path", "check", "install"}
 
 func userPrompts() string { return filepath.Join(configDir(), "prompts") }
 
@@ -87,7 +88,7 @@ func findPrompt(l *prompts.Library, name string) (*prompts.Prompt, error) {
 	if strings.Contains(name, "/") {
 		return l.Get(name)
 	}
-	for _, kind := range []string{prompts.KindSystem, prompts.KindRole, prompts.KindContext, prompts.KindTask, prompts.KindDriver} {
+	for _, kind := range []string{prompts.KindSystem, prompts.KindRole, prompts.KindContext, prompts.KindTask, prompts.KindDriver, prompts.KindSoul} {
 		if p, err := l.Get(kind + "/" + name); err == nil {
 			return p, nil
 		}
@@ -101,7 +102,8 @@ func promptCmd(x *cli) error {
 	drv := x.fs.String("driver", "", "compose: the `driver` (site) whose notes go with the system prompt (default: the configured one)")
 	dir := x.fs.String("C", "", "project `directory` whose .wrapi/prompts are searched (default: the working directory)")
 	project := x.fs.Bool("project", false, "new: create the prompt in .wrapi/prompts of the project instead of your own")
-	force := x.fs.Bool("force", false, "new: replace a prompt that exists")
+	force := x.fs.Bool("force", false, "new, install: replace a `file` that exists")
+	to := x.fs.String("to", ".", "install: the `directory` that receives the files (default: the working directory)")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -154,6 +156,8 @@ func promptCmd(x *cli) error {
 		return nil
 	case "check":
 		return x.promptCheck(l)
+	case "install":
+		return x.promptInstall(l, *to, *force)
 	}
 	return usageError("usage: wrapi prompt [" + strings.Join(promptVerbs, "|") + "]")
 }
@@ -321,4 +325,66 @@ func (x *cli) promptCheck(l *prompts.Library) error {
 		return errors.New("some prompts have problems")
 	}
 	return nil
+}
+
+// promptInstall writes the soul pack into a directory as SOUL.md,
+// MORALITY.md, …: the files agent harnesses and workspaces read. A file
+// that is there already is kept, so a project's own AGENTS.md survives.
+func (x *cli) promptInstall(l *prompts.Library, to string, force bool) error {
+	names := x.args[1:]
+	if x.arg(0) != "install" {
+		names = x.args // install given through an alias
+	}
+	written, skipped, err := prompts.Install(l, to, names, force)
+	if err != nil {
+		return err
+	}
+	var text []string
+	for _, w := range written {
+		text = append(text, "wrote   "+w)
+	}
+	for _, s := range skipped {
+		text = append(text, "kept    "+s+paint(cDim, "   (there already; --force overwrites)"))
+	}
+	if len(written)+len(skipped) > 0 {
+		text = append(text, paint(cDim, "the pack: "+strings.Join(promptPackNames(), ", ")))
+	}
+	return x.done(map[string]any{"written": written, "kept": skipped}, strings.Join(text, "\n"))
+}
+
+func promptPackNames() (names []string) {
+	for _, p := range prompts.Pack {
+		names = append(names, p.File)
+	}
+	return names
+}
+
+// promptHelp explains the verbs and lists the soul pack.
+func promptHelp(w io.Writer) {
+	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Verbs"))
+	var rows [][]string
+	for _, v := range [][2]string{
+		{"list [KIND…]", "every prompt, with where it comes from"},
+		{"show NAME", "the text of one prompt"},
+		{"compose", "the system prompt a site gets (-driver, -role, -context, -task)"},
+		{"new KIND/NAME", "a starting point for your own, in ~/.config/wrapi/prompts/"},
+		{"path", "the directories of prompts, in the order they are searched"},
+		{"check", "what is wrong with the prompts"},
+		{"install [NAME…]", "the soul pack as SOUL.md, MORALITY.md, … into --to (default: here); a file that is there is kept"},
+	} {
+		rows = append(rows, []string{"  " + paint(cAcc, v[0]), v[1]})
+	}
+	table(w, nil, rows)
+	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "The soul pack"))
+	fmt.Fprintf(w, "%s\n", paint(cDim, "who a Szmelc agent is and how it works: one mind, one document each. MORALITY outranks the rest."))
+	rows = nil
+	if list, err := promptLibrary("").List(); err == nil {
+		for _, pr := range list {
+			if file := prompts.PackFile(pr.Name); file != "" {
+				rows = append(rows, []string{"  " + paint(cAccB, file), paint(cDim, pr.Name), pr.About})
+			}
+		}
+	}
+	table(w, nil, rows)
+	fmt.Fprintf(w, "\n%s\n", paint(cDim, "wrapi prompt install --to .          # the whole pack into this directory\nwrapi prompt install soul/atomic      # one document\nwrapi ask -system soul/skajnet …       # a document as the system prompt of a site"))
 }
