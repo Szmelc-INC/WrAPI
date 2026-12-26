@@ -769,6 +769,9 @@ wrapi profile rename|rm|path|current …
 - Profiles live in `~/.local/share/wrapi/profiles/` (`WRAPI_PROFILES_DIR`).
   An older `data/profile` or `~/.local/share/wrapi/profile` is linked as
   `default` automatically, in place.
+- Every `wrapi serve` writes the same `~/.local/state/wrapi/health.json`
+  (last flush wins, no merge). A test server should therefore run with its own
+  `XDG_STATE_HOME` (e.g. a temp dir), or it overwrites the daemon's ledger.
 - `export` leaves caches out unless `--cache` is given. When the profile is in
   use by the running server, its browser is closed for the duration and
   started again.
