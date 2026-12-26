@@ -1,0 +1,23 @@
+{
+  "id": "grok",
+  "label": "Grok (xAI)",
+  "login_url": "https://grok.com/",
+  "login_hint": "Sign in to grok.com (X, Google or e-mail account); a guest prompt gets a sign-up wall instead of an answer.",
+  "logged_out_selector": ":text(\"Sign up to continue seamlessly\"), a[href*=\"sign-up\"]",
+  "start": {
+    "strategy": "input",
+    "url": "https://grok.com/",
+    "wait_selector": "div[aria-label=\"Message Grok\"][contenteditable=\"true\"]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "div[aria-label=\"Message Grok\"][contenteditable=\"true\"], textarea[aria-label=\"Ask Grok anything\"]",
+    "input_mode": "insert",
+    "send_button": "button[data-testid=\"chat-submit\"]:not([disabled]), button[type=\"submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[id^=\\\"response-\\\"].items-end .message-bubble\", \"ai\": \"[id^=\\\"response-\\\"].items-start .message-bubble\", \"skip\": \".thinking-container, [class*=\\\"think\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[id^=\\\"response-\\\"].items-start a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[id^=\\\"response-\\\"].items-end .message-bubble\", \"ai\": \"[id^=\\\"response-\\\"].items-start .message-bubble\", \"skip\": \".thinking-container, [class*=\\\"think\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[id^=\\\"response-\\\"].items-start a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

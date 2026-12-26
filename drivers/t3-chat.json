@@ -1,0 +1,24 @@
+{
+  "id": "t3-chat",
+  "label": "T3 Chat",
+  "login_url": "https://t3.chat/auth",
+  "login_hint": "Log in to T3 Chat (Google); a guest gets about one answer, then \"Upgrade Your Plan\". A paid plan opens Claude, GPT and Gemini models.",
+  "logged_out_selector": "a[href=\"/auth\"]:has-text(\"Login\")",
+  "limit_selector": ":text(\"Upgrade Your Plan\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://t3.chat/",
+    "wait_selector": "textarea#chat-input",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea#chat-input",
+    "input_mode": "fill",
+    "send_button": "button[type=\"submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[role=\\\"article\\\"][aria-label=\\\"Your message\\\"]\", \"ai\": \"[role=\\\"article\\\"][aria-label=\\\"Assistant message\\\"]\", \"skip\": \"details, [aria-label*=\\\"reasoning\\\" i]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[role=\\\"article\\\"][aria-label=\\\"Assistant message\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[role=\\\"article\\\"][aria-label=\\\"Your message\\\"]\", \"ai\": \"[role=\\\"article\\\"][aria-label=\\\"Assistant message\\\"]\", \"skip\": \"details, [aria-label*=\\\"reasoning\\\" i]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[role=\\\"article\\\"][aria-label=\\\"Assistant message\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}
