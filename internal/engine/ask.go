@@ -33,8 +33,8 @@ var markdownJS string
 
 const pollEvery = 500 * time.Millisecond
 
-// limitGrace is how long a limit notice may be up before a missing answer
-// counts as refused: the notice and the answer do not come in one step.
+// limitGrace is how long the limit notice of a LimitAfterAnswer site may be
+// up before a missing answer counts as refused: the two do not come at once.
 const limitGrace = 3 * time.Second
 
 // use runs fn on the session's tab with the browser held open.
@@ -338,7 +338,7 @@ func (r *run) sendPrompt() error {
 	r.before = r.state()
 	r.beforePane = r.evalString(r.spec.PaneTextJS)
 	r.turns = r.countTurns()
-	r.beforeLimit = r.limited()
+	r.beforeLimit = r.spec.LimitAfterAnswer && r.limited()
 	if err := r.typePrompt(); err != nil {
 		// Sites lock the composer then.
 		if err := r.refused(); err != nil {
@@ -528,9 +528,12 @@ func (r *run) stream() error {
 			return err
 		}
 		limited := r.limited()
+		if limited && !r.spec.LimitAfterAnswer {
+			return r.limitErr()
+		}
 		st := r.state()
-		// The notice may also come up with the last answer the limit
-		// allows: only a site that writes none refused the message.
+		// The notice came up with the last answer the limit allows, unless
+		// the site writes none.
 		if limited && !r.answering(st) {
 			if idle.IsZero() {
 				idle = time.Now()
@@ -589,13 +592,10 @@ func (r *run) stream() error {
 }
 
 // answering reports whether the site writes an answer to the new message, or
-// has written one that is not just its limit notice.
+// has written one.
 func (r *run) answering(st probe) bool {
-	if !st.ok || !(r.newTurn() || (st.turn == "" && st.text != r.before.text)) {
-		return false
-	}
-	text := strings.Join(strings.Fields(st.text), " ")
-	return st.busy || (st.ready && text != "" && " ("+text+")" != r.notice(r.spec.LimitSelector))
+	return st.ok && (st.busy || (st.ready && strings.TrimSpace(st.text) != "")) &&
+		(r.newTurn() || (st.turn == "" && st.text != r.before.text))
 }
 
 // emit passes the not yet streamed part of the cleaned text to onDelta.

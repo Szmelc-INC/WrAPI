@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -53,12 +54,11 @@ box.addEventListener('keydown', e => {
   if (text.includes('quota')) { limit.style.display = 'block'; return; }
   if (text.includes('botwall')) { log.style.display = 'none'; bot.style.display = 'block'; return; }
   if (text.includes('grow')) { const d = add('ai', ''); window.busy = true; let n = 0; const t = setInterval(() => { d.textContent += 'word' + n + ' '; if (++n === 12) { clearInterval(t); window.busy = false; } }, 300); return; }
-  if (text.includes('aimode')) { const c = document.createElement('div'); c.dataset.subtree = 'aimfl'; c.innerHTML = '<div><div><svg width=9 height=9></svg></div><div>You\u2019ve hit your AI Mode limit</div></div><div>Come back at <bdi>22:20 CET</bdi> to continue</div>'; document.body.append(c); return; }
+  if (text.includes('aimode')) { const c = document.createElement('div'); c.dataset.subtree = 'aimfl'; c.innerHTML = '<div><div><svg width=9 height=9></svg></div><div>You\u2019ve hit your AI Mode limit</div></div><div>Come back at <bdi>22:20 CET</bdi> to continue</div>'; (text.includes('aimodetext') ? add('ai', 'Notice: ') : document.body).append(c); return; }
   // Lumo's last allowed answer: the card comes up while it is written, with its end, or in its place.
   if (text.includes('lastbusy')) { working.style.display = 'block'; setTimeout(card, 300); setTimeout(() => { const d = add('ai', ''); let n = 0; const t = setInterval(() => { d.textContent += 'w' + n + ' '; if (++n === 8) { clearInterval(t); working.style.display = 'none'; } }, 300); }, 4500); return; }
   if (text.includes('lastdone')) { setTimeout(() => { card(); setTimeout(() => add('ai', 'the end'), 700); }, 600); return; }
   if (text.includes('lastnone')) { setTimeout(card, 300); return; }
-  if (text.includes('lastcard')) { setTimeout(() => { card(); add('ai', 'You\'ve reached your Lumo 2.0 Max limit'); }, 300); return; }
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
@@ -137,7 +137,6 @@ func TestLastAnswerAtLimit(t *testing.T) {
 		{"busy", [][2]string{{"lastbusy", "w0 w1 w2 w3 w4 w5 w6 w7"}, {"after the card", "after the card"}, {"lumoquota", ""}}},
 		{"done", [][2]string{{"lastdone", "the end"}}},
 		{"none", [][2]string{{"lastnone", ""}}},
-		{"card", [][2]string{{"lastcard", ""}}},
 	} {
 		wg.Add(1)
 		go func() {
@@ -163,17 +162,19 @@ func TestLastAnswerAtLimit(t *testing.T) {
 	}
 }
 
-// limitSpec is the guest spec under another id, with the limit selector of a
+// limitSpec is the guest spec under another id, with the limit fields of a
 // shipped driver.
 func limitSpec(t *testing.T, guest, id, file string) string {
 	t.Helper()
 	var sel struct {
 		Limit string `json:"limit_selector"`
+		After bool   `json:"limit_after_answer"`
 	}
 	if raw, err := fs.ReadFile(shipped.FS, file); err != nil || json.Unmarshal(raw, &sel) != nil || sel.Limit == "" {
 		t.Fatalf("%s limit selector: %v", file, err)
 	}
 	limited, _ := json.Marshal(sel.Limit)
+	limited = fmt.Appendf(limited, `, "limit_after_answer": %t`, sel.After)
 	return strings.Replace(strings.Replace(guest, `"#limit"`, string(limited), 1), `"guest"`, `"`+id+`"`, 1)
 }
 
@@ -362,6 +363,10 @@ func testChatSite(t *testing.T, mode string) {
 	}
 	if _, err := ask("guest", Fresh, "quota", nil); !errors.Is(err, ErrLimit) {
 		t.Fatalf("quota: %v", err)
+	}
+	// Google shows its notice where the answer goes: never an answer.
+	if _, err := ask("glimit", Fresh, "aimodetext", nil); !errors.Is(err, ErrLimit) {
+		t.Fatalf("AI Mode limit in the answer: %v", err)
 	}
 	if _, err := ask("glimit", Fresh, "aimode", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Come back at 22:20 CET") {
 		t.Fatalf("AI Mode limit: %v", err)

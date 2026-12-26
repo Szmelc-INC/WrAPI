@@ -978,7 +978,8 @@ How the pieces map to behaviour:
 | `blocked_selector` | visible only on a bot check shown in place of the page (same URL) → HTTP 403, the next site of the list |
 | `cleanup` | strip prompt echo / disclaimers from the answer |
 | `resolve_goto_links` | decrypt `/goto?url=`-style redirects (Google) |
-| `limit_selector` | visible while a usage limit is reached → a clear error within seconds (HTTP 429). A notice that comes up with the last allowed answer does not cost that answer |
+| `limit_selector` | visible while a usage limit is reached → immediate, clear error (HTTP 429) |
+| `limit_after_answer` | the notice already comes up with the last answer the limit allows, outside of its text (Lumo): that answer is returned, and only a missing one is the limit |
 | `unavailable_re` | matches answers that are a notice of the site ("the model is starting") → HTTP 503 instead of an answer |
 | `declined_re` | matches answers in which the AI declined this one prompt (web results instead of an answer) → the next site of the list, no cooldown; HTTP 502 if none is left |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
