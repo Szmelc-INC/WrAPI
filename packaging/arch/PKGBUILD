@@ -3,7 +3,7 @@
 # Go modules (no network needed beyond the source fetch).
 
 pkgname=wrapi
-pkgver=0.21.0
+pkgver=0.21.1
 pkgrel=1
 pkgdesc='Wrapper API for web AI chats (Google AI Mode, ChatGPT, Brave, Lumo, Mercury, Ecosia and more; Meta AI): OpenAI-compatible localhost daemon, windowless browser, sandboxed agent harness, operation chains, MCP server, free-cloud catalog and account-free tunnels'
 arch=('x86_64')
@@ -20,6 +20,8 @@ optdepends=(
   'cloudflared: wrapi cloud tunnel through TryCloudflare, no account'
   'poppler: read PDFs with -f, wrapi digest and the agent'
   'pandoc: read .docx, .odt, .epub, .rtf, .pptx and .xlsx files'
+  'sqlite: wrapi profile import/export from and to other browsers'
+  'libsecret: decrypt logins of browsers that keep their key in the keyring'
 )
 source=("$pkgname::git+$url.git#branch=main")
 sha256sums=('SKIP')

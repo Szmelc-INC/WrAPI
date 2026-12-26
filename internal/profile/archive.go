@@ -120,26 +120,9 @@ func ExportFile(dir, file string, withCache, force bool) (err error) {
 // only with force, and is kept next to the new one as "<name>.bak-<time>"
 // (the returned backup name).
 func (s *Store) Import(name, src string, withCache, force bool) (backup string, err error) {
-	if err := ValidName(name); err != nil {
-		return "", err
-	}
-	r, err := s.load()
+	_, exists, err := s.prepare(name, force)
 	if err != nil {
 		return "", err
-	}
-	if p, linked := r.Linked[name]; linked {
-		return "", fmt.Errorf("profile %q is linked to %s; import under another name", name, p)
-	}
-	dst := filepath.Join(s.Root, name)
-	exists := false
-	if _, e := os.Lstat(dst); e == nil {
-		exists = true
-		if !force {
-			return "", fmt.Errorf("profile %q already exists (use --force to replace it; the old one is kept as a backup)", name)
-		}
-		if InUse(dst) {
-			return "", ErrInUse
-		}
 	}
 	fi, err := os.Stat(src)
 	if err != nil {
@@ -161,22 +144,7 @@ func (s *Store) Import(name, src string, withCache, force bool) (backup string, 
 	if !looksLikeProfile(tmp) {
 		return "", fmt.Errorf("%s does not look like a Chromium profile (no \"Local State\" file or \"Default\" directory at the top level)", src)
 	}
-	if exists {
-		backup = name + ".bak-" + time.Now().Format("20060102-150405.000")
-		if err := ValidName(backup); err != nil {
-			return "", err
-		}
-		if err := os.Rename(dst, filepath.Join(s.Root, backup)); err != nil {
-			return "", err
-		}
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		if backup != "" {
-			err = errors.Join(err, os.Rename(filepath.Join(s.Root, backup), dst))
-		}
-		return "", err
-	}
-	return backup, nil
+	return s.commit(tmp, name, exists)
 }
 
 func looksLikeProfile(dir string) bool {

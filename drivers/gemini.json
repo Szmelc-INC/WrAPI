@@ -1,0 +1,23 @@
+{
+  "id": "gemini",
+  "label": "Google Gemini (guest)",
+  "login_url": "https://gemini.google.com/app",
+  "login_hint": "Optional: sign in with a Google account for follow-ups and a bigger quota; a guest gets single answers.",
+  "max_turns": 1,
+  "start": {
+    "strategy": "input",
+    "url": "https://gemini.google.com/app",
+    "wait_selector": "div.ql-editor[contenteditable=\"true\"]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "div.ql-editor[contenteditable=\"true\"]",
+    "input_mode": "insert",
+    "send_button": "button[aria-label=\"Send message\"]",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"user-query\", \"ai\": \"model-response message-content .markdown\", \"busy\": \"button[aria-label=\\\"Stop response\\\"], model-response .markdown[aria-busy=\\\"true\\\"]\", \"sources\": \"model-response a[href^=\\\"http\\\"]:not([href*=\\\"support.google.com\\\"])\"})",
+  "extract_js": "() => chat({\"user\": \"user-query\", \"ai\": \"model-response message-content .markdown\", \"busy\": \"button[aria-label=\\\"Stop response\\\"], model-response .markdown[aria-busy=\\\"true\\\"]\", \"sources\": \"model-response a[href^=\\\"http\\\"]:not([href*=\\\"support.google.com\\\"])\"})",
+  "cleanup": {}
+}

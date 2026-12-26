@@ -1,0 +1,23 @@
+{
+  "id": "huggingchat",
+  "label": "HuggingChat",
+  "login_url": "https://huggingface.co/chat/",
+  "login_hint": "Sign in with a Hugging Face account (free); the guest page sends the first prompt to the login.",
+  "logged_out_selector": "button:has-text(\"Start chatting\"), form[action*=\"/login\"]",
+  "start": {
+    "strategy": "input",
+    "url": "https://huggingface.co/chat/",
+    "wait_selector": "textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea",
+    "input_mode": "fill",
+    "send_button": "button[aria-label=\"Send message\"]:not([disabled]), button[type=\"submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-message-role=\\\"user\\\"]\", \"ai\": \"[data-message-role=\\\"assistant\\\"] .prose\", \"skip\": \"details\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-message-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-message-role=\\\"user\\\"]\", \"ai\": \"[data-message-role=\\\"assistant\\\"] .prose\", \"skip\": \"details\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-message-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

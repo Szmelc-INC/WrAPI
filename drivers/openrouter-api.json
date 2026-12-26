@@ -1,0 +1,12 @@
+{
+  "id": "openrouter-api",
+  "label": "OpenRouter API (free models)",
+  "api": {
+    "kind": "openai",
+    "url": "https://openrouter.ai/api/v1",
+    "home": "https://openrouter.ai",
+    "model": "nvidia/nemotron-3.5-lightning:free",
+    "key_env": "OPENROUTER_API_KEY",
+    "concurrency": 2
+  }
+}

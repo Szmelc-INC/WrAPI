@@ -1,0 +1,23 @@
+{
+  "id": "copilot",
+  "label": "Microsoft Copilot",
+  "login_url": "https://copilot.microsoft.com/",
+  "login_hint": "Sign in with a Microsoft account; the page now opens on a sign-in landing for guests.",
+  "logged_out_selector": ":text(\"Sign into Copilot\"), a:has-text(\"Sign in\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://copilot.microsoft.com/",
+    "wait_selector": "textarea#userInput, textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea#userInput, textarea",
+    "input_mode": "fill",
+    "send_button": "button[data-testid=\"submit-button\"]:not([disabled]), button[aria-label=\"Submit message\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-content=\\\"user-message\\\"]\", \"ai\": \"[data-content=\\\"ai-message\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i], button[data-testid=\\\"stop-button\\\"]\", \"sources\": \"[data-content=\\\"ai-message\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-content=\\\"user-message\\\"]\", \"ai\": \"[data-content=\\\"ai-message\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i], button[data-testid=\\\"stop-button\\\"]\", \"sources\": \"[data-content=\\\"ai-message\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

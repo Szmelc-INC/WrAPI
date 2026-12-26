@@ -30,8 +30,21 @@ func TestEngines(t *testing.T) {
 			t.Errorf("%s: a searcher without a catalog entry", id)
 		}
 	}
-	if len(DefaultEngines()) < 5 {
-		t.Errorf("%d keyless engines", len(DefaultEngines()))
+	for _, g := range Groups {
+		for _, id := range g.Engines {
+			if _, ok := Find(id); !ok {
+				t.Errorf("group %s names an unknown engine %s", g.Name, id)
+			}
+		}
+	}
+	if got := strings.Join(DefaultEngines(), ","); got != "duckduckgo,bing,wikipedia,hackernews" {
+		t.Errorf("the default group is %s", got)
+	}
+	if got := strings.Join(ExpandGroups([]string{"papers", "github", "arxiv"}), ","); got != "arxiv,crossref,github" {
+		t.Errorf("groups expand without doubles: %s", got)
+	}
+	if all := ExpandGroups([]string{"all"}); len(all) != 18 {
+		t.Errorf("all is %d engines: %v", len(all), all)
 	}
 }
 
@@ -52,8 +65,12 @@ func TestParsers(t *testing.T) {
 		"hn":       `{"hits":[{"title":"Story","url":"https://story.example/","objectID":"1"},{"title":"","comment_text":"...","objectID":"2"}]}`,
 		"arxiv": `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper
  title</title><summary> Abstract. </summary><id>http://arxiv.org/abs/1</id></entry></feed>`,
-		"wiki":   `{"query":{"search":[{"title":"Page","pageid":42,"snippet":"a <span class='searchmatch'>bit</span> of it"}]}}`,
-		"serper": `{"organic":[{"title":"G","link":"https://g.example/","snippet":"From Google."}]}`,
+		"wiki":     `{"query":{"search":[{"title":"Page","pageid":42,"snippet":"a <span class='searchmatch'>bit</span> of it"}]}}`,
+		"serper":   `{"organic":[{"title":"G","link":"https://g.example/","snippet":"From Google."}]}`,
+		"crates":   `{"crates":[{"name":"rrf","description":"Reciprocal rank fusion.","downloads":12345}]}`,
+		"npm":      `{"objects":[{"package":{"name":"rrf-fuse","description":"Fusion for JS."}}]}`,
+		"aur":      `{"results":[{"Name":"rrf","Description":"Rank fusion.","NumVotes":7,"URLPath":"/packages/rrf"}]}`,
+		"wikidata": `{"search":[{"label":"Skynet","description":"fictional character","url":"//www.wikidata.org/wiki/Q1"}]}`,
 	}
 	// which names the engine a request is for, by its address.
 	which := func(r *http.Request) string {
@@ -71,8 +88,16 @@ func TestParsers(t *testing.T) {
 			return "hn"
 		case r.URL.Path == "/api/query":
 			return "arxiv"
+		case r.URL.Path == "/w/api.php" && q.Get("action") == "wbsearchentities":
+			return "wikidata"
 		case r.URL.Path == "/w/api.php":
 			return "wiki"
+		case strings.HasPrefix(r.URL.Path, "/api/v1/crates"):
+			return "crates"
+		case r.URL.Path == "/-/v1/search":
+			return "npm"
+		case strings.HasPrefix(r.URL.Path, "/rpc/v5/search/"):
+			return "aur"
 		}
 		return "github" // the rest: repositories that are not there
 	}
@@ -123,6 +148,18 @@ func TestParsers(t *testing.T) {
 	}
 	if _, err = searxng(ctx, c, "q", 5); err == nil {
 		t.Error("searxng without an address must say so")
+	}
+	if rs, err = crates(ctx, c, "q", 5); err != nil || len(rs) != 1 || rs[0].URL != "https://crates.io/crates/rrf" || !strings.Contains(rs[0].Snippet, "12.3k") {
+		t.Errorf("crates: %+v %v", rs, err)
+	}
+	if rs, err = npm(ctx, c, "q", 5); err != nil || len(rs) != 1 || rs[0].URL != "https://www.npmjs.com/package/rrf-fuse" {
+		t.Errorf("npm: %+v %v", rs, err)
+	}
+	if rs, err = aur(ctx, c, "q", 5); err != nil || len(rs) != 1 || rs[0].URL != "https://aur.archlinux.org/packages/rrf" || !strings.Contains(rs[0].Snippet, "7 votes") {
+		t.Errorf("aur: %+v %v", rs, err)
+	}
+	if rs, err = wikidata(ctx, c, "q", 5); err != nil || len(rs) != 1 || rs[0].Title != "Skynet" || rs[0].URL != "https://www.wikidata.org/wiki/Q1" || rs[0].Snippet != "fictional character" {
+		t.Errorf("wikidata: %+v %v", rs, err)
 	}
 
 	// Search: engines in order, k per engine, a failing engine reported.

@@ -56,7 +56,7 @@ type CleanupSpec struct {
 }
 
 // APIKinds are the wire protocols an api driver can speak.
-var APIKinds = []string{"jimmy"}
+var APIKinds = []string{"jimmy", "openai"}
 
 // APISpec makes a driver talk to a plain HTTP chat API instead of a web
 // page: no browser, no selectors. The engine keeps the conversation and
@@ -64,8 +64,11 @@ var APIKinds = []string{"jimmy"}
 type APISpec struct {
 	// Kind names the wire protocol. "jimmy": POST {messages, chatOptions}
 	// and read back plain text with a trailing <|stats|>…<|/stats|> block.
+	// "openai": any OpenAI-compatible API; URL is its base (…/v1) and the
+	// prompts go to URL/chat/completions.
 	Kind string `json:"kind"`
-	// URL is the endpoint the prompts go to.
+	// URL is the endpoint the prompts go to. ${NAME} and ${NAME:-default}
+	// take values from the environment when a prompt goes out.
 	URL string `json:"url"`
 	// Home is the page people know the AI by; it goes into answers as
 	// their URL.
@@ -79,6 +82,20 @@ type APISpec struct {
 	Concurrency int `json:"concurrency,omitempty"`
 	// Headers go with every request (origin, referer, user agent).
 	Headers map[string]string `json:"headers,omitempty"`
+	// KeyEnv names the environment variable that holds the API key, never
+	// the key itself; "A|B" takes the first one that is set. The key goes
+	// out as "Authorization: Bearer KEY". Empty: the API takes no key.
+	KeyEnv string `json:"key_env,omitempty"`
+	// Params are extra fields of every request body (temperature,
+	// max_tokens, reasoning_effort, …); messages, model and stream are set
+	// by WRAPI.
+	Params map[string]any `json:"params,omitempty"`
+	// NoStream asks for whole answers even when the client streams.
+	NoStream bool `json:"no_stream,omitempty"`
+	// Layer names the Szmelc routing layer behind URL ("szmelc-router"):
+	// a request that already passed through it is refused at once instead
+	// of going round in a loop, and the driver is not listed to it.
+	Layer string `json:"layer,omitempty"`
 }
 
 // Spec is one complete site driver.
