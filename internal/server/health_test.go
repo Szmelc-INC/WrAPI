@@ -222,3 +222,20 @@ func TestLedgerDoesNotRecreateProfile(t *testing.T) {
 		t.Fatal("an empty profile appeared")
 	}
 }
+
+func TestSharedLedgerTakenOverForGood(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.Local)
+	a, b := t.TempDir(), t.TempDir()
+	old := filepath.Join(t.TempDir(), "health.json")
+	if err := os.WriteFile(old, []byte(`{"sites":{"old":{"day":"2026-03-10","today":7}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := ledgerAt(&now)
+	h.open(a, old)
+	// Switched away and back before any request.
+	h.open(b, "")
+	h.open(a, "")
+	if got := h.state("old").today; got != 7 {
+		t.Fatalf("today %d, want 7", got)
+	}
+}

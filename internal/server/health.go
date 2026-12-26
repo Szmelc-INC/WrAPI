@@ -293,7 +293,9 @@ func (h *health) open(dir, seed string) {
 	all, err := h.read(path)
 	if errors.Is(err, fs.ErrNotExist) && seed != "" {
 		path = seed
-		all, err = h.read(path)
+		if all, err = h.read(path); err == nil {
+			h.changed() // taken over: write it even if nothing happens
+		}
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("health: %s: %v; starting without it", path, err)
