@@ -50,7 +50,28 @@ type (
 	// prompter tells the longest message its sites take (0: unknown).
 	prompter interface{ MaxPrompt() int }
 	closer   interface{ Close(keep bool) }
+	// waiter tells how long it takes until one of its sites takes messages
+	// again (0: unknown or now).
+	waiter interface{ Wait() time.Duration }
 )
+
+// pause is how long to wait after err when every site refused: what the
+// server asked for, else until the model has a site back, else backoff.
+func (a *Agent) pause(m Model, err error, backoff time.Duration) (time.Duration, bool) {
+	d, ok := time.Duration(0), false
+	if a.Passing != nil {
+		d, ok = a.Passing(err)
+	}
+	if d <= 0 {
+		if w, is := m.(waiter); is {
+			d = w.Wait()
+		}
+	}
+	if d <= 0 {
+		d = backoff
+	}
+	return d, ok
+}
 
 // Event reports progress.
 type Event struct {
@@ -163,9 +184,11 @@ const (
 	// conversation is stuck (web search, refusals) and starts over.
 	restartAfter = 2
 	maxConfused  = 4
-	keptLog      = 200   // actions kept in the state
-	keptNotes    = 20000 // UTF-16 units of notes kept
-	askAgain     = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note, @digest or @done."
+	// maxHops bounds the moves to other sites while replies stay unusable.
+	maxHops   = 3
+	keptLog   = 200   // actions kept in the state
+	keptNotes = 20000 // UTF-16 units of notes kept
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -205,7 +228,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		prompt = a.handover("the run was interrupted and goes on in a new chat")
 	}
 	a.st.Chats++
-	confused := 0
+	confused, hops := 0, 0 // hops: moves to other sites while confused
 	backoff, waited := FirstBackoff, time.Duration(0)
 	for a.MaxSteps <= 0 || a.st.Step < a.MaxSteps {
 		if why := a.tooLong(prompt); why != "" {
@@ -246,17 +269,28 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 			a.event(Event{Type: "note", Step: step, Text: problem, Reply: reply.Text})
 			prompt = problem
 			if confused == restartAfter && !reply.Partial && !cut {
-				if err := a.renew(ctx, "the chat is stuck"); err != nil {
-					return "", err
+				// Another site may follow the protocol; else a new chat here.
+				why := fmt.Errorf("%w: %d replies without an action", ErrConfused, confused)
+				if s, ok := a.Model.(Switcher); ok && hops < maxHops && s.Switch(ctx, why) {
+					hops++
+					a.event(Event{Type: "note", Step: step, Text: "moving to another site: " + why.Error()})
+					a.fresh()
+					a.st.Chats++
+					confused = 0
+					prompt = a.handover("the earlier site did not follow the protocol")
+				} else {
+					if err := a.renew(ctx, "the chat is stuck"); err != nil {
+						return "", err
+					}
+					prompt = a.handover("the earlier chat got stuck")
 				}
-				prompt = a.handover("the earlier chat got stuck")
 			}
 			if err := a.save(); err != nil {
 				return "", err
 			}
 			continue
 		}
-		confused = 0
+		confused, hops = 0, 0
 		if len(actions) == 1 && actions[0].Tool == "done" {
 			a.st.Summary = strings.TrimSpace(actions[0].Body)
 			if err := a.save(); err != nil {
@@ -294,15 +328,9 @@ func (a *Agent) recover(ctx context.Context, err error, backoff, waited *time.Du
 		return "the earlier site refused to go on", nil
 	}
 	for {
-		d, ok := time.Duration(0), false
-		if a.Passing != nil {
-			d, ok = a.Passing(err)
-		}
+		d, ok := a.pause(a.Model, err, *backoff)
 		if !ok {
 			return "", err
-		}
-		if d <= 0 {
-			d = *backoff
 		}
 		if a.Patience > 0 && *waited+d > a.Patience {
 			return "", fmt.Errorf("%w (gave up after waiting %s)", err, waited.Round(time.Second))
@@ -838,15 +866,9 @@ func (a *Agent) patiently(ctx context.Context, m Model, prompt string) (string, 
 		if s, ok := m.(Switcher); ok && s.Switch(ctx, err) {
 			continue
 		}
-		d, ok := time.Duration(0), false
-		if a.Passing != nil {
-			d, ok = a.Passing(err)
-		}
+		d, ok := a.pause(m, err, backoff)
 		if !ok {
 			return "", err
-		}
-		if d <= 0 {
-			d = backoff
 		}
 		if a.Patience > 0 && waited+d > a.Patience {
 			return "", fmt.Errorf("%w (gave up after waiting %s)", err, waited.Round(time.Second))
