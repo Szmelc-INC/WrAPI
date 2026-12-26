@@ -1,0 +1,12 @@
+{
+  "id": "kimi-api",
+  "label": "Moonshot Kimi API",
+  "api": {
+    "kind": "openai",
+    "url": "https://api.moonshot.ai/v1",
+    "home": "https://platform.moonshot.ai",
+    "model": "kimi-k2-turbo-preview",
+    "key_env": "MOONSHOT_API_KEY|KIMI_API_KEY",
+    "concurrency": 2
+  }
+}

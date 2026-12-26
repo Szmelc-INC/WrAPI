@@ -1,0 +1,12 @@
+{
+  "id": "cloudflare-api",
+  "label": "Cloudflare Workers AI",
+  "api": {
+    "kind": "openai",
+    "url": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+    "home": "https://developers.cloudflare.com/workers-ai/",
+    "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "key_env": "CLOUDFLARE_API_KEY|CLOUDFLARE_API_TOKEN",
+    "concurrency": 2
+  }
+}

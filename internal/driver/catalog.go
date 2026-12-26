@@ -29,7 +29,7 @@ var (
 	CategoryAbout = map[string]string{
 		"guest":   "works without an account",
 		"account": "a login is needed (wrapi login ID)",
-		"api":     "a plain HTTP API: no browser",
+		"api":     "a plain HTTP API: no browser (some need a key in an environment variable)",
 	}
 	StatusAbout = map[string]string{
 		"live":    "a driver exists",

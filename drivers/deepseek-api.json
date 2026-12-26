@@ -1,0 +1,12 @@
+{
+  "id": "deepseek-api",
+  "label": "DeepSeek API",
+  "api": {
+    "kind": "openai",
+    "url": "https://api.deepseek.com/v1",
+    "home": "https://platform.deepseek.com",
+    "model": "deepseek-chat",
+    "key_env": "DEEPSEEK_API_KEY",
+    "concurrency": 4
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "qwen-api",
+  "label": "Alibaba DashScope (Qwen, international)",
+  "api": {
+    "kind": "openai",
+    "url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "home": "https://www.alibabacloud.com/product/modelstudio",
+    "model": "qwen-plus",
+    "key_env": "DASHSCOPE_API_KEY",
+    "concurrency": 2
+  }
+}

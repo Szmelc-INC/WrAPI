@@ -1,0 +1,12 @@
+{
+  "id": "szmelc-router",
+  "label": "szmelc-router (route auto, local)",
+  "api": {
+    "kind": "openai",
+    "url": "${SZMELC_ROUTER_URL:-http://127.0.0.1:8788}/v1",
+    "home": "https://github.com/Szmelc-INC/szmelc-router",
+    "model": "auto",
+    "concurrency": 8,
+    "layer": "szmelc-router"
+  }
+}

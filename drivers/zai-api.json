@@ -1,0 +1,12 @@
+{
+  "id": "zai-api",
+  "label": "Z.ai GLM API",
+  "api": {
+    "kind": "openai",
+    "url": "https://api.z.ai/api/paas/v4",
+    "home": "https://z.ai",
+    "model": "glm-5.3-flash",
+    "key_env": "ZAI_API_KEY|ZHIPU_API_KEY",
+    "concurrency": 2
+  }
+}

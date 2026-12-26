@@ -197,6 +197,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Each Szmelc routing layer refuses a request that already went
+	// through it and hands the hops on (engine.WithHops), so a request can
+	// not go round WRAPI -> szmelc-router -> WRAPI.
+	if hopSeen(r.Header, hopName) {
+		respondCode(w, http.StatusLoopDetected, "loop", "the request already went through WRAPI ("+HopHeader+"); refusing to loop")
+		return
+	}
+	if hops := engine.ParseHops(r.Header.Values(HopHeader)); len(hops) > 0 {
+		r = r.WithContext(engine.WithHops(r.Context(), hops))
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	s.mux.ServeHTTP(w, r)
 }
@@ -288,6 +298,13 @@ type chatRequest struct {
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	drivers := s.drivers.List()
+	// A layer does not see the drivers that would hand its requests back.
+	hops := engine.Hops(r.Context())
+	drivers = slices.DeleteFunc(drivers, func(d map[string]any) bool {
+		spec, err := s.drivers.Get(d["id"].(string))
+		return err == nil && spec.API != nil && spec.API.Layer != "" &&
+			slices.ContainsFunc(hops, func(h string) bool { return strings.EqualFold(h, spec.API.Layer) })
+	})
 	for _, d := range drivers {
 		s.health.describe(d["id"].(string), d)
 	}
@@ -937,6 +954,8 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusBadGateway
 	case errors.Is(err, engine.ErrBadMode):
 		status = http.StatusBadRequest
+	case errors.Is(err, engine.ErrLoop):
+		status, code = http.StatusLoopDetected, "loop"
 	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrUnavailable):
 		status = http.StatusServiceUnavailable
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, engine.ErrNoAnswer), errors.Is(err, pw.ErrTimeout):

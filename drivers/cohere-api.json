@@ -1,0 +1,12 @@
+{
+  "id": "cohere-api",
+  "label": "Cohere API (OpenAI compatibility)",
+  "api": {
+    "kind": "openai",
+    "url": "https://api.cohere.ai/compatibility/v1",
+    "home": "https://cohere.com",
+    "model": "command-a-03-2025",
+    "key_env": "COHERE_API_KEY",
+    "concurrency": 2
+  }
+}
