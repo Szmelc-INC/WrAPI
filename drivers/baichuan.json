@@ -1,0 +1,22 @@
+{
+  "id": "baichuan",
+  "label": "Baichuan (Baixiaoyi, medical)",
+  "start": {
+    "strategy": "input",
+    "url": "https://yi.baichuan-ai.com/",
+    "wait_selector": "textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea",
+    "input_mode": "insert",
+    "focus_click": true
+  },
+  "login_url": "https://yi.baichuan-ai.com/",
+  "login_hint": "Baichuan's chat is now Baixiaoyi, a medical assistant: log in by scanning the QR code with WeChat or with a Chinese (+86) phone number, then close the window.",
+  "logged_out_selector": ":text(\"微信扫码登录\"), :text(\"通过手机号登录\")",
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"use necessary cookies only\", \"allow essential cookies\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[class*=\\\"usermessage\\\" i], [class*=\\\"user-message\\\" i], [class*=\\\"user_message\\\" i], [class*=\\\"question\\\" i][class*=\\\"bubble\\\" i]\", \"ai\": \"[class*=\\\"markdown\\\" i]\", \"sources\": \"[class*=\\\"markdown\\\" i] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[class*=\\\"usermessage\\\" i], [class*=\\\"user-message\\\" i], [class*=\\\"user_message\\\" i], [class*=\\\"question\\\" i][class*=\\\"bubble\\\" i]\", \"ai\": \"[class*=\\\"markdown\\\" i]\", \"sources\": \"[class*=\\\"markdown\\\" i] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}
