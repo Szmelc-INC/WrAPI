@@ -121,7 +121,7 @@ func TestLastAnswerAtLimit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(drivers, "llimit.json"), []byte(limitSpec(t, guest, "llimit", "lumo.json")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := Start(Config{Profile: "a", ProfileDir: t.TempDir(), DriverDirs: []string{drivers}, WindowMode: ModeHeadless,
+	e, err := Start(Config{Profile: "a", ProfileDir: profileDir(t), DriverDirs: []string{drivers}, WindowMode: ModeHeadless,
 		Workspace: 8, MiniWidth: 500, MiniHeight: 120})
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func testChatSite(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 	}
-	root := t.TempDir()
+	root := profileDir(t)
 	e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(root, "a"), DriverDirs: []string{drivers}, WindowMode: mode,
 		Workspace: 8, MiniWidth: 500, MiniHeight: 120})
 	if err != nil {

@@ -63,7 +63,7 @@ func TestDesktop(t *testing.T) {
 	}
 	t.Run("chat while parked", func(t *testing.T) { testChatSite(t, ModeWorkspace) })
 	t.Run("modes", func(t *testing.T) {
-		e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(t.TempDir(), "a"), WindowMode: ModeWorkspace, Workspace: 8, MiniWidth: 500, MiniHeight: 120})
+		e, err := Start(Config{Profile: "a", ProfileDir: filepath.Join(profileDir(t), "a"), WindowMode: ModeWorkspace, Workspace: 8, MiniWidth: 500, MiniHeight: 120})
 		if err != nil {
 			t.Fatal(err)
 		}
