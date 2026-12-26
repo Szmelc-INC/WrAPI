@@ -17,8 +17,8 @@ hits under both are one item.
 | Research notes (local only) | `FREE-AGENTS.md` (ignored), `FREE-CLOUD.md` | December 2026 directories of free web AIs and free cloud tiers; source of the driver and `cloud providers` lists |
 | Checkout leftovers | `.zsh_history`, `serve1.pid` (stale) in the repo root | now in `.gitignore` so a `git add -A` cannot publish them |
 | Project memory | `~/.claude/projects/-home-silverx-Projects-5-WRAPI/memory/` | 5 rules, summarized in §5 |
-| Worktrees | `.claude/worktrees/*` (14) | all merged except two, see §4 |
-| Remote branches | `origin/*` (35) | 34 merged into `main`; only `worktree-tier1-drivers` is not |
+| Worktrees | `.claude/worktrees/*` (14) | 12 merged; two hold unique work, see §4 |
+| Remote branches | `origin/*` (33 besides `main`) | 32 merged into `main`; only `worktree-tier1-drivers` is not |
 
 ## 2. Runtime on this machine
 
