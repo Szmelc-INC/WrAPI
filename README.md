@@ -757,7 +757,7 @@ down and is skipped meanwhile; `wrapi drivers` shows it:
 | What happened | Left alone for |
 |---------------|----------------|
 | usage limit | 30 minutes, then 2 hours, then 8 hours, then until midnight (8 hours at least) |
-| no answer, or the prompt was not taken | 1, 5, then 30 minutes; a site with a daily cap (`auto.daily`): from the second time on until midnight, since such sites stop without a word |
+| no answer, or the prompt was not taken | 1, 5, then 30 minutes; a site with a daily cap (`auto.daily`) that does not show it (`auto.loud_cap`): from the second time on until midnight, since such sites stop without a word |
 | bot wall, missing login | 15 minutes |
 | the AI is not available | 3 minutes |
 | an empty reply | as "no answer" |
@@ -1227,6 +1227,7 @@ How the pieces map to behaviour:
 | `auto.quality` | good answers to expect of 100 |
 | `auto.long_quality` | the same for prompts above 8000 characters; below 50 the site is a last resort for them (default: `quality`) |
 | `auto.daily` | answers a day `auto` takes from the site (default: no cap) |
+| `auto.loud_cap` | the site shows its cap (`limit_selector`) instead of going quiet, so answers that come too late do not count as the cap (Lumo, which thinks long) |
 | `auto.good`, `auto.weak` | what it is better or worse at: `code`, `search`, `long`, `fast`, `reasoning`, `bulk` |
 | `logged_out_selector` | visible while a human has to log in or accept something → immediate, clear error, also after sending |
 | `start.wait_selector` | gate before reading starts (also the post-login signal) |
