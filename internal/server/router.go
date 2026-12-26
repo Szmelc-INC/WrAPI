@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -92,7 +93,7 @@ func (s *Server) routerCall(ctx context.Context, r *http.Request, body []byte) (
 	if s.opt.RouterToken != "" {
 		req.Header.Set("Authorization", "Bearer "+s.opt.RouterToken)
 	}
-	hops := append(r.Header.Values(HopHeader), hopName)
+	hops := append(slices.Clone(r.Header.Values(HopHeader)), hopName)
 	req.Header.Set(HopHeader, strings.Join(hops, ","))
 	resp, err := s.routerClient().Do(req)
 	if err != nil {
