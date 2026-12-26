@@ -1,0 +1,12 @@
+{
+  "id": "chutes-api",
+  "label": "Chutes API",
+  "api": {
+    "kind": "openai",
+    "url": "https://llm.chutes.ai/v1",
+    "home": "https://chutes.ai",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE",
+    "key_env": "CHUTES_API_KEY",
+    "concurrency": 2
+  }
+}

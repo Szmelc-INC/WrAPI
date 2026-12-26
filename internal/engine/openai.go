@@ -161,7 +161,10 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 		case resp.StatusCode == http.StatusPaymentRequired:
 			return "", false, fmt.Errorf("%s: %w (HTTP 402: %s)", spec.Label, ErrLimit, msg)
 		case resp.StatusCode >= 500:
-			return "", true, fmt.Errorf("%s: %w (HTTP %d: %s)", spec.Label, ErrUnavailable, resp.StatusCode, msg)
+			// 503 is an overloaded model: asking it again at once rarely
+			// helps, and another driver may answer meanwhile.
+			retry := resp.StatusCode != http.StatusServiceUnavailable
+			return "", retry, fmt.Errorf("%s: %w (HTTP %d: %s)", spec.Label, ErrUnavailable, resp.StatusCode, msg)
 		}
 		return "", false, fmt.Errorf("%s: HTTP %d: %s", spec.Label, resp.StatusCode, msg)
 	}
@@ -260,6 +263,10 @@ func openaiStream(ctx context.Context, spec *driver.Spec, r io.Reader, onDelta f
 // apiErrorText is the message of an error body, short.
 func apiErrorText(r io.Reader) string {
 	raw, _ := io.ReadAll(io.LimitReader(r, 4<<10))
+	var list []json.RawMessage // Gemini wraps its error in a list
+	if json.Unmarshal(raw, &list) == nil && len(list) > 0 {
+		raw = list[0]
+	}
 	var e struct {
 		Error json.RawMessage `json:"error"`
 		Msg   string          `json:"message"`
