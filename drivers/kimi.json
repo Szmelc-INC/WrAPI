@@ -1,0 +1,24 @@
+{
+  "id": "kimi",
+  "label": "Kimi",
+  "login_url": "https://www.kimi.com/",
+  "login_hint": "Click Log in and sign in to Kimi (Google via kimi.ai, phone or SSO). Guests cannot send: Kimi opens its login dialog instead. The profile keeps the login.",
+  "logged_out_selector": ".login-modal-next-mask, .next-sidebar-history-list__login",
+  "stable_polls": 6,
+  "start": {
+    "strategy": "input",
+    "url": "https://www.kimi.com/",
+    "wait_selector": ".chat-input-editor[contenteditable=\"true\"]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": ".chat-input-editor[contenteditable=\"true\"]",
+    "input_mode": "insert",
+    "send_button": ".send-button-container",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"use necessary cookies only\", \"necessary cookies only\", \"only necessary\", \"reject non-essential\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\"]; for (const b of document.querySelectorAll('button, [role=\"button\"]')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \".chat-content-item-user\", \"ai\": \".chat-content-item-assistant .markdown-container:not([class*=\\\"think\\\"] .markdown-container)\", \"skip\": \"[class*=\\\"toolcall\\\"], .segment-code-header, .segment-assistant-actions\", \"done\": \".segment-assistant-actions\", \"sources\": \".chat-content-item-assistant a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \".chat-content-item-user\", \"ai\": \".chat-content-item-assistant .markdown-container:not([class*=\\\"think\\\"] .markdown-container)\", \"skip\": \"[class*=\\\"toolcall\\\"], .segment-code-header, .segment-assistant-actions\", \"done\": \".segment-assistant-actions\", \"sources\": \".chat-content-item-assistant a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}
