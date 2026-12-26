@@ -283,3 +283,38 @@ func TestRun(t *testing.T) {
 		t.Error("task above the limit accepted")
 	}
 }
+
+// hopper is a script that can move to another site and says when one is
+// back.
+type hopper struct {
+	script
+	switched []error
+	free     bool // a site to move to
+}
+
+func (h *hopper) Switch(_ context.Context, err error) bool {
+	h.switched = append(h.switched, err)
+	return h.free
+}
+
+func (h *hopper) Wait() time.Duration { return 3 * time.Second }
+
+// Replies without an action move the run to another site before a new chat
+// on the same one; the wait after all sites refused is the model's.
+func TestConfusedSwitches(t *testing.T) {
+	w := workspace(t)
+	m := &hopper{script: script{replies: []string{"'''\n@read a.txt\n'''", "10 sites", "10 sites", "'''\n@done\nok\n'''"}}, free: true}
+	a := &Agent{Model: m, Work: w, MaxSteps: 10, MaxPrompt: 3000}
+	if sum, err := a.Run(context.Background(), "go"); err != nil || sum != "ok" || m.restarts != 0 ||
+		len(m.switched) != 1 || !errors.Is(m.switched[0], ErrConfused) {
+		t.Fatalf("%q %v, %d restarts, switched %v", sum, err, m.restarts, m.switched)
+	}
+	m = &hopper{script: script{replies: []string{"'''\n@read a.txt\n'''", "10 sites", "10 sites", "'''\n@done\nok\n'''"}}}
+	a.Model = m
+	if sum, err := a.Run(context.Background(), "go"); err != nil || sum != "ok" || m.restarts != 1 {
+		t.Fatalf("no site to move to: %q %v, %d restarts", sum, err, m.restarts)
+	}
+	if d, ok := a.pause(m, errors.New("x"), time.Minute); d != 3*time.Second || ok {
+		t.Fatalf("pause %v %v", d, ok)
+	}
+}

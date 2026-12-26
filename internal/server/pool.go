@@ -296,11 +296,15 @@ func (s *Server) send(ctx context.Context, req request, sess *engine.Session, on
 		}
 		got, err := s.eng.Ask(ctx, sess, m.mode, m.text, req.timeout, delta)
 		if err != nil {
-			return nil, err
+			return nil, broken(err)
 		}
 		if m.reply {
 			a = got
 		}
+	}
+	if a != nil && !a.Partial && strings.TrimSpace(a.Answer) == "" && len(a.Sources) == 0 {
+		// An empty reply is no answer: another site may give one.
+		return nil, fmt.Errorf("%s: %w (the reply is empty)", sess.Driver, engine.ErrNoAnswer)
 	}
 	if pre != "" {
 		s.setPending(sess.ID, wait)

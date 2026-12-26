@@ -754,10 +754,25 @@ down and is skipped meanwhile; `wrapi drivers` shows it:
 | no answer, or the prompt was not taken | 1, 5, then 30 minutes; a site with a daily cap (`auto.daily`): from the second time on until midnight, since such sites stop without a word |
 | bot wall, missing login | 15 minutes |
 | the AI is not available | 3 minutes |
+| an empty reply | as "no answer" |
+| any other failure of the site (a crashed page, an API that answers nonsense) | 30 seconds, 2, then 10 minutes |
 
 The longer times are for failures in a row; an answer resets them. When all
 sites cool down the request fails with `429` and `Retry-After`. A conversation
-stays on its site, and a single site asked for by name is always tried.
+stays on its site, and a single site asked for by name is always tried; it
+reports such failures as `502` or `504`.
+
+**Agents and chains** (`wrapi agent`, conversations of the client) move on at
+once: a timeout, a refusal, a broken or empty reply, or two replies in a row
+that the agent cannot use, and the next message goes to another site, in a new
+chat with a hand-over. With `pool` or `auto` that site is a random healthy one,
+the likelier the better its recent results; a list named site by site
+(`a,b,c`) keeps its order. A timeout of a conversation that has not begun is
+not sent again to the same site while another one is free. Each run keeps its
+own backoff on top of the server's cooldowns: 15 seconds, then 1, 5 and 15
+minutes for failures of a site in a row, reset by its next answer. Sites that
+cooled down at the start stay in the run and come back once they are free.
+When every site of the run is left alone, it waits until the first is back.
 
 What the server learns about the sites (cooldowns, answers of the day, the
 last 50 results, the time they take) is kept in the browser profile

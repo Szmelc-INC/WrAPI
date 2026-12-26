@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -37,11 +38,23 @@ type Conversation struct {
 	c       *Client
 	drivers []Driver
 	auto    bool // "auto" chose the sites, before it knew the prompt
+	// ordered: the sites were named one by one, and their order is a
+	// preference; else a failover goes to a random healthy one.
+	ordered bool
 	lockDir string
 	at      int
 	session string
 	begun   bool
 	unlock  func()
+
+	// The run's own ledger of the sites, next to the server's: how often each
+	// failed in a row, and until when it is left alone.
+	fails map[string]int
+	until map[string]time.Time
+	// cools is until when the server leaves a site alone, as last heard.
+	cools map[string]time.Time
+	now   func() time.Time
+	roll  func() float64 // random, in [0, 1)
 }
 
 // Converse prepares a conversation; the site is first contacted by Send.
@@ -58,14 +71,30 @@ func (c *Client) Converse(ctx context.Context, spec, tag, lockDir string, timeou
 	if err != nil {
 		return nil, err
 	}
-	if drivers, err = ready(drivers); err != nil {
+	if _, err = ready(drivers); err != nil {
 		return nil, err
 	}
-	m := &Conversation{Timeout: timeout, c: c, drivers: drivers, auto: driver.HasAuto(spec), lockDir: lockDir, at: -1}
-	if err := m.next(); err != nil {
+	// Sites that cool down stay in the list: a long run gets them back.
+	m := &Conversation{
+		Timeout: timeout, c: c, drivers: drivers, auto: driver.HasAuto(spec), ordered: listed(spec), lockDir: lockDir, at: -1,
+	}
+	m.cooling(drivers)
+	if err := m.next("", true); err != nil {
 		return nil, err
 	}
 	return m, nil
+}
+
+// listed reports whether a spec names its sites one by one, without "pool"
+// or "auto".
+func listed(spec string) bool {
+	for _, n := range strings.Split(spec, ",") {
+		n = strings.TrimSpace(n)
+		if _, auto, _ := driver.ParseAuto(n); auto || n == "pool" {
+			return false
+		}
+	}
+	return true
 }
 
 // Fallback is the choice of sites for a task: spec when it names any, else
@@ -171,22 +200,48 @@ func (m *Conversation) MaxTurns() int { return m.drivers[m.at].MaxTurns }
 // carries before its answers get worse (0: unknown).
 func (m *Conversation) MaxContext() int { return m.drivers[m.at].MaxContext }
 
-// Rewind goes back to the first site, after they all refused: the next
-// message begins a new conversation there.
+// Rewind goes back to the first site that is no longer left alone, after
+// they all refused (to the one back soonest when none is): the next message
+// begins a new conversation there.
 func (m *Conversation) Rewind(ctx context.Context) error {
 	m.drop(ctx)
-	m.at = -1
-	return m.next()
+	m.refresh(ctx)
+	return m.next("", true)
 }
 
-// next moves on to the next driver that is free.
-func (m *Conversation) next() error {
+// next moves to a site that is free and not left alone, skip aside: the
+// first such one of an ordered list or of the first choice, else a random
+// one, the healthier the likelier. force takes the one that is back soonest
+// when every site is left alone, so that its own refusal is waited out.
+func (m *Conversation) next(skip string, force bool) error {
 	m.release()
+	now := m.clock()
+	var free, resting []int
+	for i, d := range m.drivers {
+		switch {
+		case d.ID == skip:
+		case m.wait(d.ID, now) > 0:
+			resting = append(resting, i)
+		default:
+			free = append(free, i)
+		}
+	}
+	if force {
+		slices.SortStableFunc(resting, func(a, b int) int {
+			return m.back(m.drivers[a].ID).Compare(m.back(m.drivers[b].ID))
+		})
+		free = append(free, resting...)
+	}
+	random := !m.ordered && m.at >= 0
 	var busy error
-	for m.at+1 < len(m.drivers) {
-		m.at++
-		d := m.drivers[m.at]
-		if d.SingleTab {
+	for len(free) > 0 {
+		j := 0
+		if random && !force {
+			j = m.choose(free)
+		}
+		i := free[j]
+		free = slices.Delete(free, j, j+1)
+		if d := m.drivers[i]; d.SingleTab {
 			unlock, err := lockDriver(m.lockDir, d.ID)
 			if err != nil {
 				busy = err
@@ -194,13 +249,135 @@ func (m *Conversation) next() error {
 			}
 			m.unlock = unlock
 		}
-		m.session, m.begun = sessionID(), false
+		m.at, m.session, m.begun = i, sessionID(), false
 		return nil
 	}
 	if busy != nil {
 		return busy
 	}
 	return errors.New("no further driver to switch to")
+}
+
+// choose picks one of the free sites (indexes into m.drivers) at random,
+// weighted by what is known of their health; it returns the position in
+// free.
+func (m *Conversation) choose(free []int) int {
+	weights := make([]float64, len(free))
+	total := 0.0
+	for j, i := range free {
+		weights[j] = weight(m.drivers[i])
+		total += weights[j]
+	}
+	roll := m.roll
+	if roll == nil {
+		roll = mrand.Float64
+	}
+	r := roll() * total
+	for j, w := range weights {
+		if r < w {
+			return j
+		}
+		r -= w
+	}
+	return len(free) - 1
+}
+
+// weight is the share of a site in a random choice: its answers among its
+// latest results, an unknown site counting as half good, and its score.
+func weight(d Driver) float64 {
+	return (float64(d.RecentOK) + 1) / (float64(d.Recent) + 2) * (1 + max(0, d.Score))
+}
+
+// wait is how long a site is still left alone, by the run or the server.
+func (m *Conversation) wait(id string, now time.Time) time.Duration {
+	return max(0, m.until[id].Sub(now), m.cools[id].Sub(now))
+}
+
+// back is when a site is no longer left alone.
+func (m *Conversation) back(id string) time.Time {
+	return later(m.until[id], m.cools[id])
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// Wait is how long it takes until some site of the conversation is no longer
+// left alone (0: one is free now).
+func (m *Conversation) Wait() time.Duration {
+	now := m.clock()
+	soonest := time.Duration(-1)
+	for _, d := range m.drivers {
+		if w := m.wait(d.ID, now); soonest < 0 || w < soonest {
+			soonest = w
+		}
+	}
+	return max(0, soonest)
+}
+
+// cooling notes the sites that the server leaves alone.
+func (m *Conversation) cooling(all []Driver) {
+	now := m.clock()
+	for _, d := range all {
+		if m.cools == nil {
+			m.cools = map[string]time.Time{}
+		}
+		delete(m.cools, d.ID)
+		if d.Status == "cooling" && d.CooldownS > 0 {
+			m.cools[d.ID] = now.Add(time.Duration(d.CooldownS) * time.Second)
+		}
+		for i := range m.drivers {
+			if m.drivers[i].ID == d.ID {
+				m.drivers[i].RecentOK, m.drivers[i].Recent, m.drivers[i].Score = d.RecentOK, d.Recent, d.Score
+			}
+		}
+	}
+}
+
+// refresh learns what the server knows of the sites now, best effort.
+func (m *Conversation) refresh(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if all, err := m.c.Drivers(ctx); err == nil {
+		m.cooling(all)
+	}
+}
+
+// Backoffs of a site that failed n times in a row, in this run.
+var backoffs = []time.Duration{15 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute}
+
+// clock is the time now.
+func (m *Conversation) clock() time.Time {
+	if m.now == nil {
+		return time.Now()
+	}
+	return m.now()
+}
+
+// failed leaves a site alone for a while.
+func (m *Conversation) failed(id string) {
+	if m.fails == nil {
+		m.fails, m.until = map[string]int{}, map[string]time.Time{}
+	}
+	m.fails[id]++
+	t := m.clock().Add(backoffs[min(m.fails[id], len(backoffs))-1])
+	if t.After(m.until[id]) {
+		m.until[id] = t
+	}
+}
+
+// elsewhere reports whether another site is free to take over.
+func (m *Conversation) elsewhere() bool {
+	now := m.clock()
+	for i, d := range m.drivers {
+		if i != m.at && m.wait(d.ID, now) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Conversation) release() {
@@ -270,8 +447,9 @@ func (m *Conversation) Ask(ctx context.Context, prompt string) (*Answer, error) 
 			// The prompt may have arrived although the answer did not: ask for
 			// the answer again instead of repeating the prompt.
 			a, err = m.post(ctx, path, "Your last reply did not arrive. Send it again.")
-		case api.Status == http.StatusGatewayTimeout, api.Status == http.StatusBadGateway:
-			// Not submitted, or a conversation that may not even have begun.
+		case (api.Status == http.StatusGatewayTimeout || api.Status == http.StatusBadGateway) && !m.elsewhere():
+			// Not submitted, or a conversation that may not even have begun;
+			// with another site free, Switch goes there at once instead.
 			a, err = m.post(ctx, path, prompt)
 		}
 	}
@@ -279,6 +457,7 @@ func (m *Conversation) Ask(ctx context.Context, prompt string) (*Answer, error) 
 		return nil, err
 	}
 	m.begun = true
+	delete(m.fails, m.Driver())
 	return a, nil
 }
 
@@ -297,8 +476,16 @@ func (m *Conversation) settle(chars int) error {
 	// Those passed over stay in the list, behind it.
 	next := append([]Driver{rest[i]}, append(slices.Clone(rest[:i]), rest[i+1:]...)...)
 	m.drivers = append(slices.Clone(m.drivers[:m.at]), next...)
-	m.at--
-	return m.next()
+	m.release()
+	if d := m.drivers[m.at]; d.SingleTab {
+		unlock, err := lockDriver(m.lockDir, d.ID)
+		if err != nil {
+			return m.next("", true)
+		}
+		m.unlock = unlock
+	}
+	m.session, m.begun = sessionID(), false
+	return nil
 }
 
 // follows reports whether a site copes with a prompt that long, as far as
@@ -323,15 +510,28 @@ func (m *Conversation) Restart(ctx context.Context) error {
 	return nil
 }
 
-// Switch moves to the next site when err means that this one is of no use
-// right now; it reports whether there was one.
+// Switch moves to another site when err means that this one is of no use
+// right now, at once: the next of an ordered list, else a random healthy
+// one. The site left is left alone for a while, longer each time it fails in
+// a row. It reports whether there was a site to move to.
 func (m *Conversation) Switch(ctx context.Context, err error) bool {
 	if ctx.Err() != nil || !Unusable(err) {
 		return false
 	}
-	from := m.Driver()
+	from, at := m.Driver(), m.at
+	if api := (*Error)(nil); !errors.As(err, &api) || api.Status != http.StatusRequestEntityTooLarge {
+		m.failed(from) // a message too long says nothing about the site
+	}
 	m.drop(ctx)
-	if m.next() != nil {
+	m.refresh(ctx)
+	if m.next(from, false) != nil {
+		// Stay, for the wait that follows.
+		m.at, m.session, m.begun = at, sessionID(), false
+		if d := m.drivers[at]; d.SingleTab {
+			if unlock, err := lockDriver(m.lockDir, d.ID); err == nil {
+				m.unlock = unlock
+			}
+		}
 		return false
 	}
 	if m.OnSwitch != nil {
@@ -343,6 +543,9 @@ func (m *Conversation) Switch(ctx context.Context, err error) bool {
 // Unusable reports whether err means that a site is of no use right now,
 // while another one may be.
 func Unusable(err error) bool {
+	if errors.Is(err, agent.ErrConfused) {
+		return true // the site does not follow the protocol, another may
+	}
 	var api *Error
 	if !errors.As(err, &api) {
 		return false

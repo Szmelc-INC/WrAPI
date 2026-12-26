@@ -82,7 +82,7 @@ func TestSettle(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := &Conversation{drivers: sites, auto: auto, at: -1}
-		if err := m.next(); err != nil {
+		if err := m.next("", true); err != nil {
 			t.Fatal(err)
 		}
 		if err := m.settle(chars); err != nil {
