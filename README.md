@@ -814,7 +814,7 @@ one](#the-best-site-auto) at the moment.
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
 `cache_dir`, `drivers_dir`, `history` (`on`/`off`), `history_dir`,
 `history_mb`, `hl`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
-`prompts_dir`, `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
+`prompts_dir`, `proxy` and `router`, `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
 `browser` is a Chromium executable to use instead of the one Playwright
@@ -835,7 +835,8 @@ origins, cross-site requests and unknown `Host` names are refused. With
 | `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`, `run`, `system`, `role`, `context` ([prompts](#prompts) of a new conversation). Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
 
 `model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
-list of them, `pool`, `auto`, `auto:TAG` or `chain/NAME`.
+list of them, `pool`, `auto`, `auto:TAG`, `chain/NAME` or `router/MODEL` (see
+[szmelc-router](#szmelc-router-and-silkrouter)).
 
 Web chats have no function calls, so `tools` are emulated: described in the
 prompt, and JSON blocks in the answer become `tool_calls`. Streams with tools
@@ -850,6 +851,50 @@ curl -s http://127.0.0.1:8787/v1/chat/completions -d '{
   "messages": [{"role":"user","content":"What is the capital of Poland?"}]
 }'
 ```
+
+### szmelc-router and SilkRouter
+
+[szmelc-router](https://github.com/Szmelc-INC/szmelc-router) is the API side
+of the same routing layer: free, keyless and local LLM APIs (Groq, Gemini,
+OpenRouter, Ollama, [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi)
+and ~40 more) behind one OpenAI endpoint. The two use each other:
+
+- **WRAPI → router**: the model (or `driver`) `router/MODEL` goes to the
+  router at the `router` setting (default `http://127.0.0.1:8788/v1`, the
+  port szmelc-code runs it on; `off` turns it off). `MODEL` is a route alias
+  (`fast`, `free`, `smart`, `code`, `agent`, `live`, …) or `PROVIDER/MODEL`.
+  `/v1/chat/completions` forwards the request as it is (tools, streaming and
+  usage come from the router); `/v1/ask`, `wrapi ask --driver router/fast`,
+  and the MCP tool `wrapi_ask` get a one-shot answer with `via` (the provider
+  and model that answered), no session (so not `say`, batches, chains or
+  agents yet). `/v1/models` lists the route aliases
+  (cached for 5 minutes). `router_token` is the router's bearer token.
+- **router → WRAPI**: szmelc-router has a provider `wrapi`
+  (`WRAPI_URL`, default `http://127.0.0.1:8787`): `wrapi/auto`,
+  `wrapi/google-ai`, `wrapi/chain/research` and the rest of `/v1/models`.
+- **No loops**: requests carry `X-Szmelc-Hop`. WRAPI refuses (508) and does
+  not list its `router/…` models for a request that came from the router or
+  through WRAPI, and `router/wrapi/…`; the router refuses what already passed
+  it. A `router` setting that points at WRAPI itself is turned off at start.
+
+```sh
+wrapi ask --driver router/fast "Summarize RFC 9110 in one line"
+curl -s http://127.0.0.1:8787/v1/chat/completions -d '{"model":"router/code","messages":[{"role":"user","content":"Go hello world"}]}'
+```
+
+[SilkRouter](https://github.com/Szmelc-INC/SilkRouter) (`px`) keeps scanned,
+ranked proxies and runs a local relay. The `proxy` setting sends the browser
+through it, so that per-IP limits and bot walls of a site meet another
+address:
+
+```sh
+px relay --daemon --best                       # SOCKS5 + HTTP on 127.0.0.1:18080
+WRAPI_PROXY=socks5://127.0.0.1:18080 wrapi serve
+```
+
+Mind what that means: public proxies see the traffic of logged-in sessions,
+and a session whose address keeps changing invites captchas and account
+checks. Use it for sites without a login, or a profile of its own.
 
 ### Native
 

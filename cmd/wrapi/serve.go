@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -87,6 +88,8 @@ func serveCmd(x *cli) error {
 	pool := fs.String("pool", envStr("WRAPI_POOL", server.DefaultPool), "`drivers` that the name \"pool\" stands for, in order of preference")
 	system := fs.String("system", envStr("WRAPI_SYSTEM", prompts.Auto), "system prompt of new conversations: auto, none or prompt `names` (see wrapi prompt list)")
 	keep := fs.String("history", envStr("WRAPI_HISTORY", "on"), "keep every exchange on disk (see wrapi history): on|off")
+	router := fs.String("router", envStr("WRAPI_ROUTER", server.DefaultRouter), "OpenAI base `URL` of the szmelc-router behind the models router/NAME (off: none)")
+	proxy := fs.String("proxy", os.Getenv("WRAPI_PROXY"), "route the browser through this proxy `URL` (http://, socks5://), e.g. a SilkRouter relay")
 	answerCache := fs.Duration("cache", envDur("WRAPI_CACHE", 0), "reuse answers to identical one-shot queries for this `long` (0: never; not the HTTP cache)")
 	if err := x.parse(); err != nil {
 		return err
@@ -145,7 +148,7 @@ func serveCmd(x *cli) error {
 		Profile: name, ProfileDir: dir, WindowMode: *mode, Workspace: *workspace,
 		MiniWidth: *miniW, MiniHeight: *miniH, HL: *hl,
 		DriverDirs: []string{filepath.Join(configDir(), "drivers"), *driversDir}, DefaultDriver: *defaultDriver,
-		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB, IdleTab: *idleTab,
+		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB, IdleTab: *idleTab, Proxy: *proxy,
 	})
 	if err != nil {
 		return fmt.Errorf("engine start: %w", err)
@@ -166,6 +169,10 @@ func serveCmd(x *cli) error {
 			members = append(members, id)
 		}
 	}
+	if isSelf(*router, ln.Addr()) {
+		fmt.Fprintf(os.Stderr, "wrapi: router %s is this server; the models router/NAME are off\n", *router)
+		*router = "off"
+	}
 	// Chains ask this server like any other client.
 	self := &client.Client{Addr: loopbackAddr(ln.Addr()), Token: token}
 	chains := &server.Chains{Library: library(""), Open: opener(self)}
@@ -173,6 +180,7 @@ func serveCmd(x *cli) error {
 		Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains,
 		Prompts: lib, System: *system, History: hist, Cache: *answerCache,
 		ProfileDir: dir, OldHealth: oldHealth(store, name),
+		Router: *router, RouterToken: os.Getenv("WRAPI_ROUTER_TOKEN"),
 	})
 	if err != nil {
 		_ = e.Close()
@@ -223,4 +231,28 @@ func loopbackAddr(a net.Addr) string {
 		return net.JoinHostPort("127.0.0.1", port)
 	}
 	return a.String()
+}
+
+// isSelf reports whether the base URL u points at the listener address a.
+func isSelf(u string, a net.Addr) bool {
+	p, err := url.Parse(u)
+	if err != nil || p.Host == "" {
+		return false
+	}
+	host, port := p.Hostname(), p.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[p.Scheme]
+	}
+	lh, lp, err := net.SplitHostPort(a.String())
+	if err != nil || port != lp {
+		return false
+	}
+	loop := func(h string) bool {
+		if h == "localhost" {
+			return true
+		}
+		ip := net.ParseIP(h)
+		return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+	}
+	return host == lh || (loop(host) && loop(lh))
 }
