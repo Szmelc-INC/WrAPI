@@ -103,7 +103,10 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 	if a.KeyEnv != "" && key == "" {
 		return "", false, fmt.Errorf("%s: %w: set $%s to its API key", spec.Label, ErrLoggedOut, strings.ReplaceAll(a.KeyEnv, "|", " or $"))
 	}
-	stream := onDelta != nil && !a.NoStream
+	// A local GPU model may take a minute to load and longer to write a
+	// whole answer: streamed, its first bytes come long before the response
+	// header timeout.
+	stream := (onDelta != nil || a.GPU) && !a.NoStream
 	fields := map[string]any{}
 	for k, v := range a.Params {
 		fields[k] = v
@@ -137,7 +140,7 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 	if sendsHops(a, base) {
 		req.Header.Set(HopHeader, strings.Join(append(Hops(ctx), HopName), ","))
 	}
-	resp, err := apiClient.Do(req)
+	resp, err := clientFor(a).Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", false, fmt.Errorf("%s: %w", spec.ID, ctx.Err())

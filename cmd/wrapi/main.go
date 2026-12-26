@@ -382,7 +382,7 @@ const defaultAddr = "127.0.0.1:8787"
 var settings = []string{
 	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url", "searxng_url",
 	"history", "history_dir", "history_mb", "hl", "idle_tab", "memory_dir", "mini_height", "mini_width", "mode",
-	"pool", "profile", "profile_dir", "profiles_dir", "prompts_dir", "proxy", "router", "router_token", "system",
+	"pool", "profile", "profile_dir", "profiles_dir", "prompts_dir", "proxy", "refusal_local", "router", "router_token", "system",
 	"timeout", "token", "workspace",
 }
 
@@ -394,7 +394,7 @@ var settingDefaults = map[string]string{
 	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
 	"embed_model": "(the first embedding model Ollama has)", "memory_dir": "(data dir)/memory",
 	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)", "system": prompts.Auto,
-	"router": server.DefaultRouter, "timeout": "1m30s", "workspace": "8",
+	"router": server.DefaultRouter, "timeout": "1m30s", "workspace": "8", "refusal_local": server.DefaultFallback,
 }
 
 // fromFile marks the settings that loadConfig took from the config file.

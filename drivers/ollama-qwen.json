@@ -1,0 +1,13 @@
+{
+  "id": "ollama-qwen",
+  "label": "Ollama Qwen3.8 27B (local GPU)",
+  "timeout_s": 300,
+  "api": {
+    "kind": "openai",
+    "url": "${OLLAMA_URL:-http://127.0.0.1:11434}/v1",
+    "home": "https://ollama.com",
+    "model": "qwen3.8:27b",
+    "concurrency": 1,
+    "gpu": true
+  }
+}

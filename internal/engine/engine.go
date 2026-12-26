@@ -59,6 +59,10 @@ var (
 	// ErrLoop means the request already went through the routing layer a
 	// driver would hand it to (WRAPI -> szmelc-router -> WRAPI …).
 	ErrLoop = errors.New("refusing to loop between Szmelc routing layers")
+	// ErrGPUQuiet means a driver that runs on the local GPU was asked while
+	// the quiet gate is closed (a game runs, or do-not-disturb is on); see
+	// package gpugate. It says nothing about the site.
+	ErrGPUQuiet = errors.New("gpu quiet")
 	// ErrStopped is returned while the browser was stopped on purpose.
 	ErrStopped = errors.New("the browser is stopped (run `wrapi browser start`)")
 )
@@ -98,6 +102,10 @@ type Answer struct {
 	Mode    string   `json:"mode"` // "fresh" or "followup"
 	// Partial is set when the timeout hit while the answer still grew.
 	Partial bool `json:"partial,omitempty"`
+	// Fallback names the driver that answered after the sites asked for had
+	// declined the prompt (Reason: "declined"); "": none.
+	Fallback string `json:"fallback,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // Config controls the engine. Values come from env vars / CLI flags.
@@ -118,6 +126,10 @@ type Config struct {
 	// Proxy routes the browser through one proxy (http://, socks5://…),
 	// e.g. a SilkRouter relay; empty: direct.
 	Proxy string
+	// Refusals makes answers that read as a refusal ("I can't help with
+	// that", package refusal) count as declined on every site, not only
+	// those that match a driver's declined_re.
+	Refusals bool
 }
 
 // Engine owns the browser process, the driver registry and the session

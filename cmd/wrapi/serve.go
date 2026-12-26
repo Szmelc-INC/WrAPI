@@ -91,6 +91,7 @@ func serveCmd(x *cli) error {
 	router := fs.String("router", envStr("WRAPI_ROUTER", server.DefaultRouter), "OpenAI base `URL` of the szmelc-router behind the models router/NAME (off: none)")
 	proxy := fs.String("proxy", os.Getenv("WRAPI_PROXY"), "route the browser through this proxy `URL` (http://, socks5://), e.g. a SilkRouter relay")
 	answerCache := fs.Duration("cache", envDur("WRAPI_CACHE", 0), "reuse answers to identical one-shot queries for this `long` (0: never; not the HTTP cache)")
+	refusalLocal := fs.String("refusal-local", envStr("WRAPI_REFUSAL_LOCAL", server.DefaultFallback), "`driver` that gets a prompt once more when every site asked declined it, while the GPU quiet gate is open (off: none)")
 	redactFlag := fs.Bool("redact", envStr("WRAPI_REDACT", "") == "1", "scrub secrets out of prompts before they reach web AIs (keys, JWTs, .env values, private IPs; reversible in answers)")
 	if err := x.parse(); err != nil {
 		return err
@@ -182,6 +183,7 @@ func serveCmd(x *cli) error {
 		Prompts: lib, System: *system, History: hist, Cache: *answerCache,
 		ProfileDir: dir, OldHealth: oldHealth(store, name),
 		Router: *router, RouterToken: os.Getenv("WRAPI_ROUTER_TOKEN"), Redact: *redactFlag,
+		Fallback: fallbackDriver(*refusalLocal),
 	})
 	if err != nil {
 		_ = e.Close()
@@ -256,4 +258,12 @@ func isSelf(u string, a net.Addr) bool {
 		return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 	}
 	return host == lh || (loop(host) && loop(lh))
+}
+
+// fallbackDriver is the refusal fallback of the -refusal-local setting.
+func fallbackDriver(v string) string {
+	if v = strings.TrimSpace(v); strings.EqualFold(v, "off") || strings.EqualFold(v, "none") {
+		return ""
+	}
+	return v
 }
