@@ -89,6 +89,13 @@ func TestHopLoopGuard(t *testing.T) {
 	if len(hops) != 2 {
 		t.Errorf("a refused request went out: %q", hops)
 	}
+	// A list goes on past the driver that would loop.
+	w := hopRequest(s, "POST", "/v1/ask", `{"prompt":"ping","driver":"szmelc-router,plain","ephemeral":true}`, "szmelc-router")
+	var got struct{ Answer, Driver string }
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	if w.Code != http.StatusOK || got.Driver != "plain" || got.Answer != "pong" {
+		t.Errorf("list past a loop: HTTP %d %s", w.Code, w.Body)
+	}
 
 	// The router does not see the driver that would hand back to it.
 	ids := func(hop string) string {
