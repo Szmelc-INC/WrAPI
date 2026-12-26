@@ -67,11 +67,14 @@ func TestAutoSpec(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"quality":101}`, `{"quality":-1}`, `{"long_quality":101}`, `{"daily":-1}`, `{"good":["cooking"]}`, `{"weak":["cooking"]}`,
-		`{"good":["code"],"weak":["code"]}`,
+		`{"good":["code"],"weak":["code"]}`, `{"loud_cap":true}`, `{"daily":3,"loud_cap":true}`,
 	} {
 		if err := spec(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+	if _, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e","limit_selector":"l","auto":{"daily":3,"loud_cap":true}}`)); err != nil {
+		t.Errorf("loud_cap with limit_selector: %v", err)
 	}
 	if _, err := Parse([]byte(`{"id":"auto","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e"}`)); err == nil {
 		t.Error("the id auto accepted")
@@ -105,6 +108,24 @@ func TestAutoAsDefault(t *testing.T) {
 	for _, id := range []string{"meta-ai", "bsc-alia"} {
 		if s, _ := r.Get(id); s.Auto != nil {
 			t.Errorf("auto may choose %s", id)
+		}
+	}
+}
+
+func TestParseOpenAI(t *testing.T) {
+	ok := `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","key_env":"A_KEY|B_KEY"}}`
+	if _, err := Parse([]byte(ok)); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"literal key": `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","key_env":"sk-or-v1-abc"}}`,
+		"no model":    `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1"}}`,
+		"own field":   `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","params":{"stream":true}}}`,
+		"top_k":       `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","top_k":3}}`,
+		"bad kind":    `{"id":"x","label":"X","api":{"kind":"grpc","url":"https://a/v1","model":"m"}}`,
+	} {
+		if _, err := Parse([]byte(body)); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

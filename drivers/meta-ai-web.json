@@ -1,0 +1,26 @@
+{
+  "id": "meta-ai-web",
+  "label": "Meta AI · Muse Spark (meta.ai)",
+  "login_url": "https://www.meta.ai/",
+  "login_hint": "meta.ai shows Meta's AI terms first, and WRAPI does not accept terms for you: `wrapi login meta-ai-web` opens the page (`wrapi window visible` shows it), read them and click Continue once. Logging in with a Facebook, Instagram or Meta account there is optional (kept history, Thinking mode, higher limits). The profile keeps both.",
+  "logged_out_selector": "[role=\"dialog\"][data-state=\"open\"] a[href*=\"ai-terms\"], [role=\"dialog\"][data-state=\"open\"] a[href*=\"/legal/ai\"]",
+  "blocked_on_url": "/checkpoint/",
+  "start": {
+    "strategy": "input",
+    "url": "https://www.meta.ai/",
+    "wait_selector": "input[aria-label=\"Ask Meta AI\" i], textarea[aria-label^=\"Ask Meta AI\" i], [contenteditable=\"true\"][aria-label^=\"Ask Meta AI\" i], textarea[placeholder^=\"Ask Meta AI\" i], textarea[placeholder^=\"Ask anything\" i]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "input[aria-label=\"Ask Meta AI\" i], textarea[aria-label^=\"Ask Meta AI\" i], [contenteditable=\"true\"][aria-label^=\"Ask Meta AI\" i], textarea[placeholder^=\"Ask Meta AI\" i], textarea[placeholder^=\"Ask anything\" i]",
+    "input_mode": "insert",
+    "send_button": "button[aria-label=\"Send\"]",
+    "focus_click": true
+  },
+  "guard_js": "() => /(^|\\.)meta\\.ai$/.test(location.hostname) && !document.querySelector('[role=\"dialog\"][data-state=\"open\"] a[href*=\"ai-terms\"]')",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"], [data-message-author=\\\"user\\\"], [data-message-author-role=\\\"user\\\"], [data-role=\\\"user\\\"]\", \"ai\": \"[data-testid=\\\"assistant-message\\\"], [data-message-author=\\\"assistant\\\"], [data-message-author-role=\\\"assistant\\\"], [data-role=\\\"assistant\\\"]\", \"skip\": \"button, [role=\\\"button\\\"], svg, [aria-hidden=\\\"true\\\"]\", \"busy\": \"button[aria-label=\\\"Stop\\\" i], button[aria-label^=\\\"Stop generating\\\" i], button[aria-label^=\\\"Stop response\\\" i]\", \"sources\": \"[data-testid=\\\"assistant-message\\\"] a[href^=\\\"http\\\"], [data-message-author=\\\"assistant\\\"] a[href^=\\\"http\\\"], [data-message-author-role=\\\"assistant\\\"] a[href^=\\\"http\\\"], [data-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => { const o = {\"user\": \"[data-testid=\\\"user-message\\\"], [data-message-author=\\\"user\\\"], [data-message-author-role=\\\"user\\\"], [data-role=\\\"user\\\"]\", \"ai\": \"[data-testid=\\\"assistant-message\\\"], [data-message-author=\\\"assistant\\\"], [data-message-author-role=\\\"assistant\\\"], [data-role=\\\"assistant\\\"]\", \"skip\": \"button, [role=\\\"button\\\"], svg, [aria-hidden=\\\"true\\\"]\", \"busy\": \"button[aria-label=\\\"Stop\\\" i], button[aria-label^=\\\"Stop generating\\\" i], button[aria-label^=\\\"Stop response\\\" i]\", \"sources\": \"[data-testid=\\\"assistant-message\\\"] a[href^=\\\"http\\\"], [data-message-author=\\\"assistant\\\"] a[href^=\\\"http\\\"], [data-message-author-role=\\\"assistant\\\"] a[href^=\\\"http\\\"], [data-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"}; const r = chat(o); const users = [...document.querySelectorAll(o.user)]; const last = users[users.length - 1]; const imgs = []; if (last) for (const el of document.querySelectorAll(o.ai)) { if (!(last.compareDocumentPosition(el) & 4)) continue; for (const i of el.querySelectorAll('img[src^=\"https://\"]')) { if (Math.max(i.naturalWidth, i.width) >= 128 && !imgs.includes(i.src)) imgs.push(i.src); } } if (imgs.length) r.answer = (r.answer + '\\n\\n' + imgs.map((s, k) => '![image ' + (k + 1) + '](' + s + ')').join('\\n')).trim(); return r; }",
+  "cleanup": {
+    "strip_suffix_contains": "Meta AI can make mistakes"
+  }
+}

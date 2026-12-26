@@ -1,0 +1,24 @@
+{
+  "id": "claude",
+  "label": "claude.ai",
+  "login_url": "https://claude.ai/login",
+  "login_hint": "Sign in to claude.ai (Google, Apple or e-mail; a new account wants a phone number).",
+  "logged_out_selector": "[data-testid=\"login-with-google\"]",
+  "limit_selector": ":text-matches(\"(out of|reached your) (free )?(messages|usage limit)\", \"i\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://claude.ai/new",
+    "wait_selector": "div[contenteditable=\"true\"].ProseMirror",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "div[contenteditable=\"true\"].ProseMirror",
+    "input_mode": "insert",
+    "send_button": "button[aria-label=\"Send message\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \".font-claude-response, .font-claude-message\", \"skip\": \"[data-testid*=\\\"thinking\\\" i]\", \"busy\": \"button[aria-label=\\\"Stop response\\\"], [data-is-streaming=\\\"true\\\"]\", \"done\": \"[data-is-streaming=\\\"false\\\"]\", \"sources\": \".font-claude-response a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \".font-claude-response, .font-claude-message\", \"skip\": \"[data-testid*=\\\"thinking\\\" i]\", \"busy\": \"button[aria-label=\\\"Stop response\\\"], [data-is-streaming=\\\"true\\\"]\", \"done\": \"[data-is-streaming=\\\"false\\\"]\", \"sources\": \".font-claude-response a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

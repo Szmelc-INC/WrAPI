@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"wrapi/internal/engine"
 )
 
 // Models "router/<model>" are answered by a szmelc-router
@@ -25,8 +27,8 @@ const (
 	// default port, 8787, is WRAPI's).
 	DefaultRouter = "http://127.0.0.1:8788/v1"
 	// HopHeader names the Szmelc routing layers a request went through.
-	HopHeader  = "X-Szmelc-Hop"
-	hopName    = "wrapi"
+	HopHeader  = engine.HopHeader
+	hopName    = engine.HopName
 	routerName = "szmelc-router"
 )
 

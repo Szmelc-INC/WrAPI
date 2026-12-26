@@ -56,6 +56,9 @@ var (
 	ErrChatFull = errors.New("the conversation is too long to go on")
 	// ErrBadMode marks unknown window modes.
 	ErrBadMode = errors.New("invalid mode")
+	// ErrLoop means the request already went through the routing layer a
+	// driver would hand it to (WRAPI -> szmelc-router -> WRAPI …).
+	ErrLoop = errors.New("refusing to loop between Szmelc routing layers")
 	// ErrStopped is returned while the browser was stopped on purpose.
 	ErrStopped = errors.New("the browser is stopped (run `wrapi browser start`)")
 )

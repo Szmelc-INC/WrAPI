@@ -1,0 +1,23 @@
+{
+  "id": "poe",
+  "label": "Poe",
+  "login_url": "https://poe.com/login",
+  "login_hint": "Log in to Poe (Google, Apple, e-mail or phone); free daily points, many bots.",
+  "logged_out_selector": "button:has-text(\"Continue with Google\"), button:has-text(\"Use phone\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://poe.com/",
+    "wait_selector": "textarea[class*=\"GrowingTextArea\"], textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea[class*=\"GrowingTextArea\"], textarea",
+    "input_mode": "fill",
+    "send_button": "button[data-button-send=\"true\"]:not([disabled]), button[aria-label=\"Send message\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[class*=\\\"rightSideMessageBubble\\\"]\", \"ai\": \"[class*=\\\"leftSideMessageBubble\\\"] [class*=\\\"Markdown_markdownContainer\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[class*=\\\"leftSideMessageBubble\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[class*=\\\"rightSideMessageBubble\\\"]\", \"ai\": \"[class*=\\\"leftSideMessageBubble\\\"] [class*=\\\"Markdown_markdownContainer\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[class*=\\\"leftSideMessageBubble\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

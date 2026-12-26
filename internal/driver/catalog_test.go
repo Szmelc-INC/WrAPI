@@ -13,7 +13,9 @@ func TestCatalog(t *testing.T) {
 	perStatus := map[string]int{}
 	for _, e := range es {
 		perStatus[e.Status]++
-		if e.Status == "live" && e.Needs != "" && e.Category != "account" {
+		// Account sites need a login and keyed API sites a key; a live
+		// guest site needs nothing.
+		if e.Status == "live" && e.Needs != "" && e.Category == "guest" {
 			t.Errorf("%s: a live %s site should not need anything, got %q", e.ID, e.Category, e.Needs)
 		}
 	}

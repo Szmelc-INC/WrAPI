@@ -1,0 +1,12 @@
+{
+  "id": "groq-api",
+  "label": "Groq API",
+  "api": {
+    "kind": "openai",
+    "url": "https://api.groq.com/openai/v1",
+    "home": "https://groq.com",
+    "model": "openai/gpt-oss-120b",
+    "key_env": "GROQ_API_KEY",
+    "concurrency": 4
+  }
+}

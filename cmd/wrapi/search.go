@@ -18,7 +18,7 @@ var engineKindColor = map[string]string{"keyless": cAccB, "keyed": cYou, "selfho
 const wrapiEngine = "wrapi"
 
 func searchCmd(x *cli) error {
-	engines := x.fs.String("engines", "", "engines to ask, comma-separated (see `wrapi search engines`); default: every keyless one")
+	engines := x.fs.String("engines", "", "engines or `groups` to ask, comma-separated (default, code, papers, books, places, archive, all; see `wrapi search engines`)")
 	k := x.fs.Int("k", 8, "hits per `engine`")
 	max := x.fs.Int("max", 20000, "fetch: the most `characters` to return")
 	drv := x.fs.String("driver", "", wrapiEngine+" engine: the `driver` (site) to ask; a list, pool or auto")
@@ -88,24 +88,32 @@ func (x *cli) searchEngines() error {
 	}
 	rows = append(rows, []string{paint(engineKindColor[wrapiEngine], wrapiEngine), paint(cDim, "web AI"), paint(cDim, "—"), "a web AI asked through WRAPI's drivers (Google AI Mode, …): it searches for you; the slowest, the most flexible"})
 	table(os.Stdout, []string{"ENGINE", "KIND", "NEEDS", "WHAT IT IS GOOD AT"}, rows)
-	fmt.Println(paint(cDim, "✓ the key is set; `wrapi search QUERY -engines a,b` asks these; without -engines every keyless one is asked at once"))
+	var groups [][]string
+	for _, g := range websearch.Groups {
+		engines := strings.Join(g.Engines, ", ")
+		if g.Engines == nil {
+			engines = "every keyless one"
+		}
+		groups = append(groups, []string{paint(cAccB, g.Name), g.About, paint(cDim, engines)})
+	}
+	table(os.Stdout, []string{"GROUP", "FOR", "ENGINES"}, groups)
+	fmt.Println(paint(cDim, "✓ the key is set; `wrapi search QUERY -engines a,b` asks these, a group name stands for its engines; without -engines the default group is asked at once"))
 	return nil
 }
 
 func (x *cli) searchWeb(query string, engines []string, k int, drv string, timeout int) error {
 	ctx := context.Background()
+	byWrapi := contains(engines, wrapiEngine)
+	var ids []string
 	for _, id := range engines {
 		if id != wrapiEngine {
-			if _, ok := websearch.Find(id); !ok {
-				return usageError(fmt.Sprintf("unknown engine %q (see `wrapi search engines`)", id))
-			}
+			ids = append(ids, id)
 		}
 	}
-	byWrapi := contains(engines, wrapiEngine)
-	var plain []string
-	for _, id := range engines {
-		if id != wrapiEngine {
-			plain = append(plain, id)
+	plain := websearch.ExpandGroups(ids)
+	for _, id := range plain {
+		if _, ok := websearch.Find(id); !ok {
+			return usageError(fmt.Sprintf("unknown engine %q (see `wrapi search engines`)", id))
 		}
 	}
 	found, failures, err := websearch.Search(ctx, query, websearch.Options{Engines: plain, K: k})
