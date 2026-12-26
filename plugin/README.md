@@ -22,6 +22,8 @@ from [INSTALL-AGENT.md](../INSTALL-AGENT.md).
 | `chains/` | the bundled chain templates, compiled into the binary as well |
 
 The skills are compiled into the binary too: `wrapi harness add codex` (or
-grok, qwen) copies them for harnesses without plugins.
+grok, qwen) copies them for harnesses without plugins. Those copies follow the binary:
+every `wrapi mcp` start (each harness session) rewrites the ones that differ,
+and `wrapi harness sync` does it by hand; `wrapi doctor` warns about stale ones.
 
 Do not also run `wrapi harness add claude`: the tools would be there twice.

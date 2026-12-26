@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -39,6 +40,11 @@ func mcpCmd(x *cli) error {
 	}
 	if *write && *dir == "" {
 		return usageError("--write needs -C DIRECTORY")
+	}
+	// A harness starts `wrapi mcp` with every session: the skills it copied
+	// once follow this binary from then on (they load at the next session).
+	if os.Getenv("WRAPI_NO_SKILL_SYNC") == "" {
+		_, _ = syncAllSkills()
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -354,7 +360,7 @@ var harnesses = []harness{
 	{"openclaw", "openclaw", []string{"mcp", "set", "wrapi", `{"command":"BIN","args":["mcp"]}`}, []string{"mcp", "unset", "wrapi"}, ""},
 }
 
-var harnessVerbs = []string{"list", "add", "remove", "show"}
+var harnessVerbs = []string{"list", "add", "remove", "sync", "show"}
 
 func (h harness) command(args []string) []string {
 	exe, err := os.Executable()
@@ -381,6 +387,32 @@ func (h harness) skillDir() string {
 // harness's other skills and can be removed again.
 const skillPrefix = "wrapi-"
 
+// skillCopies maps each copy installSkills writes (dir/wrapi-NAME/SKILL.md)
+// to its text: the bundled skill, renamed so that it stays apart from the
+// harness's other skills, with its references to its siblings renamed too.
+func skillCopies(dir string) (map[string]string, error) {
+	skills := plugin.Skills()
+	names, err := fs.Glob(skills, "*/SKILL.md")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, n := range names {
+		b, err := fs.ReadFile(skills, n)
+		if err != nil {
+			return nil, err
+		}
+		base := path.Dir(n)
+		text := strings.Replace(string(b), "\nname: "+base+"\n", "\nname: "+skillPrefix+base+"\n", 1)
+		for _, other := range names {
+			o := path.Dir(other)
+			text = strings.ReplaceAll(text, "skill `"+o+"`", "skill `"+skillPrefix+o+"`")
+		}
+		out[filepath.Join(dir, skillPrefix+base, "SKILL.md")] = text
+	}
+	return out, nil
+}
+
 // installSkills copies the bundled skills into the harness's skill
 // directory, as wrapi-NAME. A harness whose home directory is missing is
 // left alone.
@@ -392,31 +424,81 @@ func (h harness) installSkills() ([]string, error) {
 	if _, err := os.Stat(filepath.Dir(dir)); err != nil {
 		return nil, nil
 	}
-	skills := plugin.Skills()
-	names, err := fs.Glob(skills, "*/SKILL.md")
+	copies, err := skillCopies(dir)
 	if err != nil {
 		return nil, err
 	}
 	var done []string
-	for _, n := range names {
-		b, err := fs.ReadFile(skills, n)
-		if err != nil {
-			return done, err
-		}
-		base := path.Dir(n)
-		text := strings.Replace(string(b), "\nname: "+base+"\n", "\nname: "+skillPrefix+base+"\n", 1)
-		for _, other := range names {
-			o := path.Dir(other)
-			text = strings.ReplaceAll(text, "skill `"+o+"`", "skill `"+skillPrefix+o+"`")
-		}
-		dst := filepath.Join(dir, skillPrefix+base, "SKILL.md")
+	for _, dst := range slices.Sorted(maps.Keys(copies)) {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return done, err
 		}
-		if err := os.WriteFile(dst, []byte(text), 0o644); err != nil {
+		if err := os.WriteFile(dst, []byte(copies[dst]), 0o644); err != nil {
 			return done, err
 		}
 		done = append(done, dst)
+	}
+	return done, nil
+}
+
+// hasSkills tells whether `harness add` copied the skills into h once
+// (any wrapi-NAME copy is there).
+func (h harness) hasSkills() bool {
+	dir := h.skillDir()
+	if dir == "" {
+		return false
+	}
+	copies, err := skillCopies(dir)
+	if err != nil {
+		return false
+	}
+	for dst := range copies {
+		if _, err := os.Stat(dst); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// staleSkills lists the copies in h that differ from the bundled skills or
+// are missing, but only for a harness that has the skills at all: a
+// harness added with --no-skills stays without them.
+func (h harness) staleSkills() ([]string, error) {
+	if !h.hasSkills() {
+		return nil, nil
+	}
+	copies, err := skillCopies(h.skillDir())
+	if err != nil {
+		return nil, err
+	}
+	var stale []string
+	for _, dst := range slices.Sorted(maps.Keys(copies)) {
+		if b, err := os.ReadFile(dst); err != nil || string(b) != copies[dst] {
+			stale = append(stale, dst)
+		}
+	}
+	return stale, nil
+}
+
+// syncSkills brings the copies in h up to the bundled skills of this
+// binary, after an upgrade, and returns the files it rewrote.
+func (h harness) syncSkills() ([]string, error) {
+	stale, err := h.staleSkills()
+	if err != nil || len(stale) == 0 {
+		return nil, err
+	}
+	return h.installSkills()
+}
+
+// syncAllSkills runs syncSkills over every known harness.
+func syncAllSkills() ([]string, error) {
+	var done []string
+	for _, h := range harnesses {
+		files, err := h.syncSkills()
+		done = append(done, files...)
+		if err != nil {
+			return done, fmt.Errorf("%s: %w", h.name, err)
+		}
 	}
 	return done, nil
 }
@@ -454,6 +536,16 @@ func harnessCmd(x *cli) error {
 	switch verb := orDefault(x.arg(0), "list"); verb {
 	case "list":
 		return x.harnessList()
+	case "sync":
+		files, err := syncAllSkills()
+		text := "skills up to date"
+		if len(files) > 0 {
+			text = "skill sync: " + strings.Join(files, "\nskill sync: ")
+		}
+		if err != nil {
+			return fmt.Errorf("skills: %w", err)
+		}
+		return x.done(map[string]any{"action": "sync", "skills": files}, text)
 	case "show":
 		exe, _ := os.Executable()
 		return printJSON(map[string]any{"mcpServers": map[string]any{"wrapi": map[string]any{"command": orDefault(exe, "wrapi"), "args": []string{"mcp"}}}})

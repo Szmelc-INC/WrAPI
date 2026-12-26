@@ -101,7 +101,7 @@ func commands() []command {
 		{gService, "is-active", "", "print the wrapi.service state", systemdCmd, nil, false},
 
 		{gLink, "mcp", "", "serve the web AIs to an agent harness (MCP over stdio)", mcpCmd, nil, false},
-		{gLink, "harness", "[VERB] [NAME]", "connect agent harnesses (Claude Code, Codex, …): list | add | remove | show", harnessCmd, harnessVerbs, false},
+		{gLink, "harness", "[VERB] [NAME]", "connect agent harnesses (Claude Code, Codex, …): list | add | remove | sync | show", harnessCmd, harnessVerbs, false},
 
 		{gOther, "config", "", "print the settings in effect and where the config file is", configCmd, nil, false},
 		{gOther, "completion", "SHELL", "print the completion script: bash | zsh | fish", completionCmd, shells, false},

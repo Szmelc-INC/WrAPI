@@ -104,7 +104,7 @@ func doctorCmd(x *cli) error {
 		add("bubblewrap", "ok", "agent commands are sandboxed", "")
 	}
 
-	var found, connected []string
+	var found, connected, staleIn []string
 	for _, h := range harnesses {
 		if _, err := exec.LookPath(h.bin); err != nil {
 			continue
@@ -115,6 +115,9 @@ func doctorCmd(x *cli) error {
 			if _, err := os.Stat(filepath.Join(dir, skillPrefix+"delegate", "SKILL.md")); err == nil {
 				how = strings.TrimPrefix(how+", skills", ", ")
 			}
+		}
+		if stale, _ := h.staleSkills(); len(stale) > 0 {
+			staleIn = append(staleIn, h.name)
 		}
 		if how != "" {
 			connected = append(connected, h.name+" ("+how+")")
@@ -128,6 +131,9 @@ func doctorCmd(x *cli) error {
 			"claude plugin install wrapi@wrapi, or wrapi harness add NAME")
 	default:
 		add("harnesses", "ok", "connected: "+strings.Join(connected, ", ")+"; found: "+strings.Join(found, ", "), "")
+	}
+	if len(staleIn) > 0 {
+		add("skills", "warn", "copies differ from this binary's in "+strings.Join(staleIn, ", "), "wrapi harness sync")
 	}
 
 	failed := 0
