@@ -43,6 +43,7 @@ const (
 	gSessions = "Conversations"
 	gProfiles = "Profiles & cache"
 	gBrowser  = "Browser"
+	gAgents   = "Agents"
 	gCloud    = "Cloud"
 	gService  = "Service"
 	gLink     = "Integration"
@@ -82,6 +83,7 @@ func commands() []command {
 		{gBrowser, "browser", "[VERB]", "status | start | stop | restart the browser", browserCmd, browserVerbs, false},
 		{gBrowser, "window", "[MODE]", "show or change where the browser lives: virtual | workspace | mini | visible", windowCmd, windowModes, false},
 
+		{gAgents, "agents", "[VERB] [ID]", "every AI agent harness, categorized and summarized, WRAPI connected to each: list | show | categories | add | remove", agentsCmd, agentsVerbs, false},
 		{gCloud, "cloud", "[VERB]", "free cloud, compute and hosting: providers | show ID | tunnel [PORT]", cloudCmd, cloudVerbs, false},
 
 		{gService, "daemon", "[VERB]", "run the server in the background: start | stop | status | logs | enable …", daemonCmd, daemonVerbs, false},
@@ -315,6 +317,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "cloud" {
 		cloudHelp(w)
+	}
+	if x.cmd.name == "agents" {
+		agentsHelp(w)
 	}
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Flags"))
 	var rows [][]string

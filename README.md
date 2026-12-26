@@ -75,6 +75,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
 | `wrapi mcp`        | MCP server for agent harnesses, see [Harnesses](#harnesses) |
 | `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others (MCP server and skills) |
+| `wrapi agents [VERB]` | every AI agent harness, categorized and summarized: `list`, `show ID`, `categories`, `add ID`, `remove ID`, see [Agents](#agents) |
 | `wrapi doctor`     | check the installation from the binary to a live answer (`--live`), with the fix for each failed check |
 | `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
 | `wrapi config`     | print every setting in effect and where it comes from: env, file or default |
@@ -542,6 +543,43 @@ goes for chains. The `save` options write into `-root DIR` (or
 Harnesses that take an OpenAI endpoint can also use `http://127.0.0.1:8787/v1`
 directly, function calls included. Sites limit the length of a message, so
 this suits clients with short system prompts only.
+
+## Agents
+
+`wrapi agents` is the catalog of AI agent harnesses — the terminal agents,
+the editor agents, the hosted ones, the frameworks to build agents with, and
+the early autonomous ones — each with a plain sentence on what it is, what it
+costs, which models it takes, an honest verdict, and how WRAPI connects to it.
+Colored by category, like `wrapi cloud`:
+
+```bash
+wrapi agents                        # the living ones; -all adds the dead
+wrapi agents -category terminal     # editor | cloud | framework | legacy
+wrapi agents -price open            # free | paid
+wrapi agents -mcp file              # harness | command | manual | none
+wrapi agents show aider             # everything known, and how to connect
+wrapi agents categories             # what the values mean
+```
+
+`✓` marks an agent installed on this machine. `add` connects WRAPI the way
+the agent wants it, and `remove` undoes it:
+
+| mcp | what `add ID` does |
+|---|---|
+| `harness` | runs the agent's own `mcp add` (the same command as `wrapi harness add`) and copies the skills |
+| `command` | the same, for an agent whose command comes from the catalog |
+| `file` | writes the server into the agent's JSON config (`~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`, …), keeping a `.bak` copy |
+| `manual` | prints where and what to add, with the JSON to paste |
+| `none` | refuses: no MCP. An agent that takes a custom model endpoint can still run on WRAPI's web AIs; `show ID` says how |
+
+```bash
+wrapi agents add cursor            # into ~/.cursor/mcp.json
+wrapi agents add goose             # prints what to do by hand
+wrapi agents add aider             # "no MCP support … can still run on WRAPI: aider --openai-api-base …"
+```
+
+The facts are a snapshot: prices, commands and config paths change, and each
+entry links to the agent's own page.
 
 ## Delegation
 
