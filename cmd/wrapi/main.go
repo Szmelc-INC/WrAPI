@@ -68,6 +68,7 @@ func commands() []command {
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "[VERB] TASK…", "let the AI work on a directory: read, edit and run things, for as long as it takes (see `wrapi agent --help`)", agentCmd, agentVerbs, true},
 		{gTalk, "prompt", "[VERB] …", "system, role, context, task and soul prompts: list | show | compose | new | path | check | install (see `wrapi prompt --help`)", promptCmd, promptVerbs, false},
+		{gTalk, "memory", "[VERB] …", "notes as Markdown, found by key words, meaning and SQL: add | search | ls | show ID | rm ID | stats | sql | reindex | path (see `wrapi memory --help`)", memoryCmd, memoryVerbs, true},
 		{gTalk, "fn", "[VERB] …", "functions, our own tools in any language that agents call as @fn: list | show | test NAME ARGS | path | check", fnCmd, fnVerbs, false},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
@@ -223,6 +224,16 @@ func (x *cli) parse() error {
 			break
 		}
 		if x.cmd.literal {
+			// A verb comes first, and the flags may follow it before the
+			// text: `wrapi memory add -title X "text"`.
+			if len(x.args) == 0 && contains(x.cmd.words, rest[0]) {
+				x.args = append(x.args, rest[0])
+				rest = rest[1:]
+				if len(rest) == 0 {
+					break
+				}
+				continue
+			}
 			i := x.trailingFlags(rest)
 			x.args = append(x.args, rest[:i]...)
 			rest = rest[i:]
@@ -324,6 +335,9 @@ func (x *cli) help() {
 	if x.cmd.name == "prompt" {
 		promptHelp(w)
 	}
+	if x.cmd.name == "memory" {
+		memoryHelp(w)
+	}
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Flags"))
 	var rows [][]string
 	x.fs.VisitAll(func(f *flag.Flag) {
@@ -365,9 +379,10 @@ const defaultAddr = "127.0.0.1:8787"
 // settings are the config file keys; each is also an environment variable
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
-	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "history", "history_dir",
-	"history_mb", "hl", "idle_tab", "mini_height", "mini_width", "mode", "pool", "profile", "profile_dir",
-	"profiles_dir", "prompts_dir", "proxy", "router", "router_token", "system", "timeout", "token", "workspace",
+	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url",
+	"history", "history_dir", "history_mb", "hl", "idle_tab", "memory_dir", "mini_height", "mini_width", "mode",
+	"pool", "profile", "profile_dir", "profiles_dir", "prompts_dir", "proxy", "router", "router_token", "system",
+	"timeout", "token", "workspace",
 }
 
 // settingDefaults are what `wrapi serve` uses for unset settings; keep them
@@ -376,6 +391,7 @@ var settingDefaults = map[string]string{
 	"addr": defaultAddr, "cache": "0 (off)", "cache_mb": "0 (Chromium decides)", "driver": driver.DefaultID,
 	"history": "on", "history_dir": "(data dir)/history", "history_mb": fmt.Sprint(defaultHistoryMB),
 	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
+	"embed_model": "(the first embedding model Ollama has)", "memory_dir": "(data dir)/memory",
 	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)", "system": prompts.Auto,
 	"router": server.DefaultRouter, "timeout": "1m30s", "workspace": "8",
 }

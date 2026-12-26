@@ -42,6 +42,9 @@ const (
 // listHistory lists the ids of recent conversations in the history.
 const listHistory = `wrapi history list --no-color -n 200 2>/dev/null | awk 'NR>1 { print $1 }'`
 
+// listMemory lists the ids of notes for `wrapi memory show` and `rm`.
+const listMemory = `wrapi memory ls --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
+
 // listPrompts lists the names of prompts for `wrapi prompt show`.
 const listPrompts = `wrapi prompt list --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
 
@@ -82,6 +85,7 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = agent ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(agentRunVerbs, "|"), listAgents)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = prompt ] && [ \"${COMP_WORDS[2]}\" = show ]; then\n    words=$(%s)\n", listPrompts)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = prompt ] && [ \"${COMP_WORDS[2]}\" = install ]; then\n    words=\"%s\"\n", packNames)
+		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = memory ] && { [ \"${COMP_WORDS[2]}\" = show ] || [ \"${COMP_WORDS[2]}\" = rm ]; }; then\n    words=$(%s)\n", listMemory)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = fn ]; then\n    case ${COMP_WORDS[2]} in\n      show|test) words=$(%s) ;;\n    esac\n", listFunctions)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -ge 3 ] && [ \"${COMP_WORDS[1]}\" = history ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n    esac\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 2 ]; then\n    case ${COMP_WORDS[1]} in\n      help) words=\"%s\" ;;\n", strings.Join(names, " "))
@@ -109,6 +113,7 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == agent && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(agentRunVerbs, "|"), listAgents)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == prompt && $words[3] == show ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listPrompts)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == prompt && $words[3] == install ]]; then\n    compadd -- %s\n    return\n  fi\n", packNames)
+		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == memory && $words[3] == (show|rm) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listMemory)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == fn && $words[3] == (show|test) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listFunctions)
 		fmt.Fprintf(&b, "  if (( CURRENT >= 4 )) && [[ $words[2] == history && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		b.WriteString("  if (( CURRENT == 3 )); then\n    case $words[2] in\n")
@@ -135,6 +140,8 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "function __wrapi_prompts\n  %s\nend\n", listPrompts)
 		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from prompt; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show' -f -a '(__wrapi_prompts)'\n")
 		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from prompt; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from install' -f -a '%s'\n", packNames)
+		fmt.Fprintf(&b, "function __wrapi_memory\n  %s\nend\n", listMemory)
+		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from memory; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show rm' -f -a '(__wrapi_memory)'\n")
 		fmt.Fprintf(&b, "function __wrapi_functions\n  %s\nend\n", listFunctions)
 		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from fn; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show test' -f -a '(__wrapi_functions)'\n")
 		fmt.Fprintf(&b, "function __wrapi_history\n  %s\nend\n", listHistory)
