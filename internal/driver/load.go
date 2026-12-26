@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -97,7 +98,11 @@ func Parse(b []byte) (*Spec, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, err
 	}
-	if s.ID == "" || s.Label == "" || s.Start.URL == "" || s.Start.WaitSelector == "" ||
+	if s.API != nil {
+		if err := parseAPI(&s); err != nil {
+			return nil, err
+		}
+	} else if s.ID == "" || s.Label == "" || s.Start.URL == "" || s.Start.WaitSelector == "" ||
 		s.StateJS == "" || s.ExtractJS == "" {
 		return nil, errors.New("fields id, label, start.url, start.wait_selector, state_js, extract_js are required")
 	}
@@ -118,7 +123,7 @@ func Parse(b []byte) (*Spec, error) {
 	default:
 		return nil, fmt.Errorf("followup.input_mode %q (want fill, type or insert)", s.Followup.InputMode)
 	}
-	if s.Start.Strategy == "input" && s.Followup.InputSelector == "" {
+	if s.API == nil && s.Start.Strategy == "input" && s.Followup.InputSelector == "" {
 		return nil, errors.New("followup.input_selector is required with the input strategy")
 	}
 	if s.Start.Reload && s.Start.Strategy != "input" {
@@ -202,6 +207,9 @@ func (r *Registry) List() []map[string]any {
 		if s.Auto != nil {
 			d["auto"] = s.Auto
 		}
+		if s.API != nil {
+			d["api"] = s.API.Kind
+		}
 		out = append(out, d)
 	}
 	return out
@@ -213,3 +221,24 @@ func (r *Registry) Choice() string { return r.choice }
 
 // Default returns the default spec.
 func (r *Registry) Default() *Spec { return r.byID[r.defaultID] }
+
+// parseAPI checks the api block of a driver and fills in its defaults.
+func parseAPI(s *Spec) error {
+	a := s.API
+	if s.ID == "" || s.Label == "" || a.URL == "" {
+		return errors.New("fields id, label, api.url are required")
+	}
+	if !slices.Contains(APIKinds, a.Kind) {
+		return fmt.Errorf("api.kind %q (want one of %s)", a.Kind, strings.Join(APIKinds, ", "))
+	}
+	if s.Start.Strategy != "" || s.StateJS != "" || s.ExtractJS != "" {
+		return errors.New("an api driver takes no start, state_js or extract_js")
+	}
+	if a.Concurrency <= 0 {
+		a.Concurrency = 4
+	}
+	if a.Home == "" {
+		a.Home = a.URL
+	}
+	return nil
+}

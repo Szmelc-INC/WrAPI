@@ -55,10 +55,40 @@ type CleanupSpec struct {
 	StripSuffixContains string `json:"strip_suffix_contains,omitempty"`
 }
 
+// APIKinds are the wire protocols an api driver can speak.
+var APIKinds = []string{"jimmy"}
+
+// APISpec makes a driver talk to a plain HTTP chat API instead of a web
+// page: no browser, no selectors. The engine keeps the conversation and
+// sends all of it with every prompt.
+type APISpec struct {
+	// Kind names the wire protocol. "jimmy": POST {messages, chatOptions}
+	// and read back plain text with a trailing <|stats|>…<|/stats|> block.
+	Kind string `json:"kind"`
+	// URL is the endpoint the prompts go to.
+	URL string `json:"url"`
+	// Home is the page people know the AI by; it goes into answers as
+	// their URL.
+	Home string `json:"home,omitempty"`
+	// Model is the model the API should use.
+	Model        string `json:"model,omitempty"`
+	SystemPrompt string `json:"system_prompt,omitempty"`
+	TopK         int    `json:"top_k,omitempty"`
+	// Concurrency is how many requests may be out at once over all
+	// sessions of the driver (default 4): free APIs are shared.
+	Concurrency int `json:"concurrency,omitempty"`
+	// Headers go with every request (origin, referer, user agent).
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
 // Spec is one complete site driver.
 type Spec struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+
+	// API, when set, replaces the browser: the fields that describe a web
+	// page (start, followup selectors, the scripts) are not used.
+	API *APISpec `json:"api,omitempty"`
 
 	Start        StartSpec    `json:"start"`
 	Followup     FollowupSpec `json:"followup"`
