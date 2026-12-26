@@ -625,7 +625,7 @@ keep the default site.
 | `chatgpt` | 89 | 87 | 50 | code, reasoning, long | |
 | `google-ai` | 88 | 40 | | search, fast, bulk | code (declines it) |
 | `mercury` | 88 | 94 | | code, long, bulk | search (no fresh knowledge) |
-| `lumo` | 89 | 10 | | | long (empty answers) |
+| `lumo` | 89 | 80 | | | |
 | `deepai` | 88 | 88 | 100 | long | reasoning (wrong arithmetic) |
 | `ecosia` | 86 | 20 | | | reasoning, long |
 | `brave` | 78 | 62 | 25 | search | |
@@ -641,8 +641,13 @@ keep the default site.
 and are never chosen. The numbers are a starting point, not a verdict. They
 come from two measurements: short prompts from a benchmark of 7 tasks on each
 of 16 sites (2026-12-12), long prompts and most daily caps from a single night
-of work with 1558 answers (December 2026). The caps are WRAPI's own, set below
-the point where a site began to refuse. A [driver spec](#drivers-adding-any-siteai) of your
+of work with 1558 answers (December 2026). Lumo's long prompts were measured
+again on fresh guests (2026-12-26): 16 of 19 prompts of 9 to 80 thousand
+characters had the right answer within 240 seconds, and 100 thousand still
+went through; that night most of its failures were a used-up guest limit. It
+is slow on them, 40 seconds for a lookup and up to 5 minutes when it has to
+think, and a fresh guest took about 20 long prompts before its limit. The caps
+are WRAPI's own, set below the point where a site began to refuse. A [driver spec](#drivers-adding-any-siteai) of your
 own with other `auto` values replaces them; it replaces the whole bundled spec,
 so one without an `auto` object is never chosen.
 
