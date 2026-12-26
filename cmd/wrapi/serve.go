@@ -172,7 +172,7 @@ func serveCmd(x *cli) error {
 	api, err := server.New(e, server.Options{
 		Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains,
 		Prompts: lib, System: *system, History: hist, Cache: *answerCache,
-		Health: filepath.Join(stateDir(), "health.json"),
+		ProfileDir: dir, OldHealth: oldHealth(store, name),
 	})
 	if err != nil {
 		_ = e.Close()
@@ -205,6 +205,15 @@ func serveCmd(x *cli) error {
 		err = nil
 	}
 	return err
+}
+
+// oldHealth is the ledger of the sites from when all profiles shared one. It
+// was mostly about the current profile, so only that one takes it over.
+func oldHealth(store *profile.Store, name string) string {
+	if current, err := store.Current(); err != nil || current != name {
+		return ""
+	}
+	return filepath.Join(stateDir(), "health.json")
 }
 
 // loopbackAddr is how this process reaches its own listener.

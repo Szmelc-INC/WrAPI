@@ -84,9 +84,10 @@ func TestOneIncidentCountsOnce(t *testing.T) {
 
 func TestLedgerSurvives(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.Local)
-	path := filepath.Join(t.TempDir(), "state", "health.json")
+	dir := t.TempDir()
+	path := filepath.Join(dir, healthFile)
 	h := ledgerAt(&now)
-	h.open(path) // missing
+	h.open(dir, "") // missing
 	for range 60 {
 		h.note("a", nil, 4*time.Second)
 	}
@@ -103,7 +104,7 @@ func TestLedgerSurvives(t *testing.T) {
 	}
 
 	h = ledgerAt(&now)
-	h.open(path)
+	h.open(dir, "")
 	if st := h.state("a"); st.today != 60 || st.recent != 50 || st.ok != 49 || st.avg != 4*time.Second || st.cooling != 0 {
 		t.Fatalf("%+v", st)
 	}
@@ -124,7 +125,7 @@ func TestLedgerSurvives(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := ledgerAt(&now)
-		h.open(path)
+		h.open(dir, "")
 		if h.left("a") != 0 {
 			t.Errorf("%s: cooling", bad)
 		}
@@ -140,10 +141,11 @@ func TestLedgerSurvives(t *testing.T) {
 }
 
 func TestLedgerWritesSoon(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "health.json")
+	dir := t.TempDir()
+	path := filepath.Join(dir, healthFile)
 	h := newHealth()
 	h.delay = 10 * time.Millisecond
-	h.open(path)
+	h.open(dir, "")
 	h.note("a", nil, time.Second)
 	for range 200 {
 		if _, err := os.Stat(path); err == nil {
@@ -152,4 +154,88 @@ func TestLedgerWritesSoon(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("never written")
+}
+
+func TestLedgerPerProfile(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.Local)
+	a, b := t.TempDir(), t.TempDir()
+	old := filepath.Join(t.TempDir(), "health.json")
+	const shared = `{"sites":{"old":{"day":"2026-03-10","today":7}}}`
+	if err := os.WriteFile(old, []byte(shared), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two servers on two profiles do not see or overwrite each other.
+	daemon, test := ledgerAt(&now), ledgerAt(&now)
+	daemon.open(a, old)
+	test.open(b, "")
+	if daemon.state("old").today != 7 || test.state("old").known {
+		t.Fatal("the shared ledger goes to the profile it is given for, only")
+	}
+	daemon.note("a", engine.ErrLimit, 0)
+	test.note("b", nil, time.Second)
+	daemon.flush()
+	test.flush()
+	reread := ledgerAt(&now)
+	reread.open(a, old)
+	if reread.left("a") != 30*time.Minute || reread.state("b").known {
+		t.Fatalf("the daemon's ledger: %v", reread.all)
+	}
+
+	// A switch writes what is pending and takes up the other profile's.
+	daemon.note("a", nil, time.Second)
+	done := daemon.begin("a")
+	daemon.open(b, "")
+	if daemon.state("a").known || daemon.state("old").known || daemon.state("b").today != 1 {
+		t.Fatalf("after the switch: %v", daemon.all)
+	}
+	if n := daemon.state("a").inFlight; n != 1 {
+		t.Fatalf("%d in flight across the switch", n)
+	}
+	done()
+	daemon.open(b, "") // the same one: nothing is lost
+	daemon.note("c", nil, time.Second)
+	daemon.open(b, "")
+	// Back again; its own ledger counts now, not the shared one.
+	if err := os.WriteFile(old, []byte(`{"sites":{"old":{"day":"2026-03-10","today":99}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	daemon.open(a, old)
+	if daemon.state("a").today != 1 || daemon.left("a") != 0 || daemon.state("old").today != 7 || daemon.state("c").known {
+		t.Fatalf("back again: %v", daemon.all)
+	}
+	reread = ledgerAt(&now)
+	reread.open(b, "")
+	if !reread.state("c").known {
+		t.Fatal("lost by the switch back")
+	}
+}
+
+func TestLedgerDoesNotRecreateProfile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "gone")
+	h := newHealth()
+	h.delay = time.Hour
+	h.open(dir, "")
+	h.note("a", nil, time.Second)
+	h.flush()
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatal("an empty profile appeared")
+	}
+}
+
+func TestSharedLedgerTakenOverForGood(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.Local)
+	a, b := t.TempDir(), t.TempDir()
+	old := filepath.Join(t.TempDir(), "health.json")
+	if err := os.WriteFile(old, []byte(`{"sites":{"old":{"day":"2026-03-10","today":7}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := ledgerAt(&now)
+	h.open(a, old)
+	// Switched away and back before any request.
+	h.open(b, "")
+	h.open(a, "")
+	if got := h.state("old").today; got != 7 {
+		t.Fatalf("today %d, want 7", got)
+	}
 }

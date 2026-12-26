@@ -50,8 +50,12 @@ type Options struct {
 	History *history.Store
 	// Cache is how long answers to one-shot queries are reused (0: never).
 	Cache time.Duration
-	// Health is the file that remembers the state of the sites; "": none.
-	Health string
+	// ProfileDir is the directory of the engine's first profile. The state of
+	// the sites is remembered in the active profile; "": only in memory.
+	ProfileDir string
+	// OldHealth is the file that remembered it for all profiles together. It
+	// is read when ProfileDir has no ledger yet, and never written; "": none.
+	OldHealth string
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -83,8 +87,8 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	for _, d := range s.drivers.Specs() {
 		s.health.capped[d.ID] = d.Auto != nil && d.Auto.Daily > 0
 	}
-	if opt.Health != "" {
-		s.health.open(opt.Health)
+	if opt.ProfileDir != "" {
+		s.health.open(opt.ProfileDir, opt.OldHealth)
 	}
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	// OpenAI-compatible surface.
@@ -721,6 +725,9 @@ func (s *Server) handleProfileSwitch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respondErr(w, err)
 		return
+	}
+	if s.opt.ProfileDir != "" {
+		s.health.open(dir, "")
 	}
 	s.handleBrowserGet(w, r)
 }
