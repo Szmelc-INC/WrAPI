@@ -49,6 +49,13 @@ func TestChatFullRewindTurns(t *testing.T) {
 	if !m.Switch(ctx, &Error{Status: 429}) || m.Driver() != "b" || m.MaxTurns() != 0 {
 		t.Fatal("no switch")
 	}
+	// Right away a is still left alone; once its backoff is over it is the
+	// first again.
+	if err := m.Rewind(ctx); err != nil || m.Driver() != "b" {
+		t.Fatalf("early rewind: %v, at %s", err, m.Driver())
+	}
+	later := time.Now().Add(time.Minute)
+	m.now = func() time.Time { return later }
 	if err := m.Rewind(ctx); err != nil || m.Driver() != "a" {
 		t.Fatalf("rewind: %v, at %s", err, m.Driver())
 	}

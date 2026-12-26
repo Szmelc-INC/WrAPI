@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -74,7 +75,26 @@ const (
 	failWall    = "wall"    // a bot check or a missing login
 	failDown    = "down"    // the site says that its AI is not available
 	failSilence = "silence" // no answer, and no word why
+	failBroken  = "broken"  // the page or API failed in a way not foreseen
 )
+
+// errBroken marks a failure of a site that no known kind covers: a crashed
+// page, a script that no longer fits it, an API that answers nonsense.
+var errBroken = errors.New("the site failed")
+
+// broken wraps an error of a site that says nothing known about it, so that
+// it counts against the site and a choice of several moves on. Errors of
+// the request or of the server itself stay as they are.
+func broken(err error) error {
+	switch {
+	case err == nil, failure(err) != "",
+		errors.Is(err, context.Canceled), errors.Is(err, engine.ErrTooLong), errors.Is(err, engine.ErrDeclined),
+		errors.Is(err, engine.ErrChatFull), errors.Is(err, engine.ErrBadMode), errors.Is(err, engine.ErrStopped),
+		errors.Is(err, engine.ErrNotFound), errors.Is(err, engine.ErrConflict):
+		return err
+	}
+	return fmt.Errorf("%w: %w", errBroken, err)
+}
 
 // failure is the kind of an error ("": it says nothing about the site).
 func failure(err error) string {
@@ -87,6 +107,8 @@ func failure(err error) string {
 		return failWall
 	case errors.Is(err, engine.ErrUnavailable):
 		return failDown
+	case errors.Is(err, errBroken):
+		return failBroken
 	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrNoAnswer),
 		errors.Is(err, pw.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
 		return failSilence
@@ -110,6 +132,8 @@ func coolUntil(kind string, n int, capped bool, now time.Time) time.Time {
 		return step(15 * time.Minute)
 	case failDown:
 		return step(3 * time.Minute)
+	case failBroken:
+		return step(30*time.Second, 2*time.Minute, 10*time.Minute)
 	case failSilence:
 		if capped && n >= 2 {
 			return midnight(now)
