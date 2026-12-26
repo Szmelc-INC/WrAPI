@@ -110,7 +110,9 @@ wrapi harness add NAME     # codex, grok, gemini, agy, qwen, copilot, pi, droid,
 
 It registers the MCP server through the harness's own `mcp add`, and for
 Codex, Grok and Qwen also copies the skills as `wrapi-delegate` and
-`wrapi-chains` into its skills directory.
+`wrapi-chains` into its skills directory. After an upgrade those copies are
+brought up to date on the next `wrapi mcp` start, or at once with
+`wrapi harness sync`.
 
 A harness that is not listed: add the `wrapi` entry of `wrapi harness show`
 to the `mcpServers` of its MCP configuration file (its documentation names

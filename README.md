@@ -76,7 +76,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi cloud [VERB]` | free cloud, compute and hosting: `providers`, `show ID`, `tunnel [PORT]`, see [Cloud](#cloud) |
 | `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
 | `wrapi mcp`        | MCP server for agent harnesses, see [Harnesses](#harnesses) |
-| `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `show`: connect Claude Code, Codex and others (MCP server and skills) |
+| `wrapi harness [VERB]` | `list`, `add NAME`, `remove NAME`, `sync`, `show`: connect Claude Code, Codex and others (MCP server and skills) |
 | `wrapi agents [VERB]` | every AI agent harness, categorized and summarized: `list`, `show ID`, `categories`, `add ID`, `remove ID`, see [Agents](#agents) |
 | `wrapi doctor`     | check the installation from the binary to a live answer (`--live`), with the fix for each failed check |
 | `wrapi serve`      | run the HTTP server in the foreground (default without arguments) |
@@ -657,6 +657,7 @@ claude plugin install wrapi@wrapi
 ```sh
 wrapi harness                     # which ones are installed
 wrapi harness add codex           # runs that harness's own `mcp add`; --dry-run only prints it
+wrapi harness sync                # refresh the skill copies after an upgrade
 wrapi harness show                # JSON for harnesses without such a command
 ```
 
@@ -664,7 +665,10 @@ Known: Claude Code, Codex, Grok, Gemini CLI, Antigravity, Qwen Code, Copilot
 CLI, Pi, Droid, OpenClaw, szmelc-code. For Codex, Grok, Qwen, szmelc-code (and Claude
 Code without the plugin) `harness add` also copies the skills, as
 `wrapi-delegate` and `wrapi-chains`, into the harness's skills directory;
-`remove` takes them away again, `--no-skills` leaves them out. szmelc-code
+`remove` takes them away again, `--no-skills` leaves them out. The copies
+follow the binary: each `wrapi mcp` start rewrites the ones that differ
+(`WRAPI_NO_SKILL_SYNC=1` turns that off), `wrapi harness sync` does it by hand,
+and `wrapi doctor` warns about stale ones. szmelc-code
 registers through the Szmelc Core manager's `szmelc mcp` (Agent Skills registry
 (`~/.agents/mcp.json` + `~/.agents/skills`), which the szmelc code engine
 reads, so chat keeps the harness and the delegation keeps WRAPI.
