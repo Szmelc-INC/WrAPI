@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,13 +27,15 @@ func profileHelp(w io.Writer) {
 		{"rename OLD NEW", "rename a profile"},
 		{"rm NAME", "delete a profile (a linked directory is only unregistered)"},
 		{"export [NAME]", "write NAME to a .tar.gz (-o FILE, --cache, --force)"},
-		{"import NAME SRC", "create NAME from a .tar.gz or a Chromium user-data directory"},
+		{"export NAME --to-browser DIR", "copy NAME into another Chromium-family browser as a new profile (--to-profile X)"},
+		{"import NAME SRC", "create NAME from a .tar.gz, or from one profile of a Chromium/Thorium/Brave/Chrome user-data dir (--from-profile X)"},
 		{"clean [NAME]", "delete regenerable caches, keep logins and site data"},
 		{"path [NAME]", "print the profile directory"},
 	} {
 		rows = append(rows, []string{"  " + paint(cAcc, v[0]), v[1]})
 	}
 	table(w, nil, rows)
+	fmt.Fprintf(w, "\n%s %s (default: all but sessions, extensions and cache)\n", paint(cAccB, "Kinds for --only:"), strings.Join(profile.AllKinds, ", "))
 	fmt.Fprintf(w, "\n%s exports contain live logins (cookies, WhatsApp keys): treat them like passwords.\n", paint(cErr, "Note:"))
 }
 
@@ -42,6 +45,12 @@ func profileCmd(x *cli) error {
 	cache := x.fs.Bool("cache", false, "export/import: include the regenerable caches")
 	force := x.fs.Bool("force", false, "export/import: replace an existing file or profile (a replaced profile is kept as a backup)")
 	use := x.fs.Bool("use", false, "new/link/import: also select the profile")
+	from := x.fs.String("from-profile", "", "import: `profile` directory inside the source user-data dir (default \"Default\")")
+	only := x.fs.String("only", "", "import/export to a browser: comma-separated `kinds` to copy (see below)")
+	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB (comma-separated)")
+	keyApp := x.fs.String("keyring-app", "", "import: keyring `application` of the source's Safe Storage key (default: guessed, e.g. chromium, chrome, brave)")
+	toBrowser := x.fs.String("to-browser", "", "export: the other browser's user-data `dir` (e.g. ~/.config/chromium)")
+	toProfile := x.fs.String("to-profile", "", "export --to-browser: profile `directory` to create there (default \"WrAPI-NAME\")")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -97,6 +106,22 @@ func profileCmd(x *cli) error {
 		}
 		return x.done(map[string]any{"removed": name}, "removed "+name)
 	case "import":
+		if fi, err := os.Stat(x.arg(2)); err == nil && fi.IsDir() {
+			kinds, err := profile.ParseKinds(*only, *cache)
+			if err != nil {
+				return usageError(err.Error())
+			}
+			t, err := store.ImportBrowser(name, profile.BrowserImport{
+				Src: x.arg(2), FromProfile: *from, Kinds: kinds, Domains: splitList(*domains), Force: *force, KeyringApp: *keyApp,
+			})
+			if err != nil {
+				return x.hintInUse(err)
+			}
+			if err := x.transferDone(t); err != nil || !*use {
+				return err
+			}
+			return x.profileUse(store, name)
+		}
 		bak, err := store.Import(name, x.arg(2), *cache, *force)
 		if err != nil {
 			return x.hintInUse(err)
@@ -107,6 +132,9 @@ func profileCmd(x *cli) error {
 		p, err := store.Path(name)
 		return x.created(store, name, p, *use, err)
 	case "export":
+		if *toBrowser != "" {
+			return x.profileToBrowser(store, name, *toBrowser, *toProfile, *only, *cache, *force)
+		}
 		return x.profileExport(store, name, *out, *cache, *force)
 	case "clean":
 		dir, err := store.Path(name)
@@ -162,9 +190,13 @@ func (x *cli) profileList(store *profile.Store) error {
 		if p.Linked {
 			state += paint(cDim, " linked")
 		}
-		rows = append(rows, []string{mark, name, humanBytes(p.Size), humanBytes(p.Cache), state, humanTime(p.Updated), paint(cDim, p.Path)})
+		account := p.Account
+		if account == "" {
+			account = paint(cDim, "-")
+		}
+		rows = append(rows, []string{mark, name, humanBytes(p.Size), humanBytes(p.Cache), state, account, humanTime(p.Updated), paint(cDim, p.Path)})
 	}
-	table(os.Stdout, []string{" ", "PROFILE", "SIZE", "CACHE", "STATE", "UPDATED", "PATH"}, rows)
+	table(os.Stdout, []string{" ", "PROFILE", "SIZE", "CACHE", "STATE", "ACCOUNT", "UPDATED", "PATH"}, rows)
 	return nil
 }
 
@@ -267,6 +299,70 @@ func waitFree(ctx context.Context, dir string) error {
 		}
 	}
 	return profile.ErrInUse
+}
+
+// profileToBrowser copies a profile into another browser's user-data dir.
+func (x *cli) profileToBrowser(store *profile.Store, name, dst, to, only string, cache, force bool) error {
+	dir, err := store.Path(name)
+	if err != nil {
+		return err
+	}
+	kinds, err := profile.ParseKinds(only, cache)
+	if err != nil {
+		return usageError(err.Error())
+	}
+	if to == "" {
+		to = "WrAPI-" + name
+	}
+	if dst, err = filepath.Abs(dst); err != nil {
+		return err
+	}
+	var t profile.Transfer
+	err = x.withBrowserStopped(dir, func() (err error) {
+		t, err = profile.ExportBrowser(dir, profile.BrowserExport{Dst: dst, ToProfile: to, Label: "WrAPI " + name, Kinds: kinds, Force: force})
+		return err
+	})
+	if err != nil {
+		return x.hintInUse(err)
+	}
+	t.Name = name
+	if err := x.transferDone(t); err != nil {
+		return err
+	}
+	if !x.json {
+		fmt.Fprintf(os.Stderr, "start it with: <browser> --user-data-dir=%q --profile-directory=%q\n", dst, to)
+	}
+	return nil
+}
+
+// transferDone reports a browser import or export.
+func (x *cli) transferDone(t profile.Transfer) error {
+	if x.json {
+		return printJSON(t)
+	}
+	var total int64
+	var parts []string
+	for _, k := range t.Kinds {
+		total += t.Bytes[k]
+		parts = append(parts, fmt.Sprintf("%s %s", k, humanBytes(t.Bytes[k])))
+	}
+	account := t.Account
+	if account == "" {
+		account = "not signed in"
+	}
+	fmt.Printf("%s  %s\n", paint(cAccB, t.Target), paint(cDim, "from "+t.Source))
+	fmt.Printf("  %d cookies, %d passwords, %d IndexedDB origins; account: %s\n", t.Cookies, t.Passwords, t.Origins, account)
+	fmt.Printf("  copied %s: %s\n", humanBytes(total), strings.Join(parts, ", "))
+	if t.Recrypted > 0 || t.Lost > 0 {
+		fmt.Printf("  re-encrypted %d values, %d could not be decrypted (key unavailable)\n", t.Recrypted, t.Lost)
+	}
+	if t.Backup != "" {
+		fmt.Printf("  the previous profile is kept as %s\n", t.Backup)
+	}
+	for _, w := range t.Warnings {
+		fmt.Fprintf(os.Stderr, "%s %s\n", paint(cErr, "warning:"), w)
+	}
+	return nil
 }
 
 func sameDir(a, b string) bool {
