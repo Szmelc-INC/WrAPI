@@ -1038,7 +1038,7 @@ Looked at and left out:
 
 - account or login: Grok, Kimi, HuggingChat, Komo, QuillBot, SambaNova, Groq,
   Consensus, DeepSeek, Bielik, Public AI, Liquid, StepFun, Pollinations,
-  Copilot, Yuanbao, Perplexity (after a few questions)
+  Copilot, Yuanbao, Perplexity (no guest answer since late December 2026)
 - terms or age dialog: Mistral, Duck.ai, meta.ai, Qwen, Ai2 Playground, XORTRON
 - captcha: Z.ai, Felo, DeepInfra, T3 Chat, Olabiba; cookie consent without a
   choice: Arena
