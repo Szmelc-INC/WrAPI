@@ -2,7 +2,7 @@
   "id": "meta-ai-messenger",
   "label": "Meta AI (Messenger on facebook.com)",
   "login_url": "https://www.facebook.com/messages/",
-  "login_hint": "Log in to Facebook in the browser (`wrapi window visible`); messenger.com closed in April 2026 and its chats live on facebook.com/messages. Open the Meta AI chat there once (search \"Meta AI\" or start it from the Meta AI button), so it is in the chat list. The profile keeps the login.",
+  "login_hint": "Log in to Facebook in the browser (`wrapi window visible`). The driver uses facebook.com/messages: Meta announced that messenger.com would close in April 2026 and send its users there (on 2026-12-26 messenger.com still showed its own login page). Open the Meta AI chat there once (search \"Meta AI\"), so it is in the chat list. The profile keeps the login.",
   "logged_out_selector": "#login_form, form[action*=\"/login/\"], input[name=\"pass\"]",
   "blocked_on_url": "/checkpoint/",
   "single_tab": true,
@@ -10,7 +10,7 @@
   "start": {
     "strategy": "input",
     "url": "https://www.facebook.com/messages/",
-    "open_selector": "[role=\"navigation\"] a[href*=\"/messages/t/\"]:has-text(\"Meta AI\")",
+    "open_selector": "[role=\"navigation\"] a[href*=\"/messages/t/\"]:has(span:text-is(\"Meta AI\"))",
     "wait_selector": "[role=\"main\"] div[contenteditable=\"true\"][role=\"textbox\"]"
   },
   "followup": {

@@ -1253,10 +1253,10 @@ Bundled drivers:
   WhatsApp, December 2026). Two more ways in are being written:
   `meta-ai-web` (meta.ai, where Muse Spark has Instant and Thinking modes;
   `wrapi login meta-ai-web` once to accept Meta's AI terms, which WRAPI does
-  not do for you) and `meta-ai-messenger` (Messenger, which lives on
-  facebook.com/messages since messenger.com closed in April 2026; needs a
-  Facebook login, and types only into the chat titled Meta AI). Images in
-  meta.ai answers come back as Markdown image links.
+  not do for you) and `meta-ai-messenger` (Messenger on facebook.com/messages, where Meta said
+  messenger.com users would go after April 2026; needs a Facebook login, and
+  types only into the chat titled Meta AI). Images in meta.ai answers are
+  meant to come back as Markdown image links.
 
 Without an account, as a guest (checked live in December 2026, from Germany):
 
