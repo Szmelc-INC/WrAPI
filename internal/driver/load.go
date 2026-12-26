@@ -209,6 +209,10 @@ func (r *Registry) List() []map[string]any {
 		}
 		if s.API != nil {
 			d["api"] = s.API.Kind
+			if s.API.KeyEnv != "" {
+				d["key_env"] = s.API.KeyEnv
+				d["key_set"] = APIKey(s.API) != ""
+			}
 		}
 		out = append(out, d)
 	}
@@ -222,6 +226,9 @@ func (r *Registry) Choice() string { return r.choice }
 // Default returns the default spec.
 func (r *Registry) Default() *Spec { return r.byID[r.defaultID] }
 
+// keyEnvRE matches api.key_env: environment variable names, never a key.
+var keyEnvRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\|[A-Za-z_][A-Za-z0-9_]*)*$`)
+
 // parseAPI checks the api block of a driver and fills in its defaults.
 func parseAPI(s *Spec) error {
 	a := s.API
@@ -234,6 +241,22 @@ func parseAPI(s *Spec) error {
 	if s.Start.Strategy != "" || s.StateJS != "" || s.ExtractJS != "" {
 		return errors.New("an api driver takes no start, state_js or extract_js")
 	}
+	if a.KeyEnv != "" && !keyEnvRE.MatchString(a.KeyEnv) {
+		return errors.New("api.key_env names environment variables (NAME or A|B), it never holds a key")
+	}
+	if a.Kind == "openai" {
+		if a.Model == "" {
+			return errors.New("an openai api driver needs api.model")
+		}
+		if a.TopK != 0 {
+			return errors.New("api.top_k is a jimmy field (use api.params for openai)")
+		}
+		for _, k := range []string{"messages", "model", "stream"} {
+			if _, ok := a.Params[k]; ok {
+				return fmt.Errorf("api.params.%s is set by WRAPI", k)
+			}
+		}
+	}
 	if a.Concurrency <= 0 {
 		a.Concurrency = 4
 	}
@@ -241,4 +264,18 @@ func parseAPI(s *Spec) error {
 		a.Home = a.URL
 	}
 	return nil
+}
+
+// APIKey is the key of an api driver from the environment ("" when the
+// driver takes none or none of its variables is set).
+func APIKey(a *APISpec) string {
+	if a == nil || a.KeyEnv == "" {
+		return ""
+	}
+	for _, name := range strings.Split(a.KeyEnv, "|") {
+		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+			return v
+		}
+	}
+	return ""
 }

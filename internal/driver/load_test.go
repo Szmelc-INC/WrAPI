@@ -108,3 +108,21 @@ func TestAutoAsDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestParseOpenAI(t *testing.T) {
+	ok := `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","key_env":"A_KEY|B_KEY"}}`
+	if _, err := Parse([]byte(ok)); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"literal key": `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","key_env":"sk-or-v1-abc"}}`,
+		"no model":    `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1"}}`,
+		"own field":   `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","params":{"stream":true}}}`,
+		"top_k":       `{"id":"x","label":"X","api":{"kind":"openai","url":"https://a/v1","model":"m","top_k":3}}`,
+		"bad kind":    `{"id":"x","label":"X","api":{"kind":"grpc","url":"https://a/v1","model":"m"}}`,
+	} {
+		if _, err := Parse([]byte(body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

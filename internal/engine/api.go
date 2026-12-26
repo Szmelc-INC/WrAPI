@@ -100,6 +100,9 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 		history = nil
 	}
 	msgs := append(history, Message{Role: "user", Content: prompt})
+	if l := spec.API.Layer; l != "" && slices.ContainsFunc(Hops(ctx), func(h string) bool { return strings.EqualFold(h, l) }) {
+		return nil, fmt.Errorf("%s: %w: the request already went through %s", spec.ID, ErrLoop, l)
+	}
 
 	release, err := e.apiSlot(ctx, spec)
 	if err != nil {
@@ -122,7 +125,7 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 		return nil, err
 	}
 	if text == "" {
-		if mode == Followup {
+		if mode == Followup && spec.API.Kind == "jimmy" {
 			// Jimmy answers nothing once the context is past its window.
 			return nil, fmt.Errorf("%s: %w (the answer is empty)", spec.Label, ErrChatFull)
 		}
@@ -148,6 +151,14 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 // apiPost sends one request and reads the answer back, streaming its text
 // to onDelta. retry tells whether the failure may pass when tried again.
 func apiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta func(string)) (text string, retry bool, err error) {
+	if spec.API.Kind == "openai" {
+		return openaiPost(ctx, spec, msgs, onDelta)
+	}
+	return jimmyPost(ctx, spec, msgs, onDelta)
+}
+
+// jimmyPost is apiPost for the "jimmy" protocol.
+func jimmyPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta func(string)) (text string, retry bool, err error) {
 	a := spec.API
 	body, err := json.Marshal(map[string]any{
 		"messages": msgs,
