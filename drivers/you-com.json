@@ -1,0 +1,23 @@
+{
+  "id": "you-com",
+  "label": "You.com",
+  "login_url": "https://you.com/signin",
+  "login_hint": "Sign in to You.com; its chat now opens only for accounts.",
+  "logged_out_selector": ":text(\"By using you.com, you agree\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://you.com/?chatMode=default",
+    "wait_selector": "textarea[name=\"query\"], textarea, input[name=\"query\"]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea[name=\"query\"], textarea, input[name=\"query\"]",
+    "input_mode": "fill",
+    "send_button": "button[type=\"submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"youchat-question\\\"]\", \"ai\": \"[data-testid=\\\"youchat-answer\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-testid=\\\"youchat-answer\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"youchat-question\\\"]\", \"ai\": \"[data-testid=\\\"youchat-answer\\\"]\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-testid=\\\"youchat-answer\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

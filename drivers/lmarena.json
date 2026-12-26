@@ -1,0 +1,23 @@
+{
+  "id": "lmarena",
+  "label": "LMArena (direct chat)",
+  "login_url": "https://lmarena.ai/",
+  "login_hint": "Log in to LMArena (Google or e-mail) and answer its cookie banner once; a guest prompt is held until you log in.",
+  "logged_out_selector": ":text(\"Log In or Create Account\"), button:has-text(\"Sign up for free\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://lmarena.ai/?mode=direct",
+    "wait_selector": "div.ProseMirror[contenteditable=\"true\"], textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "div.ProseMirror[contenteditable=\"true\"], textarea",
+    "input_mode": "insert",
+    "send_button": "button[aria-label=\"Send message\"]:not([disabled]), button[type=\"submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-role=\\\"user\\\"], .justify-end .prose\", \"ai\": \"[data-role=\\\"assistant\\\"] .prose, .justify-start .prose\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-role=\\\"user\\\"], .justify-end .prose\", \"ai\": \"[data-role=\\\"assistant\\\"] .prose, .justify-start .prose\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-role=\\\"assistant\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

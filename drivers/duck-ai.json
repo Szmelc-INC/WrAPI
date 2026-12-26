@@ -1,0 +1,24 @@
+{
+  "id": "duck-ai",
+  "label": "Duck.ai (DuckDuckGo)",
+  "login_url": "https://duck.ai/",
+  "login_hint": "No account: ask one question and click Continue under DuckDuckGo's privacy policy once; the choice is kept in this profile.",
+  "logged_out_selector": ":text-matches(\"By clicking .Continue. you agree\", \"i\")",
+  "limit_selector": ":text-matches(\"reached (your|the) (daily )?limit\", \"i\")",
+  "start": {
+    "strategy": "input",
+    "url": "https://duck.ai/",
+    "wait_selector": "textarea[name=\"user-prompt\"]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea[name=\"user-prompt\"]",
+    "input_mode": "fill",
+    "send_button": "button[type=\"submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope]\", \"busy\": \"button[aria-label=\\\"Stop generating\\\"]:not([disabled])\", \"sources\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"user-message\\\"]\", \"ai\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope]\", \"busy\": \"button[aria-label=\\\"Stop generating\\\"]:not([disabled])\", \"sources\": \"[id*=\\\"-assistant-message-\\\"] [data-citation-scope] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}

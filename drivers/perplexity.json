@@ -1,0 +1,22 @@
+{
+  "id": "perplexity",
+  "label": "Perplexity",
+  "login_url": "https://www.perplexity.ai/",
+  "login_hint": "Sign in to Perplexity (Google, Apple or e-mail); a free account answers with sources.",
+  "logged_out_selector": ":text(\"Sign in to continue using Perplexity\"), :text(\"Sign up and repeat your request\")",
+  "start": {
+    "strategy": "url",
+    "url": "https://www.perplexity.ai/search/new?q={prompt}",
+    "wait_selector": "[data-message-bubble=\"right\"]"
+  },
+  "followup": {
+    "input_selector": "div[role=\"textbox\"][contenteditable=\"true\"]",
+    "input_mode": "insert",
+    "send_button": "button[aria-label=\"Submit\"]:not([disabled])",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-message-bubble=\\\"right\\\"]\", \"ai\": \"[data-workflow-final-text] .prose\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-workflow-final-text] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-message-bubble=\\\"right\\\"]\", \"ai\": \"[data-workflow-final-text] .prose\", \"busy\": \"button[aria-label*=\\\"Stop\\\" i]\", \"sources\": \"[data-workflow-final-text] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}
