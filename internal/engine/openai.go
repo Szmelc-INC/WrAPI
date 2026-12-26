@@ -140,7 +140,7 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 	if sendsHops(a, base) {
 		req.Header.Set(HopHeader, strings.Join(append(Hops(ctx), HopName), ","))
 	}
-	resp, err := apiClient.Do(req)
+	resp, err := clientFor(a).Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", false, fmt.Errorf("%s: %w", spec.ID, ctx.Err())

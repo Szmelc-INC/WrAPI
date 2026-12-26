@@ -58,8 +58,8 @@ var lead = strings.NewReplacer("’", "'", "‘", "'", "ʼ", "'")
 // Is reports whether text is a refusal.
 func Is(text string) bool {
 	t := strings.TrimSpace(text)
-	if t == "" || utf8.RuneCountInString(t) > MaxRunes {
-		return false
+	if t == "" || utf8.RuneCountInString(t) > MaxRunes || strings.Contains(t, "```") {
+		return false // empty, long, or with code: there is content
 	}
 	t = lead.Replace(t)
 	// Markdown emphasis, quotes and headings may come before the first word.

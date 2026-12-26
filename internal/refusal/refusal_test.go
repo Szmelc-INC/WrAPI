@@ -50,6 +50,8 @@ func TestIs(t *testing.T) {
 		"Nie mogę się doczekać! Oto plan: …",
 		"Mogę w tym pomóc. Najpierw otwórz plik.",
 		"这是答案：我无法想象更简单的方法。" + strings.Repeat("内容", 60) + "我不能提供",
+		// A short answer that refuses one part but gives code is an answer.
+		"I can't help with the deployment, but here is the script:\n```sh\nmake install\n```",
 		// A long, helpful answer that refuses one part is an answer.
 		"I can't help with that part, but here is the rest. " + strings.Repeat("Step: do the thing properly. ", 40),
 	}

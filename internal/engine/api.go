@@ -46,6 +46,23 @@ var apiClient = &http.Client{Transport: &http.Transport{
 	IdleConnTimeout:       90 * time.Second,
 }}
 
+// gpuClient serves models on the local GPU: loading one from disk may take
+// longer than any header timeout, so only the deadline of the ask bounds it.
+var gpuClient = &http.Client{Transport: &http.Transport{
+	Proxy:               http.ProxyFromEnvironment,
+	DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	MaxIdleConnsPerHost: 2,
+	IdleConnTimeout:     90 * time.Second,
+}}
+
+// clientFor is the HTTP client of a driver's API.
+func clientFor(a *driver.APISpec) *http.Client {
+	if a.GPU {
+		return gpuClient
+	}
+	return apiClient
+}
+
 // errNoPage answers requests that need a browser page of an API driver.
 func errNoPage(s *Session) error {
 	return fmt.Errorf("%s talks to an API and has no page: %w", s.spec.ID, ErrConflict)
