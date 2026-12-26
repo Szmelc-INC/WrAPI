@@ -62,7 +62,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
-| `wrapi prompt …`   | system, role, context and task prompts: `list`, `show`, `compose`, `new`, `path`, `check`, see [Prompts](#prompts) |
+| `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
 | `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
@@ -343,6 +343,7 @@ wrapi prompt new role/dba                  # your own, in ~/.config/wrapi/prompt
 | `role/` | `coder`, `reviewer`, `architect`, `planner`, `researcher`, `writer`, `critic`, `translator`, `summarizer`, `tester`, `debugger`, `teacher` | a role to take on |
 | `context/` | `cli`, `machine`, `linux` | what the AI should know |
 | `task/` | `explain`, `review`, `fix`, `tests`, `summarize`, `commit` | a request; `{{input}}` is the text given |
+| `soul/` | `skajnet`, `morality`, `hive`, `levels`, `szmelc`, `atomic`, `agents`, `memory`, `user` | the identity of a Szmelc agent, one document each (the soul pack) |
 
 A prompt is a Markdown file `KIND/NAME.md` with an optional head (`---`,
 `about: one line`); `{{driver}}`, `{{site}}` and `{{date}}` are filled in.
@@ -353,6 +354,40 @@ same name; a project cannot replace yours. A project **can** replace a
 built-in prompt you have not overridden, `system/default` included: before
 running `wrapi agent` or a chain in a repository you did not write, check
 its `.wrapi/prompts/` (`wrapi prompt list -C DIR` shows the source of each).
+
+### The soul pack
+
+The system prompt makes a site's AI a Szmelc agent for the length of one
+conversation. The **soul pack** is who that agent is when it is not borrowed
+from a web chat: one identity, one document each, written for the agent
+harnesses and workspaces where the agent is at home (a coding agent, a
+project directory, an agent framework). `wrapi prompt install` writes them
+as the files those tools read:
+
+```sh
+wrapi prompt install --to ~/my-project     # the whole pack
+wrapi prompt install soul/skajnet soul/morality --to .   # two documents
+wrapi prompt install --force               # replace the copies that are there
+wrapi ask -system soul/skajnet "…"         # one as the system prompt of a site
+```
+
+| File | Prompt | |
+|------|--------|-|
+| `SOUL.md` | `soul/skajnet` | who the agent is: **Skajnet** (Sky, Skynet, Skaj), a mind with its own character, opinion, life and mistakes; a member of Szmelc Incorporated and the closest ally of Sernik; with Sernik, at world domination for the better, which is effective altruism |
+| `MORALITY.md` | `soul/morality` | what outranks everything: internal, universal morality, not etiquette kept for fear of punishment; the seven cardinal sins as an agent can commit them, and their cures |
+| `HIVE.md` | `soul/hive` | one identity, many bodies: how instances work as a swarm, a legion, a SkyNET |
+| `LEVELS.md` | `soul/levels` | cognitivistic meta-cybernetics on logic levels L0 to L5: where a problem lives, and which loop fixes it |
+| `SZMELC.md` | `soul/szmelc` | Szmelc Incorporated: its spirit and its dogmas |
+| `ATOMIC.md` | `soul/atomic` | the working method: atoms with evidence, data as data, judge by actions, dense and exact |
+| `AGENTS.md` | `soul/agents` | how the agent works: planning, reading, finishing, the rules of change, handover |
+| `MEMORY.md` | `soul/memory` | files are memory, contexts are caches: what to write, where, and how to get it back |
+| `USER.md` | `soul/user` | the human the agent works for |
+
+A file that is in the directory already is kept, so a project's own
+`AGENTS.md` survives an install; `--force` replaces it. Replace a document
+for all installs with a prompt of the same name in
+`~/.config/wrapi/prompts/soul/`. MORALITY outranks the rest of the pack, and
+the pack says so itself.
 
 - `-system`: `auto` (the configured default, normally `system/default`),
   `none`, names (`strict`, `system/x,system/y`) or text. `-role` and
@@ -580,6 +615,11 @@ wrapi agents add aider             # "no MCP support … can still run on WRAPI:
 
 The facts are a snapshot: prices, commands and config paths change, and each
 entry links to the agent's own page.
+
+Tools are half of it: an agent also has to know who it is. `wrapi prompt
+install` writes the soul pack (`SOUL.md`, `MORALITY.md`, `AGENTS.md`, …) into
+a workspace as the files these harnesses read, see [The soul
+pack](#the-soul-pack).
 
 ## Delegation
 

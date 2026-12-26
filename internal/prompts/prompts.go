@@ -1,6 +1,8 @@
 // Package prompts is the library of prompts that WRAPI puts before the
 // messages it sends: system prompts that reset the persona a site gives its
-// AI, roles, context and task templates.
+// AI, roles, context, task templates, and the soul pack: the identity of
+// a Szmelc agent as separate documents, installed into a workspace by
+// Install.
 //
 // A prompt is a Markdown file named KIND/NAME.md, for example
 // role/coder.md, with an optional head between "---" lines that holds
@@ -32,6 +34,7 @@ const (
 	KindRole    = "role"    // a role to take on
 	KindContext = "context" // facts about the user, the project or the setting
 	KindTask    = "task"    // a template for a request; {{input}} is the request
+	KindSoul    = "soul"    // the identity of a Szmelc agent, one document per file (see Pack)
 )
 
 // Special choices of a system prompt.
@@ -80,6 +83,11 @@ type Prompt struct {
 
 // Kind is the directory of the prompt.
 func (p *Prompt) Kind() string { k, _, _ := strings.Cut(p.Name, "/"); return k }
+
+// Raw is the prompt as it goes into a file: its head, then its text.
+func (p *Prompt) Raw() string {
+	return "---\nabout: " + p.About + "\n---\n\n" + p.Text + "\n"
+}
 
 // ErrUnknown marks prompts that are not installed.
 var ErrUnknown = errors.New("unknown prompt")
@@ -365,6 +373,7 @@ func Template(name string) string {
 		KindRole:    "a role to take on",
 		KindContext: "what the AI should know",
 		KindTask:    "a request; {{input}} is replaced by the text given",
+		KindSoul:    "the identity of a Szmelc agent, one document",
 	}[kind]
 	if about == "" {
 		about = "what this prompt is for"

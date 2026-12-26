@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"wrapi/internal/driver"
+	"wrapi/internal/prompts"
 )
 
 // profileNameVerbs take an existing profile name as their next argument.
@@ -64,6 +65,8 @@ func autoTags() string {
 
 func completion(shell string) (string, error) {
 	var b strings.Builder
+	// The soul pack is compiled in, so its names are a fixed list.
+	packNames := strings.Join(prompts.PackNames(), " ")
 	cmds := commands()
 	var names []string
 	for _, c := range cmds {
@@ -78,6 +81,7 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = chain ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n      %s) words=$(%s) ;;\n", strings.Join(chainNameVerbs, "|"), listChains, strings.Join(chainRunVerbs, "|"), listRuns)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = agent ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n", strings.Join(agentRunVerbs, "|"), listAgents)
 		fmt.Fprintf(&b, "    esac\n  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = prompt ] && [ \"${COMP_WORDS[2]}\" = show ]; then\n    words=$(%s)\n", listPrompts)
+		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = prompt ] && [ \"${COMP_WORDS[2]}\" = install ]; then\n    words=\"%s\"\n", packNames)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = fn ]; then\n    case ${COMP_WORDS[2]} in\n      show|test) words=$(%s) ;;\n    esac\n", listFunctions)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -ge 3 ] && [ \"${COMP_WORDS[1]}\" = history ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n    esac\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 2 ]; then\n    case ${COMP_WORDS[1]} in\n      help) words=\"%s\" ;;\n", strings.Join(names, " "))
@@ -104,6 +108,7 @@ func completion(shell string) (string, error) {
 		}
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == agent && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(agentRunVerbs, "|"), listAgents)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == prompt && $words[3] == show ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listPrompts)
+		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == prompt && $words[3] == install ]]; then\n    compadd -- %s\n    return\n  fi\n", packNames)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == fn && $words[3] == (show|test) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listFunctions)
 		fmt.Fprintf(&b, "  if (( CURRENT >= 4 )) && [[ $words[2] == history && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		b.WriteString("  if (( CURRENT == 3 )); then\n    case $words[2] in\n")
@@ -129,6 +134,7 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from profile; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from %s' -f -a '(__wrapi_profiles)'\n", strings.Join(profileNameVerbs, " "))
 		fmt.Fprintf(&b, "function __wrapi_prompts\n  %s\nend\n", listPrompts)
 		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from prompt; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show' -f -a '(__wrapi_prompts)'\n")
+		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from prompt; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from install' -f -a '%s'\n", packNames)
 		fmt.Fprintf(&b, "function __wrapi_functions\n  %s\nend\n", listFunctions)
 		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from fn; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show test' -f -a '(__wrapi_functions)'\n")
 		fmt.Fprintf(&b, "function __wrapi_history\n  %s\nend\n", listHistory)
