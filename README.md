@@ -522,10 +522,13 @@ wrapi harness show                # JSON for harnesses without such a command
 ```
 
 Known: Claude Code, Codex, Grok, Gemini CLI, Antigravity, Qwen Code, Copilot
-CLI, Pi, Droid, OpenClaw. For Codex, Grok, Qwen (and Claude Code without the
-plugin) `harness add` also copies the skills, as `wrapi-delegate` and
-`wrapi-chains`, into the harness's skills directory; `remove` takes them away
-again, `--no-skills` leaves them out.
+CLI, Pi, Droid, OpenClaw, szmelc. For Codex, Grok, Qwen, szmelc (and Claude
+Code without the plugin) `harness add` also copies the skills, as
+`wrapi-delegate` and `wrapi-chains`, into the harness's skills directory;
+`remove` takes them away again, `--no-skills` leaves them out. szmelc
+registers through `szmelc mcp`, the manager's Agent Skills registry
+(`~/.agents/mcp.json` + `~/.agents/skills`), which the szmelc code engine
+reads, so chat keeps the harness and the delegation keeps WRAPI.
 
 The tools are `wrapi_ask`, `wrapi_say`, `wrapi_forget`, `wrapi_drivers`,
 `wrapi_batch` and `wrapi_chain_…`. `wrapi mcp -C DIR` adds `wrapi_agent`,

@@ -105,7 +105,7 @@ was added that way before, run `wrapi harness remove claude` first.
 **Any other harness**: `wrapi harness list` shows the known ones, then
 
 ```sh
-wrapi harness add NAME     # codex, grok, gemini, agy, qwen, copilot, pi, droid, openclaw
+wrapi harness add NAME     # codex, grok, gemini, agy, qwen, copilot, pi, droid, openclaw, szmelc
 ```
 
 It registers the MCP server through the harness's own `mcp add`, and for
