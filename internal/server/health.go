@@ -30,8 +30,8 @@ type health struct {
 	now      func() time.Time
 	all      map[string]*record
 	inFlight map[string]int
-	// capped are the sites with a daily number of answers. They are known to
-	// stop for the rest of the day, without a word.
+	// capped are the sites with a daily number of answers that are known to
+	// stop for the rest of the day without a word (not auto.loud_cap).
 	capped map[string]bool
 
 	path  string // "": only in memory

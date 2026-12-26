@@ -67,11 +67,14 @@ func TestAutoSpec(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"quality":101}`, `{"quality":-1}`, `{"long_quality":101}`, `{"daily":-1}`, `{"good":["cooking"]}`, `{"weak":["cooking"]}`,
-		`{"good":["code"],"weak":["code"]}`,
+		`{"good":["code"],"weak":["code"]}`, `{"loud_cap":true}`, `{"daily":3,"loud_cap":true}`,
 	} {
 		if err := spec(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+	if _, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e","limit_selector":"l","auto":{"daily":3,"loud_cap":true}}`)); err != nil {
+		t.Errorf("loud_cap with limit_selector: %v", err)
 	}
 	if _, err := Parse([]byte(`{"id":"auto","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e"}`)); err == nil {
 		t.Error("the id auto accepted")

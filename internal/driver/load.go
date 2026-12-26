@@ -160,6 +160,9 @@ func Parse(b []byte) (*Spec, error) {
 		if err := s.Auto.check(); err != nil {
 			return nil, err
 		}
+		if s.Auto.LoudCap && s.LimitSelector == "" {
+			return nil, errors.New("auto.loud_cap needs limit_selector")
+		}
 	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50

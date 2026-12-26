@@ -33,6 +33,11 @@ type AutoSpec struct {
 	// Daily is how many answers a day "auto" takes from the site, below the
 	// number at which it begins to refuse (0: no cap).
 	Daily int `json:"daily,omitempty"`
+	// LoudCap: the site says when the cap is reached (limit_selector), so a
+	// silence of it is not taken for the cap. Slow sites need it: without it
+	// two answers in a row that do not come in time keep the site off until
+	// midnight.
+	LoudCap bool `json:"loud_cap,omitempty"`
 	// Good and Weak say what the site is better and worse at than Quality,
 	// see Tags.
 	Good []string `json:"good,omitempty"`
@@ -47,6 +52,8 @@ func (a *AutoSpec) check() error {
 		return fmt.Errorf("auto.long_quality %v (want 0 to 100)", a.LongQuality)
 	case a.Daily < 0:
 		return errors.New("auto.daily must not be negative")
+	case a.LoudCap && a.Daily == 0:
+		return errors.New("auto.loud_cap needs auto.daily")
 	}
 	for _, t := range slices.Concat(a.Good, a.Weak) {
 		if !slices.Contains(Tags, t) {

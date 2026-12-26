@@ -102,7 +102,7 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 		return nil, fmt.Errorf("driver: %w", errNoAuto)
 	}
 	for _, d := range s.drivers.Specs() {
-		s.health.capped[d.ID] = d.Auto != nil && d.Auto.Daily > 0
+		s.health.capped[d.ID] = d.Auto != nil && d.Auto.Daily > 0 && !d.Auto.LoudCap
 	}
 	if opt.ProfileDir != "" {
 		s.health.open(opt.ProfileDir, opt.OldHealth)
