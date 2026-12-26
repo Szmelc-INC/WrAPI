@@ -1,0 +1,66 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+)
+
+// memoryLine is the hook: "@memory:QUERY" at the start of a line of a
+// prompt is replaced by the notes the memory store answers with.
+var memoryLine = regexp.MustCompile(`(?m)^@memory:[ \t]*(.+?)[ \t]*$`)
+
+const (
+	memoryHookNotes = 3 // notes per query
+	memoryHookMax   = 5 // queries per prompt
+)
+
+// expandMemory replaces every "@memory:QUERY" line of a prompt with what
+// the memory store answers to QUERY, so that a site's AI is told what was
+// written down before. The setting WRAPI_MEMORY_RAG is "on" (key words and
+// meaning, when a model answers), "keys" (no model) or "off".
+func (x *cli) expandMemory(text string) string {
+	mode := strings.ToLower(orDefault(os.Getenv("WRAPI_MEMORY_RAG"), "on"))
+	if mode == "off" || mode == "0" || mode == "no" || !strings.Contains(text, "@memory:") {
+		return text
+	}
+	queries := memoryLine.FindAllStringSubmatch(text, memoryHookMax)
+	if len(queries) == 0 {
+		return text
+	}
+	s, err := openMemory("", mode == "keys")
+	if err != nil {
+		return x.hookNote(text, queries, "the memory store does not open: "+err.Error())
+	}
+	for _, m := range queries {
+		found, err := s.Search(m[1], memoryHookNotes)
+		if err != nil {
+			text = strings.Replace(text, m[0], "[memory: not searched, "+err.Error()+"]", 1)
+			continue
+		}
+		if len(found) == 0 {
+			text = strings.Replace(text, m[0], "[memory: nothing found]", 1)
+			continue
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "From the memory store, for %q:", m[1])
+		for _, r := range found {
+			n, err := s.Get(r.ID)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(&b, "\n--- note %s: %s (found by %s)\n%s", n.ID, n.Title, r.Why, n.Body)
+		}
+		text = strings.Replace(text, m[0], b.String(), 1)
+	}
+	return text
+}
+
+// hookNote leaves the prompt as it is and says why the hook did not run.
+func (x *cli) hookNote(text string, queries [][]string, why string) string {
+	if !x.json {
+		fmt.Fprintln(os.Stderr, paint(cDim, "@memory: "+why))
+	}
+	return text
+}

@@ -125,6 +125,7 @@ func (x *cli) prompt(say bool) error {
 		}
 		text = prompts.Task(t.Text, text)
 	}
+	text = x.expandMemory(text)
 	body := map[string]any{"prompt": text, "driver": *drv, "session": *session, "timeout_s": *timeout}
 	if err := pc.body("", body); err != nil {
 		return err

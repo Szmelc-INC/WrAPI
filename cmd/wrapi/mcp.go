@@ -284,7 +284,7 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 			},
 		})
 	}
-	return append(tools, x.mcpChains(dir, write)...)
+	return append(append(tools, x.mcpToolkit(root, write)...), x.mcpChains(dir, write)...)
 }
 
 func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, steps int, write bool, choice prompts.Choice) (string, error) {

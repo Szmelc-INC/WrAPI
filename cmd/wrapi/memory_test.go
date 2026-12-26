@@ -6,6 +6,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,5 +130,36 @@ func TestMemoryCmd(t *testing.T) {
 	}
 	if _, err = runMemory(t, "sql", "SELECT 1"); err != nil && !errors.Is(err, memory.ErrNoSQL) {
 		t.Errorf("sql: %v", err)
+	}
+}
+
+func TestMemoryHook(t *testing.T) {
+	t.Setenv("WRAPI_MEMORY_DIR", t.TempDir())
+	t.Setenv("WRAPI_MEMORY_RAG", "keys")
+	t.Setenv("NO_COLOR", "1")
+	if _, err := runMemory(t, "add", "-title", "Replay", "The track starts again when enter is pressed."); err != nil {
+		t.Fatal(err)
+	}
+	x := &cli{}
+	got := x.expandMemory("Why does it start over?\n@memory: enter pressed\nAnswer shortly.")
+	if !strings.Contains(got, "--- note ") || !strings.Contains(got, "The track starts again when enter is pressed.") || !strings.HasPrefix(got, "Why does it start over?\nFrom the memory store") || !strings.HasSuffix(got, "\nAnswer shortly.") {
+		t.Errorf("hook: %q", got)
+	}
+	if got := x.expandMemory("No hook here: memory: no."); got != "No hook here: memory: no." {
+		t.Errorf("a line that is not a hook was changed: %q", got)
+	}
+	if got := x.expandMemory("@memory: zucchini"); !strings.Contains(got, "nothing found") {
+		t.Errorf("nothing found: %q", got)
+	}
+	t.Setenv("WRAPI_MEMORY_RAG", "off")
+	if got := x.expandMemory("@memory: enter"); got != "@memory: enter" {
+		t.Errorf("off: %q", got)
+	}
+	t.Setenv("WRAPI_MEMORY_RAG", "")
+	blocker := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(blocker, []byte("x"), 0o644)
+	t.Setenv("WRAPI_MEMORY_DIR", filepath.Join(blocker, "memory")) // under a file: cannot be made
+	if got := x.expandMemory("@memory: enter"); !strings.Contains(got, "@memory: enter") {
+		t.Errorf("a store that does not open leaves the prompt: %q", got)
 	}
 }
