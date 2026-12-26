@@ -1,0 +1,22 @@
+{
+  "id": "doubao",
+  "label": "Doubao (ByteDance)",
+  "start": {
+    "strategy": "input",
+    "url": "https://www.doubao.com/chat/",
+    "wait_selector": "[data-testid=\"chat_input_input\"]",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "[data-testid=\"chat_input_input\"] .ProseMirror",
+    "input_mode": "insert",
+    "focus_click": true
+  },
+  "login_url": "https://www.doubao.com/chat/",
+  "login_hint": "Doubao is region locked outside China: log in with a Chinese (+86) phone number or the Doubao app QR code, then close the window. Without one, use the dola driver.",
+  "logged_out_selector": "[class*=\"login-btn-header\"], [data-testid=\"login_content\"], :text(\"受区域限制\")",
+  "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"use necessary cookies only\", \"allow essential cookies\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-testid=\\\"send_message\\\"]\", \"ai\": \"[data-testid=\\\"receive_message\\\"] [data-testid=\\\"message_text_content\\\"]\", \"sources\": \"[data-testid=\\\"receive_message\\\"] a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \"[data-testid=\\\"send_message\\\"]\", \"ai\": \"[data-testid=\\\"receive_message\\\"] [data-testid=\\\"message_text_content\\\"]\", \"sources\": \"[data-testid=\\\"receive_message\\\"] a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}
