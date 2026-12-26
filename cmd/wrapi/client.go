@@ -303,8 +303,21 @@ func rmCmd(x *cli) error {
 func driversCmd(x *cli) error {
 	x.client()
 	byRank := x.fs.Bool("rank", false, "order the sites as `auto` would try them now, with what it goes by")
+	category := x.fs.String("category", "", "catalog: only this `category`: "+strings.Join(driver.Categories, ", "))
 	if err := x.parse(); err != nil {
 		return err
+	}
+	switch verb := x.arg(0); verb {
+	case "":
+	case "catalog":
+		return x.driversCatalog(*category)
+	case "show":
+		if x.arg(1) == "" {
+			return usageError("usage: wrapi drivers show ID")
+		}
+		return x.driverShow(x.arg(1))
+	default:
+		return usageError(fmt.Sprintf("unknown verb %q (see `wrapi drivers --help`)", verb))
 	}
 	list, err := x.api().Drivers(context.Background())
 	if err != nil {
@@ -340,9 +353,15 @@ func driversCmd(x *cli) error {
 		} else if d.AvgMS > 0 {
 			status = fmt.Sprintf("%s, %.0f s", d.Status, float64(d.AvgMS)/1000)
 		}
-		rows = append(rows, []string{mark, paint(cAcc, d.ID), d.Label, login, status})
+		what := "" // auto and pool are names for sites, not sites
+		if len(d.Members) == 0 {
+			if e, ok := driver.Find(d.ID); ok {
+				what = clip(e.Summary, 56)
+			}
+		}
+		rows = append(rows, []string{mark, driverColor(d.ID), d.Label, login, status, what})
 	}
-	table(os.Stdout, []string{" ", "DRIVER", "SITE", "LOGIN", "STATUS"}, rows)
+	table(os.Stdout, []string{" ", "DRIVER", "SITE", "LOGIN", "STATUS", "WHAT IT IS"}, rows)
 	return nil
 }
 

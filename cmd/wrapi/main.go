@@ -78,7 +78,7 @@ func commands() []command {
 
 		{gProfiles, "profile", "VERB …", "manage browser profiles (see `wrapi profile --help`)", profileCmd, profileVerbs, false},
 
-		{gBrowser, "drivers", "[--rank]", "list site drivers (* marks the default); --rank: as `auto` would try them, and why", driversCmd, []string{"--rank", "--json"}, false},
+		{gBrowser, "drivers", "[VERB]", "list site drivers (* marks the default); --rank: as `auto` would try them, and why; catalog | show ID: every site, live and planned, categorized and summarized", driversCmd, []string{"catalog", "show", "--rank", "--json"}, false},
 		{gBrowser, "login", "DRIVER", "open a site's login page and wait for the login", loginCmd, driverExample, false},
 		{gBrowser, "browser", "[VERB]", "status | start | stop | restart the browser", browserCmd, browserVerbs, false},
 		{gBrowser, "window", "[MODE]", "show or change where the browser lives: virtual | workspace | mini | visible", windowCmd, windowModes, false},
