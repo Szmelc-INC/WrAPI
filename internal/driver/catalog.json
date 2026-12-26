@@ -11,6 +11,7 @@
   {"id":"alice","label":"Yandex Alice AI (guest)","category":"guest","status":"live","summary":"Yandex's assistant, usable without an account. Strongest in Russian.","url":"https://yandex.ru/alice"},
   {"id":"gigachat","label":"GigaChat (guest)","category":"guest","status":"live","summary":"Sber's Russian assistant, usable as a guest. Strongest in Russian.","url":"https://giga.chat"},
   {"id":"longcat","label":"LongCat (guest)","category":"guest","status":"live","summary":"Meituan's LongCat chat, keyless. Good at Chinese.","url":"https://longcat.ai"},
+  {"id":"ernie","label":"Baidu ERNIE (guest)","category":"guest","status":"live","summary":"Baidu's Wenxin assistant (ERNIE), usable as a guest. Strongest in Chinese; Baidu may show a slider check.","url":"https://chat.baidu.com"},
   {"id":"bsc-alia","label":"BSC ALIA assistants","category":"guest","status":"live","summary":"Open ALIA models served by the Barcelona Supercomputing Center on Hugging Face chat. Keyless, a quota per session.","url":"https://huggingface.co/chat"},
   {"id":"euria","label":"Infomaniak Euria (guest)","category":"guest","status":"live","summary":"A Swiss-hosted assistant from Infomaniak, built around privacy.","url":"https://euria.ch"},
   {"id":"grammarly","label":"Grammarly AI Chat (guest)","category":"guest","status":"live","summary":"Grammarly's assistant. More than a spell checker when asked for general answers.","url":"https://www.grammarly.com"},
@@ -41,7 +42,6 @@
   {"id":"genspark","label":"Genspark","category":"account","status":"planned","summary":"Genspark's super agent: search, phone calls and slides.","needs":"a login and a driver","url":"https://www.genspark.ai"},
   {"id":"doubao","label":"Doubao","category":"account","status":"planned","summary":"ByteDance's Doubao, the most used chat in China.","needs":"a phone login and a driver","url":"https://www.doubao.com"},
   {"id":"yuanbao","label":"Tencent Yuanbao","category":"account","status":"planned","summary":"Tencent's assistant (Hunyuan and DeepSeek behind it).","needs":"a WeChat login and a driver","url":"https://yuanbao.tencent.com"},
-  {"id":"ernie","label":"Baidu ERNIE Bot","category":"account","status":"planned","summary":"Baidu's ERNIE Bot (Yiyan).","needs":"a Baidu account and a driver","url":"https://yiyan.baidu.com"},
   {"id":"chatglm","label":"ChatGLM","category":"account","status":"planned","summary":"Zhipu's ChatGLM, the Chinese twin of Z.ai.","needs":"a login and a driver","url":"https://chatglm.cn"},
   {"id":"minimax","label":"MiniMax Agent","category":"account","status":"planned","summary":"MiniMax's agent on the Halo models.","needs":"a login and a driver","url":"https://agent.minimax.io"},
   {"id":"clova-x","label":"Naver CLOVA X","category":"account","status":"planned","summary":"Naver's assistant, the one most used in Korea.","needs":"a Naver account and a driver","url":"https://clova-x.naver.com"}
