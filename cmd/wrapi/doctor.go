@@ -133,7 +133,7 @@ func doctorCmd(x *cli) error {
 		add("harnesses", "ok", "connected: "+strings.Join(connected, ", ")+"; found: "+strings.Join(found, ", "), "")
 	}
 	if len(staleIn) > 0 {
-		add("skills", "warn", "copies older than this binary in "+strings.Join(staleIn, ", "), "wrapi harness sync")
+		add("skills", "warn", "copies differ from this binary's in "+strings.Join(staleIn, ", "), "wrapi harness sync")
 	}
 
 	failed := 0
