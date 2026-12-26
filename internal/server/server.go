@@ -68,6 +68,11 @@ type Options struct {
 	Router string
 	// RouterToken is the router's bearer token, if it wants one.
 	RouterToken string
+	// Fallback is the driver that gets a prompt once more when every site
+	// asked declined it ("I can't help with that"), normally the local
+	// uncensored model; "": none. Answers that read as a refusal count as
+	// declined on every site while it is set.
+	Fallback string
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -94,6 +99,12 @@ type Server struct {
 // New builds the handler set. All endpoints speak JSON (except the debug
 // screenshot/HTML ones, which return raw bytes).
 func New(e *engine.Engine, opt Options) (*Server, error) {
+	if opt.Fallback != "" {
+		if _, err := e.Drivers().Get(opt.Fallback); err != nil {
+			return nil, fmt.Errorf("refusal fallback: %w", err)
+		}
+		e.DetectRefusals(true)
+	}
 	if err := checkPool(e.Drivers(), opt.Pool); err != nil {
 		return nil, err
 	}
@@ -380,6 +391,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var unredact redact.Tokens
 	job := request{
 		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model), run: req.Run,
+		noLocal: noLocal(r),
 		mode: engine.Auto, timeout: s.timeoutFor(req.TimeoutS, chatLen(req.Messages), modelDriver(req.Model)),
 		choice: req.Choice, ownSystem: slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
 			return m.Role == "system" || m.Role == "developer"
@@ -403,7 +415,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
 	id := "chatcmpl-" + tag
 	extras := func(a *engine.Answer, sess *engine.Session) map[string]any {
-		return map[string]any{"sources": a.Sources, "url": a.URL, "session": sess.ID, "mode": a.Mode, "partial": a.Partial}
+		x := map[string]any{"sources": a.Sources, "url": a.URL, "session": sess.ID, "mode": a.Mode, "partial": a.Partial}
+		if a.Fallback != "" {
+			x["fallback"], x["reason"] = a.Fallback, a.Reason
+		}
+		return x
 	}
 
 	if !req.Stream {
@@ -639,7 +655,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 			onDelta = func(d string) { line(map[string]any{"delta": unredact.Apply(d)}) }
 		}
 		job := request{
-			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode,
+			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode, noLocal: noLocal(r),
 			timeout: s.timeoutFor(req.TimeoutS, len(promptText), req.Driver), onDelta: onDelta, choice: req.Choice, run: req.Run,
 			prompt: func(*engine.Session) string { return promptText },
 		}
@@ -662,6 +678,9 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		}
 		if sess.ID == cachedSession {
 			result["cached"] = true
+		}
+		if a.Fallback != "" {
+			result["fallback"], result["reason"] = a.Fallback, a.Reason
 		}
 		if req.Stream {
 			line(result)
@@ -956,7 +975,7 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, engine.ErrLoop):
 		status, code = http.StatusLoopDetected, "loop"
-	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrUnavailable):
+	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrUnavailable), errors.Is(err, engine.ErrGPUQuiet):
 		status = http.StatusServiceUnavailable
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, engine.ErrNoAnswer), errors.Is(err, pw.ErrTimeout):
 		status = http.StatusGatewayTimeout

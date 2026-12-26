@@ -685,6 +685,9 @@ func (r *run) finish(mode string) (*Answer, error) {
 	if re := r.spec.Declined; re != nil && re.MatchString(a.Answer) {
 		return nil, fmt.Errorf("%s: %w (it showed web results instead of an answer)", r.spec.Label, ErrDeclined)
 	}
+	if r.emitted == "" && r.e.refused(a.Answer) { // what streamed cannot be taken back
+		return nil, fmt.Errorf("%s: %w (a refusal)", r.spec.Label, ErrDeclined)
+	}
 	r.emit(a.Answer, true)
 
 	list, _ := m["sources"].([]any)

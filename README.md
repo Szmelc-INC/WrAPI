@@ -800,6 +800,27 @@ list (`--driver jimmy,mercury`) or add it to the setting: when the site cannot
 be reached, or a prompt is longer than its 12,000 characters, the next one
 answers.
 
+### Refusals: the local model
+
+An answer that reads as a refusal ("I can't help with that", "I'm sorry, but I
+cannot assist", "As an AI…", "抱歉，我无法…", "Przykro mi, ale nie mogę…";
+package `internal/refusal`, short answers that open with one only) counts as
+declined on every site, like a driver's `declined_re`: the next site of the
+list gets the prompt. When no site of the list answered, the prompt goes once
+more to `refusal_local` (default `ollama-uncensored`, the uncensored model on
+the local GPU), and the answer says so:
+
+```json
+{"answer": "…", "driver": "ollama-uncensored", "fallback": "ollama-uncensored", "reason": "declined"}
+```
+
+(`wrapi.fallback` and `wrapi.reason` on the OpenAI endpoint.) It does not
+happen while the [GPU quiet gate](#api-drivers) is closed, for a conversation
+that has begun (its history stays on its site), for an answer that already
+streamed to the client, or for requests with the header `X-Wrapi-No-Local`;
+then the request fails with `502` as before. `refusal_local=off` turns it off,
+and refusals are answers again.
+
 ### The best site: `auto`
 
 `auto` chooses for each prompt the site of the pool that is most likely to
@@ -1067,7 +1088,7 @@ one](#the-best-site-auto) at the moment.
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
 `cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `history` (`on`/`off`), `history_dir`,
 `history_mb`, `hl`, `memory_dir`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
-`prompts_dir`, `proxy`, `router` and `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `searxng_url` (see [Tools](#tools-the-web-files-shell-functions-memory)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
+`prompts_dir`, `proxy`, `refusal_local` (see [Refusals](#refusals-the-local-model)), `router` and `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `searxng_url` (see [Tools](#tools-the-web-files-shell-functions-memory)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
 `browser` is a Chromium executable to use instead of the one Playwright
@@ -1311,7 +1332,7 @@ How the pieces map to behaviour:
 | `unavailable_re` | matches answers that are a notice of the site ("the model is starting") → HTTP 503 instead of an answer |
 | `declined_re` | matches answers in which the AI declined this one prompt (web results instead of an answer) → the next site of the list, no cooldown; HTTP 502 if none is left |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
-| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), and for `openai` also `key_env`, `params`, `no_stream`, `layer`; `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
+| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), and for `openai` also `key_env`, `params`, `no_stream`, `layer`, `gpu` (a model on the local GPU, asked only while the quiet gate is open); `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
 
 `state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
 an answer element as Markdown. Ordinary chat pages need no more than
@@ -1332,7 +1353,7 @@ browser, and it answers in about a second. `api.kind` is the wire protocol:
 | kind | protocol | fields |
 |---|---|---|
 | `jimmy` | chatjimmy.ai: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block | `url`, `model`, `system_prompt`, `top_k`, `headers`, `concurrency` |
-| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `no_stream`, `layer` |
+| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `no_stream`, `layer`, `gpu` |
 
 ```json
 {"id": "groq-api", "label": "Groq API",
@@ -1364,8 +1385,21 @@ The contract of an `openai` driver:
   See [szmelc-router](#szmelc-router-and-silkrouter).
 - **Not in `auto`**: the bundled API drivers have no `auto` block; name them,
   or put them in a list or the `pool` setting.
+- **The local GPU**: `gpu: true` marks a model on this machine's GPU
+  (ollama). It is asked only while the quiet gate is open: the `gpu-gate`
+  service (Agentic-101) writes `$XDG_RUNTIME_DIR/gpu-gate.json`,
+  `{"open":bool,"reason":"game:<appid>|dnd|override","since":…}`, closed while
+  a Steam game runs or notifications are paused. Closed, the driver answers
+  `503` "gpu quiet" and sends nothing; that does not cool it down, and a list
+  moves on. No file means open, a file that cannot be read means closed. Such
+  drivers always stream from the API (a cold model takes a while to load).
 
-Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`):
+Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`,
+`drivers/ollama-*.json`): `ollama-uncensored`
+(`orcarouter/Qwen3.8-27B-Uncensored:q6_K`, the [refusal
+fallback](#refusals-the-local-model)), `ollama-qwen` (`qwen3.8:27b`) and
+`ollama-gemma` (`hf.co/unsloth/gemma-4-12b-it-GGUF:Q8_0`), keyless, local, on
+the GPU (`OLLAMA_URL`, default `http://127.0.0.1:11434`);
 `szmelc-router` (keyless, local), `openrouter-api` (`OPENROUTER_API_KEY`),
 `zai-api` (`ZAI_API_KEY`), `groq-api` (`GROQ_API_KEY`), `chutes-api`
 (`CHUTES_API_KEY`), `cohere-api` (`COHERE_API_KEY`), `cloudflare-api`

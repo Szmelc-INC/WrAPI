@@ -21,6 +21,8 @@ import (
 	"unicode/utf8"
 
 	"wrapi/internal/driver"
+	"wrapi/internal/gpugate"
+	"wrapi/internal/refusal"
 )
 
 // Message is one turn of a conversation an API driver keeps.
@@ -72,6 +74,12 @@ func (e *Engine) apiSlot(ctx context.Context, spec *driver.Spec) (release func()
 // askAPI is Ask for an API driver.
 func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, onDelta func(string)) (*Answer, error) {
 	spec := s.spec
+	if spec.API.GPU {
+		// Nothing goes out while the GPU must stay quiet.
+		if g := gpugate.Read(); !g.Open {
+			return nil, fmt.Errorf("%s: %w (%s)", spec.ID, ErrGPUQuiet, g.Reason)
+		}
+	}
 	if err := s.tab.lock(ctx); err != nil {
 		return nil, err
 	}
@@ -137,7 +145,9 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	if chatFull(spec, mode, text) {
 		return nil, fmt.Errorf("%s: %w: %s", spec.Label, ErrChatFull, text)
 	}
-	if re := spec.Declined; re != nil && re.MatchString(text) {
+	// A refusal that already streamed to the client is its answer: it
+	// cannot be taken back to be asked elsewhere.
+	if re := spec.Declined; re != nil && re.MatchString(text) || onDelta == nil && e.refused(text) {
 		return nil, fmt.Errorf("%s: %w", spec.Label, ErrDeclined)
 	}
 	s.mu.Lock()
@@ -147,6 +157,13 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	s.mu.Unlock()
 	return &Answer{Answer: text, Sources: []Source{}, URL: spec.API.Home, Mode: mode}, nil
 }
+
+// refused reports whether an answer reads as a refusal, when the engine
+// looks for those (Config.Refusals).
+func (e *Engine) refused(text string) bool { return e.cfg.Refusals && refusal.Is(text) }
+
+// DetectRefusals sets Config.Refusals; call it before the first ask.
+func (e *Engine) DetectRefusals(on bool) { e.cfg.Refusals = on }
 
 // apiPost sends one request and reads the answer back, streaming its text
 // to onDelta. retry tells whether the failure may pass when tried again.

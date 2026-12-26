@@ -4,17 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
+	"wrapi/internal/gpugate"
 	"wrapi/internal/prompts"
 )
 
 // PoolID is the driver name that stands for the configured pool.
 const PoolID = "pool"
+
+// DefaultFallback is the driver that gets a prompt every site declined:
+// the uncensored model on the local GPU.
+const DefaultFallback = "ollama-uncensored"
 
 // DefaultPool are the sites `pool` tries when none are configured.
 const DefaultPool = "google-ai,chatgpt,mercury,lumo,ecosia,deepai"
@@ -127,6 +134,7 @@ func (h *health) usable(ids []string) ([]string, error) {
 // failed with err.
 func another(err error) bool {
 	return failure(err) != "" || errors.Is(err, engine.ErrTooLong) || errors.Is(err, engine.ErrDeclined) ||
+		errors.Is(err, engine.ErrGPUQuiet) || // the GPU must stay quiet; a web AI need not
 		errors.Is(err, engine.ErrLoop) // that site would hand the request back; another need not
 }
 
@@ -169,7 +177,13 @@ type request struct {
 	// oneShot is the prompt of an ephemeral request, known before a
 	// session is chosen; it makes the answer cacheable.
 	oneShot string
+	// noLocal keeps the prompt off the local models: no refusal fallback
+	// (header X-Wrapi-No-Local).
+	noLocal bool
 }
+
+// noLocal reports whether a request asks to stay off the local models.
+func noLocal(r *http.Request) bool { return r.Header.Get("X-Wrapi-No-Local") != "" }
 
 // ask carries out a request. A conversation that has begun stays on its
 // site; everything else moves on when a site refuses or fails.
@@ -183,6 +197,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		return nil, nil, err
 	}
 	var ids []string // stays empty when the choice is open
+	continuing := false // a conversation that has begun, on its site
 	if !req.ephemeral {
 		old, err := s.eng.Find(req.session)
 		switch {
@@ -193,6 +208,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		case err == nil && old.Turns() > 0 && slices.Contains(members, old.Driver):
 			ids = []string{old.Driver}
 		}
+		continuing = ids != nil && old.Turns() > 0
 	}
 	key := ""
 	if req.ephemeral && req.oneShot != "" && s.cache != nil {
@@ -232,7 +248,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	if onDelta != nil {
 		onDelta = func(d string) { began = true; req.onDelta(d) }
 	}
-	err = failover(ctx, ids, func() bool { return began }, func(id string) error {
+	try := func(id string) error {
 		if done == nil {
 			done = s.health.begin(id)
 		}
@@ -253,11 +269,49 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			s.health.note(sess.Driver, err, time.Since(start))
 		}
 		return err
-	})
+	}
+	err = failover(ctx, ids, func() bool { return began }, try)
+	if err != nil && !began && !continuing && ctx.Err() == nil && s.mayFallBack(req, ids, err) {
+		fb := s.opt.Fallback
+		log.Printf("every site declined the prompt, asking %s", fb)
+		if spec, gerr := s.drivers.Get(fb); gerr == nil && spec.TimeoutS > 0 {
+			// A local model may first have to load.
+			req.timeout = max(req.timeout, time.Duration(spec.TimeoutS)*time.Second)
+		}
+		if ferr := try(fb); ferr != nil {
+			err = fmt.Errorf("%w; the fallback %s failed too: %v", err, fb, ferr)
+		} else {
+			a.Fallback, a.Reason, err = fb, "declined", nil
+		}
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	return a, sess, nil
+}
+
+// mayFallBack reports whether a request that every site of ids declined
+// (err) goes once more to the fallback driver: one is set, the request
+// may go to local models, the fallback was not asked already, and the GPU
+// it runs on is free. A conversation that has begun stays on its site
+// (its history cannot move), and an answer that began to stream cannot be
+// taken back; ask checks those.
+func (s *Server) mayFallBack(req request, ids []string, err error) bool {
+	fb := s.opt.Fallback
+	if fb == "" || req.noLocal || !errors.Is(err, engine.ErrDeclined) || slices.Contains(ids, fb) {
+		return false
+	}
+	spec, gerr := s.drivers.Get(fb)
+	if gerr != nil {
+		return false
+	}
+	if spec.API != nil && spec.API.GPU {
+		if g := gpugate.Read(); !g.Open {
+			log.Printf("every site declined the prompt; %s is quiet (%s)", fb, g.Reason)
+			return false
+		}
+	}
+	return true
 }
 
 // send puts a request to one session, with the preamble in front when the

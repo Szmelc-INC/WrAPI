@@ -96,6 +96,10 @@ type APISpec struct {
 	// a request that already passed through it is refused at once instead
 	// of going round in a loop, and the driver is not listed to it.
 	Layer string `json:"layer,omitempty"`
+	// GPU marks a model on the local GPU (ollama): it is refused with
+	// "gpu quiet" while the quiet gate ($XDG_RUNTIME_DIR/gpu-gate.json) is
+	// closed, and nothing goes out.
+	GPU bool `json:"gpu,omitempty"`
 }
 
 // Spec is one complete site driver.

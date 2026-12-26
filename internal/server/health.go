@@ -90,6 +90,7 @@ func broken(err error) error {
 	case err == nil, failure(err) != "",
 		errors.Is(err, context.Canceled), errors.Is(err, engine.ErrTooLong), errors.Is(err, engine.ErrDeclined),
 		errors.Is(err, engine.ErrChatFull), errors.Is(err, engine.ErrBadMode), errors.Is(err, engine.ErrStopped),
+		errors.Is(err, engine.ErrGPUQuiet),
 		errors.Is(err, engine.ErrNotFound), errors.Is(err, engine.ErrConflict):
 		return err
 	}
