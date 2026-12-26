@@ -349,7 +349,7 @@ var harnesses = []harness{
 	{"qwen", "qwen", []string{"mcp", "add", "-s", "user", "wrapi", "BIN", "mcp"}, []string{"mcp", "remove", "-s", "user", "wrapi"}, ".qwen/skills"},
 	{"copilot", "copilot", []string{"mcp", "add", "wrapi", "--", "BIN", "mcp"}, []string{"mcp", "remove", "wrapi"}, ""},
 	{"pi", "pi", []string{"mcp", "add", "wrapi", "--", "BIN", "mcp"}, []string{"mcp", "remove", "wrapi"}, ""},
-	{"szmelc", "szmelc", []string{"mcp", "add", "wrapi", "--", "BIN", "mcp"}, []string{"mcp", "remove", "wrapi"}, ".agents/skills"},
+	{"szmelc-code", "szmelc", []string{"mcp", "add", "wrapi", "--", "BIN", "mcp"}, []string{"mcp", "remove", "wrapi"}, ".agents/skills"},
 	{"droid", "droid", []string{"mcp", "add", "wrapi", "BIN", "mcp"}, []string{"mcp", "remove", "wrapi"}, ""},
 	{"openclaw", "openclaw", []string{"mcp", "set", "wrapi", `{"command":"BIN","args":["mcp"]}`}, []string{"mcp", "unset", "wrapi"}, ""},
 }

@@ -8,19 +8,19 @@ import (
 // The szmelc harness registers through the manager's own `szmelc mcp`,
 // which writes the Agent Skills registry (~/.agents/mcp.json) that the
 // szmelc code engine reads, and takes the skills into ~/.agents/skills.
-func TestHarnessSzmelc(t *testing.T) {
+func TestHarnessSzmelcCode(t *testing.T) {
 	var h *harness
 	for i := range harnesses {
-		if harnesses[i].name == "szmelc" {
+		if harnesses[i].name == "szmelc-code" {
 			h = &harnesses[i]
 			break
 		}
 	}
 	if h == nil {
-		t.Fatal("no szmelc harness registered")
+		t.Fatal("no szmelc-code harness registered")
 	}
 	if h.bin != "szmelc" {
-		t.Errorf("bin = %q, want szmelc", h.bin)
+		t.Errorf("bin = %q, want szmelc (the Szmelc Core manager)", h.bin)
 	}
 	// BIN is the running test binary; only the shape around it matters.
 	add := h.command(h.add)
