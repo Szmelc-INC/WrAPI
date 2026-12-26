@@ -596,6 +596,11 @@ The pool is the setting `pool` (default
 `google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
 see what you send.
 
+`jimmy` is not in the default pool until it has been checked live. Name it in a
+list (`--driver jimmy,mercury`) or add it to the setting: when the site cannot
+be reached, or a prompt is longer than its 12,000 characters, the next one
+answers.
+
 ### The best site: `auto`
 
 `auto` chooses for each prompt the site of the pool that is most likely to
