@@ -1,0 +1,30 @@
+{
+  "id": "meta-ai-messenger",
+  "label": "Meta AI (Messenger on facebook.com)",
+  "login_url": "https://www.facebook.com/messages/",
+  "login_hint": "Log in to Facebook in the browser (`wrapi window visible`); messenger.com closed in April 2026 and its chats live on facebook.com/messages. Open the Meta AI chat there once (search \"Meta AI\" or start it from the Meta AI button), so it is in the chat list. The profile keeps the login.",
+  "logged_out_selector": "#login_form, form[action*=\"/login/\"], input[name=\"pass\"]",
+  "blocked_on_url": "/checkpoint/",
+  "single_tab": true,
+  "stable_polls": 5,
+  "start": {
+    "strategy": "input",
+    "url": "https://www.facebook.com/messages/",
+    "open_selector": "[role=\"navigation\"] a[href*=\"/messages/t/\"]:has-text(\"Meta AI\")",
+    "wait_selector": "[role=\"main\"] div[contenteditable=\"true\"][role=\"textbox\"]"
+  },
+  "followup": {
+    "input_selector": "[role=\"main\"] div[contenteditable=\"true\"][role=\"textbox\"]",
+    "input_mode": "insert",
+    "send_button": "[role=\"main\"] [aria-label=\"Press enter to send\" i], [role=\"main\"] [aria-label=\"Send\" i]",
+    "focus_click": true,
+    "max_chars": 20000
+  },
+  "guard_js": "() => { if (!/(^|\\.)(facebook|messenger)\\.com$/.test(location.hostname) || !/\\/t\\/[^/]+/.test(location.pathname)) return false; const main = document.querySelector('[role=\"main\"]'); if (!main) return false; const title = [...main.querySelectorAll('h1, h2, [role=\"heading\"]')].some(e => (e.innerText || '').trim().split('\\n')[0] === 'Meta AI'); const box = main.querySelector('div[contenteditable=\"true\"][role=\"textbox\"]'); const ai = !!box && /meta ai/i.test((box.getAttribute('aria-label') || '') + ' ' + (box.getAttribute('aria-placeholder') || '') + ' ' + (box.parentElement ? box.parentElement.innerText : '')); return title && ai; }",
+  "consent_js": "() => { const b = document.querySelector('[data-cookiebanner=\"accept_only_essential_button\"]'); if (b && b.getClientRects().length) { b.click(); return 'decline optional cookies'; } for (const x of document.querySelectorAll('[role=\"dialog\"] [role=\"button\"], [role=\"dialog\"] button')) { const n = (x.innerText || '').trim().toLowerCase(); if (['decline optional cookies', 'only allow essential cookies', 'not now'].includes(n)) { x.click(); return n; } } return null; }",
+  "state_js": "() => { const main = document.querySelector('[role=\"main\"]'); const rows = main ? [...main.querySelectorAll('[role=\"row\"]')] : []; const own = r => [...r.querySelectorAll('span, h4, h5, h6')].some(s => /^you sent$/i.test((s.textContent || '').trim())); let at = -1; rows.forEach((r, i) => { if (own(r)) at = i; }); const ai = at < 0 ? [] : rows.slice(at + 1).filter(r => !own(r)); const body = r => [...r.querySelectorAll('div[dir=\"auto\"]')].filter(d => !d.parentElement.closest('div[dir=\"auto\"]')).map(d => md(d)).filter(t => t && t !== 'Meta AI').join('\\n'); const text = ai.map(body).filter(Boolean).join('\\n\\n'); const busy = ai.some(r => !!r.querySelector('[aria-label*=\"typing\" i]')); return { ready: ai.length > 0 && !!text, text, turn: at < 0 ? '' : String(at), busy, complete: false }; }",
+  "extract_js": "() => { const main = document.querySelector('[role=\"main\"]'); const rows = main ? [...main.querySelectorAll('[role=\"row\"]')] : []; const own = r => [...r.querySelectorAll('span, h4, h5, h6')].some(s => /^you sent$/i.test((s.textContent || '').trim())); let at = -1; rows.forEach((r, i) => { if (own(r)) at = i; }); const ai = at < 0 ? [] : rows.slice(at + 1).filter(r => !own(r)); const body = r => [...r.querySelectorAll('div[dir=\"auto\"]')].filter(d => !d.parentElement.closest('div[dir=\"auto\"]')).map(d => md(d)).filter(t => t && t !== 'Meta AI').join('\\n'); const text = ai.map(body).filter(Boolean).join('\\n\\n'); const busy = ai.some(r => !!r.querySelector('[aria-label*=\"typing\" i]')); const sources = []; ai.forEach(r => r.querySelectorAll('a[href^=\"http\"]').forEach(a => { const href = a.href; if (!sources.some(s => s.href === href)) sources.push({ site: '', title: (a.innerText || '').trim(), snippet: '', href }); })); return { answer: text, sources, turns: rows.filter(own).length }; }",
+  "cleanup": {
+    "strip_suffix_contains": "Meta AI can make mistakes"
+  }
+}
