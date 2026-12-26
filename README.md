@@ -62,6 +62,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
+| `wrapi search …`   | the web through many engines at once: `QUERY`, `engines`, `fetch URL`, see [Tools](#tools-the-web-files-shell-functions-memory) |
 | `wrapi memory …`   | notes as Markdown, found by key words, meaning and SQL: `add`, `search`, `ls`, `show ID`, `rm ID`, `stats`, `sql`, `reindex`, `path`, see [Memory](#memory) |
 | `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
 | `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
@@ -442,6 +443,60 @@ part. `--json` has both, and `keywords`, the words of the query a note has;
 `-id ID` replaces a note, keeping what the new one leaves empty. `rm` does
 not delete: the note moves to `.trash/` in the store, for you to delete for
 good.
+
+## Tools: the web, files, shell, functions, memory
+
+Besides the web AIs, `wrapi mcp` serves an agent a **toolkit**, and the
+same parts are on the command line.
+
+| Group | MCP tools | On the command line |
+|-------|-----------|---------------------|
+| web | `wrapi_web_search`, `wrapi_web_fetch` | `wrapi search QUERY`, `wrapi search fetch URL` |
+| memory | `wrapi_memory_search`, `wrapi_memory_sql`; `wrapi_memory_add` with `--write` | `wrapi memory …` |
+| files of a project | `wrapi_fs_list`, `wrapi_fs_read`, `wrapi_fs_search`; `wrapi_fs_write` with `--write` | — |
+| shell | `wrapi_shell_run` with `--write`: in the sandbox of `wrapi agent` | — |
+| functions | `wrapi_fn_run` with `--write` | `wrapi fn test NAME ARGS` |
+| chains | `wrapi_chain_*` | `wrapi chain …` |
+
+The tools of a project directory are there when the MCP server is started
+with `-root DIR` (or `-C DIR`), a directory that can be worked on: a home
+directory cannot. Files that may hold secrets are refused, paths cannot
+leave the project, and `--write` is what lets anything change. Commands run
+in the sandbox (bubblewrap); `WRAPI_MCP_NET=1` lets them reach the network.
+Every agent harness that speaks MCP gets the same tools:
+`wrapi agents add ID`.
+
+```sh
+wrapi search "reciprocal rank fusion"              # every keyless engine at once
+wrapi search QUERY -engines duckduckgo,arxiv -k 3
+wrapi search engines                               # the catalog: what each needs and is good at
+wrapi search fetch https://example.com -max 4000   # a page as text
+```
+
+| Engine | Needs | |
+|--------|-------|-|
+| `duckduckgo`, `bing`, `wikipedia`, `hackernews`, `arxiv`, `stackexchange` | nothing | the default: all asked at once, hits in the order of the engines |
+| `github` | `GITHUB_TOKEN` (optional) | repositories; the token lifts the rate limit |
+| `brave`, `serper`, `tavily`, `exa`, `jina` | their key in the environment (`BRAVE_API_KEY`, …) | APIs made for agents and programs |
+| `searxng` | `WRAPI_SEARXNG_URL` (the setting `searxng_url`) | a metasearch you run |
+| `wrapi` | the service | a web AI asked through the drivers (`-driver auto`): it searches for you |
+
+`wrapi_web_fetch` and `wrapi search fetch` read public http and https pages
+only: a local or private address is refused.
+
+### `@memory:` in a prompt
+
+A line `@memory:QUERY` in a prompt of `ask` or `say` is replaced, before it
+is sent, with what the memory store answers to `QUERY` (three notes):
+
+```sh
+wrapi ask "@memory: mpv replay
+Why does the track start over on its own now?"
+```
+
+The notes go to the site with the prompt, so ask only for what may go
+there. `WRAPI_MEMORY_RAG` is `on` (the default), `keys` (no embedding
+model) or `off`.
 
 ## Chains
 
@@ -938,7 +993,7 @@ one](#the-best-site-auto) at the moment.
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
 `cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `history` (`on`/`off`), `history_dir`,
 `history_mb`, `hl`, `memory_dir`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
-`prompts_dir`, `proxy` and `router`, `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
+`prompts_dir`, `proxy`, `router` and `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `searxng_url` (see [Tools](#tools-the-web-files-shell-functions-memory)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
 `browser` is a Chromium executable to use instead of the one Playwright

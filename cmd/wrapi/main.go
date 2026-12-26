@@ -68,6 +68,7 @@ func commands() []command {
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "[VERB] TASK…", "let the AI work on a directory: read, edit and run things, for as long as it takes (see `wrapi agent --help`)", agentCmd, agentVerbs, true},
 		{gTalk, "prompt", "[VERB] …", "system, role, context, task and soul prompts: list | show | compose | new | path | check | install (see `wrapi prompt --help`)", promptCmd, promptVerbs, false},
+		{gTalk, "search", "[VERB] …", "the web through many engines at once (DuckDuckGo, Bing, Wikipedia, Hacker News, GitHub, arXiv, …): QUERY | engines | fetch URL", searchCmd, searchVerbs, true},
 		{gTalk, "memory", "[VERB] …", "notes as Markdown, found by key words, meaning and SQL: add | search | ls | show ID | rm ID | stats | sql | reindex | path (see `wrapi memory --help`)", memoryCmd, memoryVerbs, true},
 		{gTalk, "fn", "[VERB] …", "functions, our own tools in any language that agents call as @fn: list | show | test NAME ARGS | path | check", fnCmd, fnVerbs, false},
 
@@ -379,7 +380,7 @@ const defaultAddr = "127.0.0.1:8787"
 // settings are the config file keys; each is also an environment variable
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
-	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url",
+	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url", "searxng_url",
 	"history", "history_dir", "history_mb", "hl", "idle_tab", "memory_dir", "mini_height", "mini_width", "mode",
 	"pool", "profile", "profile_dir", "profiles_dir", "prompts_dir", "proxy", "router", "router_token", "system",
 	"timeout", "token", "workspace",
