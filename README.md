@@ -62,6 +62,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
+| `wrapi memory …`   | notes as Markdown, found by key words, meaning and SQL: `add`, `search`, `ls`, `show ID`, `rm ID`, `stats`, `sql`, `reindex`, `path`, see [Memory](#memory) |
 | `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
 | `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
@@ -401,6 +402,46 @@ the pack says so itself.
 - Sites that take a long first message for a web search (Google AI Mode)
   get the prompt with the message after their opener; a prompt and message
   too long together for the site go as two messages.
+
+## Memory
+
+A context is a cache; files are memory. `wrapi memory` keeps notes as
+Markdown files and finds them again by **key words**, by **meaning** and by
+**SQL**: for an agent that should not re-learn what it wrote down, and for
+you.
+
+```sh
+wrapi memory add -title "Replay at EOF" -tags mpv,lua "The track starts again when enter is pressed."
+git diff | wrapi memory add -stdin -title "The diff of Tuesday"      # the text from stdin
+wrapi memory search "how do I restart the song"                      # key words and meaning
+wrapi memory search "sqlite" -tag go -k 3                           # narrowed by tags
+wrapi memory ls                                                      # newest first
+wrapi memory show 9f5b44112e
+wrapi memory rm 9f5b44112e                                           # into .trash/, not gone
+wrapi memory stats
+wrapi memory sql "select title from notes where tags like '%mpv%'"   # SQL over the catalog
+wrapi memory reindex                                                 # the catalog and the vectors, again
+```
+
+Flags go before the text or all together after it; a text that starts with
+a dash goes after `--`, or through `-stdin`.
+
+| Part | What it is |
+|------|------------|
+| the notes | `~/.local/share/wrapi/memory/ID.md` (`WRAPI_MEMORY_DIR`, the setting `memory_dir`, `-dir`): one file per note, a head with `id`, `title`, `tags`, `created`, `updated`, `source`, then the text. **The files are the truth**: edit them, keep them in a repository, throw the rest away. |
+| key words | BM25 over the notes, in paragraphs of about 1200 bytes; a word in the title counts 4, in the tags 3, in the text 1. Always on. |
+| meaning | vectors of an embedding model: a local Ollama with an embedding model (found by itself: `nomic-embed-text`, `bge`, `e5`, `qwen3-embedding`, …), or any OpenAI-compatible embeddings endpoint (`WRAPI_EMBED_URL`, `WRAPI_EMBED_MODEL`, `WRAPI_EMBED_KEY`). Nothing answers: key words alone, and `stats` says why. The first search embeds what is new, then the cache answers. |
+| SQL | `index.db` beside the notes, through the `sqlite3` command (optional; WRAPI takes no dependency for it). Tables `notes`, `notes_fts` (FTS5: `MATCH 'vendor*'`), `vectors`, `meta`. `wrapi memory sql` is read-only, and brings the catalog up to date first. Without `sqlite3`: no catalog, and the vectors are cached in `vectors.json`. |
+
+The two rankings are mixed by reciprocal rank fusion. **`SCORE`** ranks the
+results of one search (the best is `1.00`); **`FOUND BY`** says which way
+found the note, with the cosine of its best paragraph when meaning took
+part. `--json` has both, and `keywords`, the words of the query a note has;
+`-keys` leaves the model out, fast and deterministic.
+
+`-id ID` replaces a note, keeping what the new one leaves empty. `rm` does
+not delete: the note moves to `.trash/` in the store, for you to delete for
+good.
 
 ## Chains
 
@@ -895,8 +936,8 @@ wrapi profile rename|rm|path|current …
 one](#the-best-site-auto) at the moment.
 
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
-`cache_dir`, `drivers_dir`, `history` (`on`/`off`), `history_dir`,
-`history_mb`, `hl`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
+`cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `history` (`on`/`off`), `history_dir`,
+`history_mb`, `hl`, `memory_dir`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
 `prompts_dir`, `proxy` and `router`, `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
 
