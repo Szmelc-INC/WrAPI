@@ -26,6 +26,7 @@ const chatPage = `<!doctype html><meta charset=utf-8><style>.ai{white-space:pre-
 <dialog id=pop style="position:fixed;inset:0;width:100%;height:100%"><button onclick="pop.close()">OK</button></dialog>
 <div id=login style="display:none">scan me</div>
 <div id=limit style="display:none">no more messages today</div>
+<div id=working style="display:none">Stop</div>
 <div id=bot style="display:none"><a href="/help/pow-captcha">Why am I seeing this?</a></div>
 <div id=main hidden><h1 id=title></h1><div id=log></div>
 <button id=send onclick="if (!window.early) { window.early = true; return; } if (box.innerText.trim()) { window.drop = false; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); }">Send</button>
@@ -45,6 +46,7 @@ box.addEventListener('keydown', e => {
   // Lumo at its guest limit: no new turn, the text stays, a card above the composer.
   if (box.innerText.includes('lumoquota')) { const c = document.createElement('div'); c.className = 'composer-pre-input'; c.innerHTML = '<div class="upsell-card"><p class="error-card-title">You\'ve reached your Lumo 2.0 Max limit</p><p class="error-card-message">Sign up for free to continue chatting.</p><button>Create a free account</button></div>'; document.body.append(c); return; }
   const text = box.innerText.trim(); box.textContent = '';
+  const card = () => { const c = document.createElement('div'); c.className = 'composer-pre-input'; c.innerHTML = '<p class="error-card-title">You\'ve reached your Lumo 2.0 Max limit</p>'; document.body.append(c); };
   fetch('/sent', { method: 'POST', body: JSON.stringify({ chat: window.chat, text }) });
   add('me', '');
   if (text.includes('gate')) { login.style.display = 'block'; return; }
@@ -52,6 +54,11 @@ box.addEventListener('keydown', e => {
   if (text.includes('botwall')) { log.style.display = 'none'; bot.style.display = 'block'; return; }
   if (text.includes('grow')) { const d = add('ai', ''); window.busy = true; let n = 0; const t = setInterval(() => { d.textContent += 'word' + n + ' '; if (++n === 12) { clearInterval(t); window.busy = false; } }, 300); return; }
   if (text.includes('aimode')) { const c = document.createElement('div'); c.dataset.subtree = 'aimfl'; c.innerHTML = '<div><div><svg width=9 height=9></svg></div><div>You\u2019ve hit your AI Mode limit</div></div><div>Come back at <bdi>22:20 CET</bdi> to continue</div>'; document.body.append(c); return; }
+  // Lumo's last allowed answer: the card comes up while it is written, with its end, or in its place.
+  if (text.includes('lastbusy')) { working.style.display = 'block'; setTimeout(card, 300); setTimeout(() => { const d = add('ai', ''); let n = 0; const t = setInterval(() => { d.textContent += 'w' + n + ' '; if (++n === 8) { clearInterval(t); working.style.display = 'none'; } }, 300); }, 4500); return; }
+  if (text.includes('lastdone')) { setTimeout(() => { card(); setTimeout(() => add('ai', 'the end'), 700); }, 600); return; }
+  if (text.includes('lastnone')) { setTimeout(card, 300); return; }
+  if (text.includes('lastcard')) { setTimeout(() => { card(); add('ai', 'You\'ve reached your Lumo 2.0 Max limit'); }, 300); return; }
   setTimeout(() => {
     const d = add('ai', 'Al');
     setTimeout(() => d.innerHTML = text.includes('rich')
@@ -78,7 +85,7 @@ const guestSpec = `{
  "start": {"strategy": "input", "url": "URL", "open_selector": "#open", "wait_selector": "#box", "reload": true},
  "followup": {"input_selector": "#box", "input_mode": "insert", "focus_click": true, "send_button": "#send"},
  "consent_js": "() => { const b = document.querySelector('dialog[open] button'); if (b) { b.click(); return 'ok'; } return null; }",
- "state_js": "() => chat({user: '.me', ai: '.ai', skip: '.no', sources: '.ai a'})",
+ "state_js": "() => chat({user: '.me', ai: '.ai', skip: '.no', busy: '#working', sources: '.ai a'})",
  "extract_js": "() => chat({user: '.me', ai: '.ai', skip: '.no', sources: '.ai a'})"
 }`
 
@@ -95,6 +102,79 @@ func TestChatSite(t *testing.T) {
 			testChatSite(t, mode)
 		})
 	}
+}
+
+// TestLastAnswerAtLimit: Lumo's limit card also comes up with the last answer
+// the limit allows. That answer counts, and so does the next one when the
+// site takes the message; without one it is the limit.
+func TestLastAnswerAtLimit(t *testing.T) {
+	if os.Getenv("WRAPI_E2E") == "" {
+		t.Skip("WRAPI_E2E is not set")
+	}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(chatPage))
+	}))
+	defer site.Close()
+	drivers := t.TempDir()
+	guest := strings.Replace(guestSpec, "URL", site.URL+"/?guest", 1)
+	if err := os.WriteFile(filepath.Join(drivers, "llimit.json"), []byte(limitSpec(t, guest, "llimit", "lumo.json")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := Start(Config{Profile: "a", ProfileDir: t.TempDir(), DriverDirs: []string{drivers}, WindowMode: ModeHeadless,
+		Workspace: 8, MiniWidth: 500, MiniHeight: 120})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	// Every case has its own tab, so they run at once.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for _, c := range []struct {
+		id   string
+		asks [][2]string // prompt, answer; "" for the limit
+	}{
+		{"busy", [][2]string{{"lastbusy", "w0 w1 w2 w3 w4 w5 w6 w7"}, {"after the card", "after the card"}, {"lumoquota", ""}}},
+		{"done", [][2]string{{"lastdone", "the end"}}},
+		{"none", [][2]string{{"lastnone", ""}}},
+		{"card", [][2]string{{"lastcard", ""}}},
+	} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := e.Session(c.id, "llimit")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for _, q := range c.asks {
+				start := time.Now()
+				a, err := e.Ask(context.Background(), s, Auto, q[0], 40*time.Second, nil)
+				switch {
+				case q[1] == "":
+					if !errors.Is(err, ErrLimit) || time.Since(start) > 20*time.Second {
+						t.Errorf("%s: %v after %s, want the limit", q[0], err, time.Since(start))
+					}
+				case err != nil || a.Answer != q[1]:
+					t.Errorf("%s: %+v, %v; want %q", q[0], a, err, q[1])
+				}
+			}
+		}()
+	}
+}
+
+// limitSpec is the guest spec under another id, with the limit selector of a
+// shipped driver.
+func limitSpec(t *testing.T, guest, id, file string) string {
+	t.Helper()
+	var sel struct {
+		Limit string `json:"limit_selector"`
+	}
+	if raw, err := fs.ReadFile(shipped.FS, file); err != nil || json.Unmarshal(raw, &sel) != nil || sel.Limit == "" {
+		t.Fatalf("%s limit selector: %v", file, err)
+	}
+	limited, _ := json.Marshal(sel.Limit)
+	return strings.Replace(strings.Replace(guest, `"#limit"`, string(limited), 1), `"guest"`, `"`+id+`"`, 1)
 }
 
 func testChatSite(t *testing.T, mode string) {
@@ -131,15 +211,7 @@ func testChatSite(t *testing.T, mode string) {
 	// The limit notices of Google AI Mode and Lumo, found by the shipped
 	// selectors.
 	for id, file := range map[string]string{"glimit": "google-ai-mode.json", "llimit": "lumo.json"} {
-		var sel struct {
-			Limit string `json:"limit_selector"`
-		}
-		if raw, err := fs.ReadFile(shipped.FS, file); err != nil || json.Unmarshal(raw, &sel) != nil || sel.Limit == "" {
-			t.Fatalf("%s limit selector: %v", file, err)
-		}
-		limited, _ := json.Marshal(sel.Limit)
-		spec := strings.Replace(strings.Replace(guest, `"#limit"`, string(limited), 1), `"guest"`, `"`+id+`"`, 1)
-		if err := os.WriteFile(filepath.Join(drivers, id+".json"), []byte(spec), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(drivers, id+".json"), []byte(limitSpec(t, guest, id, file)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
