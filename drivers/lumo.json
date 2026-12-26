@@ -3,8 +3,7 @@
   "label": "Proton Lumo (guest)",
   "auto": {
     "quality": 89,
-    "long_quality": 10,
-    "weak": ["long"]
+    "long_quality": 65
   },
   "start": {
     "strategy": "input",
