@@ -1051,10 +1051,22 @@ and ~40 more) behind one OpenAI endpoint. The two use each other:
 - **router → WRAPI**: szmelc-router has a provider `wrapi`
   (`WRAPI_URL`, default `http://127.0.0.1:8787`): `wrapi/auto`,
   `wrapi/google-ai`, `wrapi/chain/research` and the rest of `/v1/models`.
-- **No loops**: requests carry `X-Szmelc-Hop`. WRAPI refuses (508) and does
-  not list its `router/…` models for a request that came from the router or
-  through WRAPI, and `router/wrapi/…`; the router refuses what already passed
-  it. A `router` setting that points at WRAPI itself is turned off at start.
+- **router as a driver**: the API driver `szmelc-router`
+  (`wrapi/szmelc-router`, kind `openai`, the router's `auto` route at
+  `${SZMELC_ROUTER_URL:-http://127.0.0.1:8788}/v1`) is the router as a site
+  with conversations: it works in `say`, sessions, lists, pools and chains,
+  which `router/…` does not.
+- **No loops**: every Szmelc layer adds its name to `X-Szmelc-Hop` when it
+  hands a request on (WRAPI `wrapi`, the router `szmelc-router`), keeps the
+  hops it got in front, and refuses (508) a request that already carries its
+  own name. So WRAPI → router → WRAPI arrives as `wrapi,szmelc-router` and
+  is refused here, and router → WRAPI → router is refused at once by the
+  `szmelc-router` driver (an API driver with `layer` set), which is not
+  listed in `/v1/models` to the router either. `router/…` models are not
+  listed or served to a request from the router, and `router/wrapi/…` is
+  refused; a `router` setting that points at WRAPI itself is turned off at
+  start. A 508 is no failure of the site: no cool-down, and lists and the
+  pool go on to the next one.
 
 ```sh
 wrapi ask --driver router/fast "Summarize RFC 9110 in one line"
@@ -1224,7 +1236,7 @@ How the pieces map to behaviour:
 | `unavailable_re` | matches answers that are a notice of the site ("the model is starting") → HTTP 503 instead of an answer |
 | `declined_re` | matches answers in which the AI declined this one prompt (web results instead of an answer) → the next site of the list, no cooldown; HTTP 502 if none is left |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
-| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol (`jimmy`: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block), with `url`, `home` (the URL answers report), `model`, `system_prompt`, `top_k`, `headers` and `concurrency` (requests out at once over all its conversations, default 4). The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json` |
+| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), and for `openai` also `key_env`, `params`, `no_stream`, `layer`; `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
 
 `state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
 an answer element as Markdown. Ordinary chat pages need no more than
@@ -1236,6 +1248,56 @@ source links.
 Tuning workflow: run a query, dump the live DOM with
 `GET /v1/page.html?session=…`, adjust selectors in the JSON, restart the
 service — done.
+
+### API drivers
+
+A driver with an `api` block talks to an HTTP API instead of a page: no
+browser, and it answers in about a second. `api.kind` is the wire protocol:
+
+| kind | protocol | fields |
+|---|---|---|
+| `jimmy` | chatjimmy.ai: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block | `url`, `model`, `system_prompt`, `top_k`, `headers`, `concurrency` |
+| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `no_stream`, `layer` |
+
+```json
+{"id": "groq-api", "label": "Groq API",
+ "api": {"kind": "openai", "url": "https://api.groq.com/openai/v1", "home": "https://groq.com",
+         "model": "openai/gpt-oss-120b", "key_env": "GROQ_API_KEY", "concurrency": 4}}
+```
+
+The contract of an `openai` driver:
+
+- **Model ids**: one driver is one endpoint and one model, asked for as
+  `wrapi/<id>` (`wrapi/groq-api`), with conversations like any site. For
+  any other model of a provider, write another driver (or a file in the
+  `drivers` directory), or ask the router: `router/<provider>/<model>`.
+- **Keys**: `key_env` names the environment variable with the key, never
+  the key (`A|B`: the first one set); it goes out as
+  `Authorization: Bearer …`. Without it the driver answers 401 (`set
+  $GROQ_API_KEY …`) and sends nothing. `${NAME}` and `${NAME:-default}` in
+  `url` and `headers` come from the environment the same way (Cloudflare's
+  account id). `wrapi drivers` / `/v1/models` show `key_env` and `key_set`.
+- **Limits**: 429 and 402 (credits) are the site's limit, 401/403 a missing
+  login, 5xx a site that is down (500/502/504 tried again three times, 503
+  not); health, cool-downs, lists and `pool` treat them as for any site.
+  `params` adds fields to every request (`temperature`, `max_tokens`, …).
+- **Loops**: `layer` names the Szmelc routing layer behind `url`
+  (`szmelc-router`): a request that already went through it is refused (508)
+  before anything goes out, and the driver is not listed to that layer.
+  Requests to loopback addresses and to a `layer` carry `X-Szmelc-Hop` with
+  the hops of the incoming request plus `wrapi`; outside APIs never see it.
+  See [szmelc-router](#szmelc-router-and-silkrouter).
+- **Not in `auto`**: the bundled API drivers have no `auto` block; name them,
+  or put them in a list or the `pool` setting.
+
+Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`):
+`szmelc-router` (keyless, local), `openrouter-api` (`OPENROUTER_API_KEY`),
+`zai-api` (`ZAI_API_KEY`), `groq-api` (`GROQ_API_KEY`), `chutes-api`
+(`CHUTES_API_KEY`), `cohere-api` (`COHERE_API_KEY`), `cloudflare-api`
+(`CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID`), `deepseek-api`
+(`DEEPSEEK_API_KEY`), `kimi-api` (`MOONSHOT_API_KEY`), `qwen-api`
+(`DASHSCOPE_API_KEY`, DashScope international), `mistral-api`
+(`MISTRAL_API_KEY`), `gemini-api` (`GEMINI_API_KEY` or `GOOGLE_API_KEY`).
 
 Bundled drivers:
 
