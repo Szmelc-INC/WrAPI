@@ -645,7 +645,7 @@ of work with 1558 answers (December 2026). Lumo's long prompts were measured
 again on fresh guests (2026-12-26): 16 of 19 prompts of 9 to 80 thousand
 characters had the right answer within 240 seconds, and 100 thousand still
 went through; that night most of its failures were a used-up guest limit. It
-is slow on them, 40 seconds for a lookup and up to 5 minutes when it has to
+is slow on them, 40 seconds for a lookup and 2 to 5½ minutes when it has to
 think, and a fresh guest took about 20 long prompts before its limit. The caps
 are WRAPI's own, set below the point where a site began to refuse. A [driver spec](#drivers-adding-any-siteai) of your
 own with other `auto` values replaces them; it replaces the whole bundled spec,
