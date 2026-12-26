@@ -25,7 +25,7 @@ func newFakeRouter(t *testing.T) *fakeRouter {
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hop = r.Header.Get(HopHeader)
 		if r.URL.Path == "/v1/models" {
-			w.Write([]byte(`{"data":[{"id":"fast"},{"id":"free"},{"id":"groq/openai/gpt-oss-20b"}]}`))
+			w.Write([]byte(`{"data":[{"id":"fast","owned_by":"szmelc-router"},{"id":"free","owned_by":"szmelc-router"},{"id":"agent","owned_by":"szmelc-router/agentic"},{"id":"gpt-oss-20b","owned_by":"groq"},{"id":"alice","owned_by":"wrapi"}]}`))
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
@@ -142,7 +142,7 @@ func TestRouterModels(t *testing.T) {
 	for _, m := range s.routerModels(req) {
 		ids = append(ids, m["id"].(string))
 	}
-	if strings.Join(ids, ",") != "router/fast,router/free" {
+	if strings.Join(ids, ",") != "router/fast,router/free,router/agent" {
 		t.Errorf("ids %v", ids)
 	}
 	req.Header.Set(HopHeader, "szmelc-router")

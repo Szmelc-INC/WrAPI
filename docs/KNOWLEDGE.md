@@ -46,6 +46,7 @@ Session browser state (`wrapi-sessions.json`, profiles, cookies) is private and 
 | Design drafts | `/mnt/szmelc/@projects/projects/ai/TESTY/MISC/{ULTIMATE-WRAPI,WRAPI-2,wrapi3,wrapi-deluxe2}.md` (identical copies in `TESTY/.TODO/`), `~/Desktop/DESIGN-NOTES/{ARCHITECTURE/WRAPI-UPDATE-X,ARCHITECTURE/WrAPI-ASCII-ART,MANIFESTO/WRAPI-DELUXE}.md` | historical; their epics became `TODO.md` §1–6. Open ideas → tasks T-0179…T-0184 |
 | Interlace | `~/Projects-5/INTERLACE/internal/provider/wrapi.go`, `wrapicli.go`, `internal/skill/builtin/wrapi.md` | WrAPI is an Interlace provider (HTTP and CLI) |
 | szmelc-code | PR #13 `feat/wrapi-toolkit` (merged) | WrAPI as a model source: router sidecar, preset, pi provider, port 8788 |
+| szmelc-router | `Szmelc-INC/szmelc-router` PR #15, WrAPI `router/MODEL` (T-0147) | one routing layer: router provider `wrapi` (:8787) and WrAPI models `router/…` (:8788), `X-Szmelc-Hop` loop guard; SilkRouter relay via `proxy` in both |
 | Discord agent bot | `~/Projects-4/DISCORD-DEV/agent-bot/src/wrapi.js` | guests use WrAPI; their sandboxes get a `.wrapi/` dir |
 | Per-directory agent state | `.wrapi/agent` in SUNO styles, INTERLACE, a SCRIPTS test dir, bot sandboxes | left by `wrapi agent -C DIR` runs; harmless |
 | Chat sessions | `mem timeline --project WRAPI` | 22 sessions 2026-12-01…12-20 (Claude, one Codex), then autopilot runs T-0080, T-0105, T-0131…T-0135 on 12-25/26 |

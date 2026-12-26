@@ -260,7 +260,8 @@ func respondRouterErr(w http.ResponseWriter, err error) {
 	respondErr(w, err)
 }
 
-// routerModels lists the router's route aliases as "router/<alias>" models.
+// routerModels lists the router's route aliases (the models it owns itself)
+// as "router/<alias>" models.
 // The list is cached and refreshed in the background, so that a slow or
 // absent router does not hold up /v1/models; only the first call waits.
 func (s *Server) routerModels(r *http.Request) []map[string]any {
@@ -317,7 +318,8 @@ func (s *Server) readRouterModels(base string, wait time.Duration) ([]map[string
 	defer resp.Body.Close()
 	var payload struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID      string `json:"id"`
+			OwnedBy string `json:"owned_by"`
 		} `json:"data"`
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -328,12 +330,12 @@ func (s *Server) readRouterModels(base string, wait time.Duration) ([]map[string
 	}
 	list := []map[string]any{}
 	for _, m := range payload.Data {
-		if m.ID == "" || strings.Contains(m.ID, "/") {
-			continue // provider/model ids work too, but are too many to list
+		if m.ID == "" || (m.OwnedBy != routerName && !strings.HasPrefix(m.OwnedBy, routerName+"/")) {
+			continue // its providers' models work too (router/PROVIDER/MODEL), but are too many to list
 		}
 		list = append(list, map[string]any{
 			"id": RouterPrefix + m.ID, "object": "model", "created": 1730000000, "owned_by": routerName,
-			"wrapi": map[string]any{"id": RouterPrefix + m.ID, "label": "szmelc-router route " + m.ID, "router": base},
+			"wrapi": map[string]any{"id": RouterPrefix + m.ID, "label": "szmelc-router route " + m.ID, "kind": "router", "router": base},
 		})
 	}
 	return list, nil
