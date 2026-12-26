@@ -112,6 +112,9 @@ type Config struct {
 	CacheDir      string        // HTTP cache location (empty: inside the profile)
 	CacheMB       int           // HTTP cache size limit (0: Chromium default)
 	IdleTab       time.Duration // close unused conversation tabs after this time (0: never)
+	// Proxy routes the browser through one proxy (http://, socks5://…),
+	// e.g. a SilkRouter relay; empty: direct.
+	Proxy string
 }
 
 // Engine owns the browser process, the driver registry and the session
@@ -268,6 +271,9 @@ func (e *Engine) launch() error {
 	}
 	if e.cfg.Browser != "" {
 		opts.ExecutablePath = pw.String(e.cfg.Browser)
+	}
+	if e.cfg.Proxy != "" {
+		opts.Proxy = &pw.Proxy{Server: e.cfg.Proxy}
 	}
 	var d *display
 	if on == onVirtual {

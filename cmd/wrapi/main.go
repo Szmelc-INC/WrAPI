@@ -359,7 +359,7 @@ const defaultAddr = "127.0.0.1:8787"
 var settings = []string{
 	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "history", "history_dir",
 	"history_mb", "hl", "idle_tab", "mini_height", "mini_width", "mode", "pool", "profile", "profile_dir",
-	"profiles_dir", "prompts_dir", "system", "timeout", "token", "workspace",
+	"profiles_dir", "prompts_dir", "proxy", "router", "router_token", "system", "timeout", "token", "workspace",
 }
 
 // settingDefaults are what `wrapi serve` uses for unset settings; keep them
@@ -369,7 +369,7 @@ var settingDefaults = map[string]string{
 	"history": "on", "history_dir": "(data dir)/history", "history_mb": fmt.Sprint(defaultHistoryMB),
 	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
 	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)", "system": prompts.Auto,
-	"timeout": "1m30s", "workspace": "8",
+	"router": server.DefaultRouter, "timeout": "1m30s", "workspace": "8",
 }
 
 // fromFile marks the settings that loadConfig took from the config file.
@@ -439,7 +439,7 @@ func configCmd(x *cli) error {
 		case v == "":
 			src = "unset"
 		}
-		if k == "token" && v != "" {
+		if (k == "token" || k == "router_token") && v != "" {
 			v = "(set)"
 		}
 		if src == "env" || src == "file" {

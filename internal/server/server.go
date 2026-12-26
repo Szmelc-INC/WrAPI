@@ -4,11 +4,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"mime"
 	"net"
@@ -56,6 +58,11 @@ type Options struct {
 	// OldHealth is the file that remembered it for all profiles together. It
 	// is read when ProfileDir has no ledger yet, and never written; "": none.
 	OldHealth string
+	// Router is the OpenAI base URL of a szmelc-router that answers the
+	// models "router/<model>"; "" or "off": none.
+	Router string
+	// RouterToken is the router's bearer token, if it wants one.
+	RouterToken string
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -72,6 +79,11 @@ type Server struct {
 
 	pendMu  sync.Mutex
 	pending map[string]bool // sessions whose preamble waits for the message after the opener
+
+	routerMu   sync.Mutex // guards the cached router models
+	routerAt   time.Time  // when they were read; zero: never
+	routerBusy bool       // a read is under way
+	routerList []map[string]any
 }
 
 // New builds the handler set. All endpoints speak JSON (except the debug
@@ -258,6 +270,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	data = append(data, s.chainModels()...)
+	data = append(data, s.routerModels(r)...)
 	respondJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
@@ -275,6 +288,12 @@ func modelDriver(model string) string {
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var req chatRequest
+	raw, err := io.ReadAll(r.Body) // kept for requests that go on to the router
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "reading the body: "+err.Error())
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
 	if !decode(w, r, &req) {
 		return
 	}
@@ -286,6 +305,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Model = strings.TrimPrefix(req.Model, "wrapi/"); strings.HasPrefix(req.Model, chainPrefix) {
 		s.handleChainModel(w, r, req)
+		return
+	}
+	if strings.HasPrefix(req.Model, RouterPrefix) {
+		s.handleRouterChat(w, r, raw, req)
 		return
 	}
 	tools := req.Tools
@@ -518,6 +541,10 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 			return
 		}
 		start := time.Now()
+		if strings.HasPrefix(req.Driver, RouterPrefix) {
+			s.promptRouter(w, r, req, start)
+			return
+		}
 		out := &stream{w: w, contentType: "application/x-ndjson; charset=utf-8"}
 		line := func(v any) {
 			b, _ := json.Marshal(v)
