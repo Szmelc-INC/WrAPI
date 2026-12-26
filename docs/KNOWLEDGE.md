@@ -12,7 +12,7 @@ hits under both are one item.
 | What | Where | State (2026-12-26) |
 |---|---|---|
 | Main checkout | `~/Projects-5/WRAPI` (`Szmelc-INC/WrAPI`, public) | `main` = origin, merged up to PR #48 |
-| Version | `packaging/arch/PKGBUILD`, `flake.nix` | 0.20.3; **last git tag/release is v0.18.0** (T-0173) |
+| Version | `packaging/arch/PKGBUILD`, `flake.nix`, `plugin/.claude-plugin/plugin.json` | 0.21.0; last tag/release v0.21.0 |
 | Plan | `TODO.md` | §1–6 done (prompts, history, endless agent, big inputs, auto routing, functions); §7 code tools open |
 | Research notes (local only) | `FREE-AGENTS.md` (ignored), `FREE-CLOUD.md` | December 2026 directories of free web AIs and free cloud tiers; source of the driver and `cloud providers` lists |
 | Checkout leftovers | `.zsh_history`, `serve1.pid` (stale) in the repo root | now in `.gitignore` so a `git add -A` cannot publish them |
@@ -24,7 +24,7 @@ hits under both are one item.
 
 | What | Where | State |
 |---|---|---|
-| Binary | `~/.local/bin/wrapi` | 0.20.3 (`wrapi version`) |
+| Binary | `~/.local/bin/wrapi` | 0.21.0 (`wrapi version`) |
 | Old binaries | `~/.local/bin/wrapi.bak-20261201`, `~/.local/share/wrapi-bin-0.20.0`, `wrapi-bin-0.20.2`, `~/.local/share/wrapi/backups/wrapi-0.20.1.bin` | rollback copies; cleanup candidates (T-0174) |
 | Config | `~/.config/wrapi/` | holds `functions/` |
 | Data | `~/.local/share/wrapi/` (~1.3 GB) | `profiles/default` (browser profile, ~1 GB), `history/` (~25 MB), `backups/` (~230 MB, incl. a 2026-12-01 profile copy) |
@@ -102,7 +102,7 @@ Still open: a fresh lumo guest lasts ~20 long prompts (T-0133), slow sites vs th
 
 | Leftover | Task |
 |---|---|
-| Tag and release lag (v0.18.0 vs 0.20.3) | T-0173 |
+| Tag and release lag | closed: v0.20.3, v0.21.0 tagged on main |
 | Merged worktrees and branches, old binaries and backups, `/tmp` test dirs, duplicate drafts (needs Sernik's OK) | T-0174 |
 | Agnaistic WIP driver | T-0175 |
 | Codex skills and plugin cache out of sync | T-0176 |
