@@ -463,49 +463,56 @@ func harnessCmd(x *cli) error {
 			return usageError("usage: wrapi harness " + verb + " NAME   (see wrapi harness list)")
 		}
 		h := harnesses[at]
-		args := h.add
-		if verb == "remove" {
-			args = h.remove
-		}
-		command := h.command(args)
-		if *dry {
-			text := shellLine(command)
-			if dir := h.skillDir(); dir != "" && !*noSkills {
-				text += "\n# skills: " + verb + " " + filepath.Join(dir, skillPrefix+"*")
-			}
-			return x.done(command, text)
-		}
-		if _, err := exec.LookPath(h.bin); err != nil {
-			return fmt.Errorf("%s is not installed", h.bin)
-		}
-		out, err := exec.Command(command[0], command[1:]...).CombinedOutput()
-		// An upgrade finds the server registered already: the skills are
-		// still installed then.
-		if err != nil && verb == "add" && !strings.Contains(strings.ToLower(string(out)), "already") {
-			return fmt.Errorf("%s: %w\n%s", shellLine(command), err, strings.TrimSpace(string(out)))
-		}
-		text := strings.TrimSpace(string(out))
-		if err != nil { // registered already, or (remove) not registered: the skills still change
-			text = shellLine(command) + ": " + err.Error() + "\n" + text
-		}
-		var skills []string
-		if !*noSkills {
-			var serr error
-			if verb == "add" {
-				skills, serr = h.installSkills()
-			} else {
-				skills, serr = h.removeSkills()
-			}
-			if serr != nil {
-				return fmt.Errorf("skills: %w", serr)
-			}
-			for _, s := range skills {
-				text += "\nskill " + verb + ": " + s
-			}
-		}
-		return x.done(map[string]any{"harness": h.name, "action": verb, "output": strings.TrimSpace(string(out)), "skills": skills}, strings.TrimSpace(text))
+		return x.harnessAct(verb, h, *dry, *noSkills)
 	}
 	return usageError("usage: wrapi harness [" + strings.Join(harnessVerbs, "|") + "] [NAME]")
+}
+
+// harnessAct registers WRAPI in one harness, or removes it: through the
+// harness's own command, plus the bundled skills in its skill directory.
+// It serves `wrapi harness` and `wrapi agents`.
+func (x *cli) harnessAct(verb string, h harness, dry, noSkills bool) error {
+	args := h.add
+	if verb == "remove" {
+		args = h.remove
+	}
+	command := h.command(args)
+	if dry {
+		text := shellLine(command)
+		if dir := h.skillDir(); dir != "" && !noSkills {
+			text += "\n# skills: " + verb + " " + filepath.Join(dir, skillPrefix+"*")
+		}
+		return x.done(command, text)
+	}
+	if _, err := exec.LookPath(h.bin); err != nil {
+		return fmt.Errorf("%s is not installed", h.bin)
+	}
+	out, err := exec.Command(command[0], command[1:]...).CombinedOutput()
+	// An upgrade finds the server registered already: the skills are
+	// still installed then.
+	if err != nil && verb == "add" && !strings.Contains(strings.ToLower(string(out)), "already") {
+		return fmt.Errorf("%s: %w\n%s", shellLine(command), err, strings.TrimSpace(string(out)))
+	}
+	text := strings.TrimSpace(string(out))
+	if err != nil { // registered already, or (remove) not registered: the skills still change
+		text = shellLine(command) + ": " + err.Error() + "\n" + text
+	}
+	var skills []string
+	if !noSkills {
+		var serr error
+		if verb == "add" {
+			skills, serr = h.installSkills()
+		} else {
+			skills, serr = h.removeSkills()
+		}
+		if serr != nil {
+			return fmt.Errorf("skills: %w", serr)
+		}
+		for _, s := range skills {
+			text += "\nskill " + verb + ": " + s
+		}
+	}
+	return x.done(map[string]any{"harness": h.name, "action": verb, "output": strings.TrimSpace(string(out)), "skills": skills}, strings.TrimSpace(text))
 }
 
 func (x *cli) harnessList() error {
