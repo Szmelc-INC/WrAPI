@@ -585,8 +585,11 @@ sites cool down the request fails with `429` and `Retry-After`. A conversation
 stays on its site, and a single site asked for by name is always tried.
 
 What the server learns about the sites (cooldowns, answers of the day, the
-last 50 results, the time they take) is kept in
-`~/.local/state/wrapi/health.json` and survives restarts.
+last 50 results, the time they take) is kept in the browser profile
+(`wrapi-health.json`) and survives restarts. Each profile has its own, since
+limits and logins belong to its accounts. The older
+`~/.local/state/wrapi/health.json`, shared by all profiles, is taken over once
+by the current profile and not written any more.
 
 The pool is the setting `pool` (default
 `google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
@@ -769,9 +772,8 @@ wrapi profile rename|rm|path|current …
 - Profiles live in `~/.local/share/wrapi/profiles/` (`WRAPI_PROFILES_DIR`).
   An older `data/profile` or `~/.local/share/wrapi/profile` is linked as
   `default` automatically, in place.
-- Every `wrapi serve` writes the same `~/.local/state/wrapi/health.json`
-  (last flush wins, no merge). A test server should therefore run with its own
-  `XDG_STATE_HOME` (e.g. a temp dir), or it overwrites the daemon's ledger.
+- A test server with its own profile (`serve -profile /tmp/…`) has its own
+  ledger of the sites and does not touch the daemon's.
 - `export` leaves caches out unless `--cache` is given. When the profile is in
   use by the running server, its browser is closed for the duration and
   started again.

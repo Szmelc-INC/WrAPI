@@ -21,7 +21,9 @@ import (
 // today, and which of them refused, so that a choice between several does
 // not run into the same wall again. A limit is waited out, never worked
 // around: a cooling site is simply not asked. It is kept on disk, because a
-// limit does not end when the server restarts.
+// limit does not end when the server restarts, and in the browser profile,
+// because limits and logins belong to its accounts. Only one browser can run
+// on a profile, so no two servers write the same ledger.
 type health struct {
 	mu       sync.Mutex
 	now      func() time.Time
@@ -261,27 +263,55 @@ func (h *health) describe(id string, d map[string]any) {
 
 // --- on disk ---
 
+// healthFile keeps the ledger inside the profile, so it is renamed, removed
+// and exported with it.
+const healthFile = "wrapi-health.json"
+
 type ledger struct {
 	Sites map[string]*record `json:"sites"`
 }
 
-// open keeps the ledger in a file from now on, beginning with what it holds.
-// A file that cannot be read costs the memory of a few days, not the start.
-func (h *health) open(path string) {
+// open keeps the ledger in a profile directory from now on, beginning with
+// what that profile knows. Changes not written yet go to the previous one.
+// A profile without a ledger begins with the one in the file seed ("": none).
+func (h *health) open(dir, seed string) {
+	path := filepath.Join(dir, healthFile)
+	h.mu.Lock()
+	same := h.path == path
+	h.mu.Unlock()
+	if same {
+		return
+	}
+	h.flush()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.timer != nil { // a change since the flush must not end up in the new ledger
+		h.timer.Stop()
+		h.timer = nil
+	}
 	h.path = path
+	all, err := h.read(path)
+	if errors.Is(err, fs.ErrNotExist) && seed != "" {
+		path = seed
+		all, err = h.read(path)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("health: %s: %v; starting without it", path, err)
+	}
+	h.all = all
+}
+
+// read loads a ledger; the map is never nil. A file that cannot be read
+// costs the memory of a few days, not the start.
+func (h *health) read(path string) (map[string]*record, error) {
+	all := map[string]*record{}
 	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
+	if err != nil {
+		return all, err
 	}
 	var l ledger
-	if err == nil {
-		err = json.Unmarshal(b, &l)
-	}
-	if err != nil {
-		log.Printf("health: %s: %v; starting without it", path, err)
-		return
+	if err := json.Unmarshal(b, &l); err != nil {
+		return all, err
 	}
 	for id, r := range l.Sites {
 		if r == nil {
@@ -291,8 +321,9 @@ func (h *health) open(path string) {
 		if r.Until.Sub(h.now()) > longestCooldown {
 			r.Until = time.Time{} // the clock was wrong when it was written
 		}
-		h.all[id] = r
+		all[id] = r
 	}
+	return all, nil
 }
 
 // changed has the ledger written soon. The caller holds h.mu.
@@ -325,11 +356,9 @@ func (h *health) flush() {
 }
 
 // replaceFile writes a private file by way of a temporary one, so that a
-// crash leaves the old or the new one.
+// crash leaves the old or the new one. It does not create the directory: a
+// profile that is gone (removed, drive not mounted) must not come back empty.
 func replaceFile(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".health-*") // mode 0600
 	if err != nil {
 		return err
