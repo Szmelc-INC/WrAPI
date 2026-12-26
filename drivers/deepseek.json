@@ -1,0 +1,23 @@
+{
+  "id": "deepseek",
+  "label": "DeepSeek",
+  "login_url": "https://chat.deepseek.com/sign_in",
+  "login_hint": "Log in to DeepSeek (email + password, or Log in with Google). Without an account the chat redirects to the sign-in page. Free use has a daily quota since November 2026. The profile keeps the login.",
+  "logged_out_selector": ".ds-sign-in-form__main, .ds-sign-up-form__main",
+  "stable_polls": 8,
+  "start": {
+    "strategy": "input",
+    "url": "https://chat.deepseek.com/",
+    "wait_selector": "textarea",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "textarea",
+    "input_mode": "fill",
+    "focus_click": true
+  },
+  "consent_js": "() => { const names = [\"reject all\", \"use necessary cookies only\", \"necessary cookies only\", \"only necessary\", \"reject non-essential\", \"decline all\", \"reject optional\", \"reject\", \"alle ablehnen\", \"nur notwendige\"]; for (const b of document.querySelectorAll('button, [role=\"button\"]')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
+  "state_js": "() => chat({\"user\": \".ds-message:not(:has(.ds-markdown))\", \"ai\": \".ds-message .ds-markdown:not(.ds-think-content .ds-markdown)\", \"skip\": \".ds-think-content, .ds-markdown-code-copy-button, .ds-markdown-cite\", \"sources\": \".ds-message a[href^=\\\"http\\\"]\"})",
+  "extract_js": "() => chat({\"user\": \".ds-message:not(:has(.ds-markdown))\", \"ai\": \".ds-message .ds-markdown:not(.ds-think-content .ds-markdown)\", \"skip\": \".ds-think-content, .ds-markdown-code-copy-button, .ds-markdown-cite\", \"sources\": \".ds-message a[href^=\\\"http\\\"]\"})",
+  "cleanup": {}
+}
