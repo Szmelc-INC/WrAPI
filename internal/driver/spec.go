@@ -134,6 +134,10 @@ type Spec struct {
 	// Opener is a short first message for sites that treat a long one as a
 	// web search; `wrapi agent` sends it before the task.
 	Opener string `json:"opener,omitempty"`
+	// TimeoutS is this driver's default request timeout in seconds (0: the
+	// server default). Slow sites set it so a request without timeout_s is
+	// not cut at the server-wide default while the answer is still coming.
+	TimeoutS int `json:"timeout_s,omitempty"`
 	// GuardJS (() => bool) must confirm that the AI conversation is the open
 	// one before anything is typed or sent.
 	GuardJS string `json:"guard_js,omitempty"`

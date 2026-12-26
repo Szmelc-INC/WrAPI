@@ -136,6 +136,40 @@ func (s *Server) timeout(seconds int) time.Duration {
 	return s.opt.Timeout
 }
 
+// timeoutFor is the time limit of a request whose caller left timeout_s
+// unset: a driver's own default (spec "timeout_s") wins over the server
+// default, and a long prompt stretches the result, because slow sites
+// answer those in minutes, not seconds (measured on lumo: ~90k-char
+// prompts, 10/21 answers within 90 s, 21/21 within 320 s). An explicit
+// timeout_s is taken as-is and never stretched. driverIDs is the request's
+// driver field: a single name, a comma list, or "auto"/"pool", whose
+// members are looked up one by one and the slowest default wins.
+func (s *Server) timeoutFor(seconds, promptLen int, driverIDs string) time.Duration {
+	if seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	base := s.opt.Timeout
+	if s.drivers != nil {
+		for _, id := range strings.Split(driverIDs, ",") {
+			spec, err := s.drivers.Get(strings.TrimSpace(id))
+			if err != nil || spec.TimeoutS <= 0 {
+				continue
+			}
+			if d := time.Duration(spec.TimeoutS) * time.Second; d > base {
+				base = d
+			}
+		}
+	}
+	for _, step := range [][2]int{{12000, 120}, {30000, 240}, {60000, 360}} {
+		if promptLen >= step[0] {
+			if d := time.Duration(step[1]) * time.Second; d > base {
+				base = d
+			}
+		}
+	}
+	return base
+}
+
 // openAIWriter marks replies that need the OpenAI error shape.
 type openAIWriter struct{ http.ResponseWriter }
 
@@ -321,7 +355,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	prompt := ""
 	job := request{
 		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model), run: req.Run,
-		mode: engine.Auto, timeout: s.timeout(req.TimeoutS),
+		mode: engine.Auto, timeout: s.timeoutFor(req.TimeoutS, chatLen(req.Messages), modelDriver(req.Model)),
 		choice: req.Choice, ownSystem: slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
 			return m.Role == "system" || m.Role == "developer"
 		}),
@@ -437,6 +471,16 @@ func finishReason(a *engine.Answer) string {
 		return "length"
 	}
 	return "stop"
+}
+
+// chatLen is the total size of the request's messages — the cheap stand-in
+// for prompt length that timeoutFor uses to stretch the default timeout.
+func chatLen(messages []chatMessage) int {
+	n := 0
+	for _, m := range messages {
+		n += len(m.Content)
+	}
+	return n
 }
 
 // chatPrompt is the text to send for a list of messages. A conversation that
@@ -556,7 +600,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		}
 		job := request{
 			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode,
-			timeout: s.timeout(req.TimeoutS), onDelta: onDelta, choice: req.Choice, run: req.Run,
+			timeout: s.timeoutFor(req.TimeoutS, len(req.Prompt), req.Driver), onDelta: onDelta, choice: req.Choice, run: req.Run,
 			prompt: func(*engine.Session) string { return req.Prompt },
 		}
 		if job.ephemeral {
