@@ -353,9 +353,14 @@ func TestSQLCatalog(t *testing.T) {
 	if rows, err = s.SQL("SELECT count(*) AS n FROM vectors"); err != nil || rows[0]["n"] != float64(0) {
 		t.Errorf("vectors: %v %v", rows, err)
 	}
-	// Read-only.
-	if _, err = s.SQL("DELETE FROM notes"); err == nil {
-		t.Error("a write went through the read-only catalog")
+	// Read-only, and nothing but a query.
+	for _, bad := range []string{"DELETE FROM notes", ".shell echo pwned", "select 1; .shell echo pwned", "select 1\n.shell echo pwned", "", "PRAGMA journal_mode = delete"} {
+		if _, err := s.SQL(bad); !errors.Is(err, ErrNotQuery) {
+			t.Errorf("%q: %v, want a refusal", bad, err)
+		}
+	}
+	if _, err := s.SQL("select 1 as one; DELETE FROM notes"); err == nil {
+		t.Error("a second statement went through")
 	}
 	if _, err = s.SQL("SELECT nope FROM notes"); err == nil {
 		t.Error("a bad query must fail")

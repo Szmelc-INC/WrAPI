@@ -43,9 +43,10 @@ func (s *Store) SQLPath() string {
 	return filepath.Join(s.Dir, IndexFile)
 }
 
-// sqlite runs the sqlite3 command with input on its standard input.
+// sqlite runs the sqlite3 command with input on its standard input: with
+// no init file and not interactive, so that only the script given runs.
 func (s *Store) sqlite(input string, args ...string) ([]byte, error) {
-	cmd := exec.Command(s.sql, args...)
+	cmd := exec.Command(s.sql, append([]string{"-batch", "-noinit"}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -82,11 +83,40 @@ func (s *Store) hasCatalog() bool {
 	return err == nil
 }
 
+// ErrNotQuery is text that is not a query of the catalog.
+var ErrNotQuery = errors.New("only SELECT, WITH, VALUES and EXPLAIN reach the catalog: it is read-only, and the sqlite3 command would run anything else")
+
+// checkQuery keeps out what the sqlite3 command would run besides a query:
+// its dot-commands, and every statement that writes. The catalog is opened
+// read-only as well; this is the first door.
+func checkQuery(query string) error {
+	head := strings.ToUpper(query)
+	switch {
+	case strings.HasPrefix(head, "SELECT"), strings.HasPrefix(head, "WITH"),
+		strings.HasPrefix(head, "VALUES"), strings.HasPrefix(head, "EXPLAIN"):
+	default:
+		return ErrNotQuery
+	}
+	for _, line := range strings.Split(query, "\n") {
+		if strings.HasPrefix(strings.TrimLeft(line, " \t\r"), ".") {
+			return ErrNotQuery
+		}
+	}
+	// One statement: what follows a semicolon is not looked at.
+	if strings.Contains(strings.TrimSuffix(strings.TrimSpace(query), ";"), ";") {
+		return ErrNotQuery
+	}
+	return nil
+}
+
 // SQL answers a read-only query against the catalog, which is brought up to
 // date with the notes first. Tables: notes (id, file, title, tags, source,
 // created, updated, hash, chars, body), notes_fts (id, title, body, tags;
 // MATCH), vectors (hash, model, vec), meta (k, v). Each row is an object.
 func (s *Store) SQL(query string) ([]map[string]any, error) {
+	if err := checkQuery(query); err != nil {
+		return nil, err
+	}
 	if s.SQLPath() == "" {
 		return nil, ErrNoSQL
 	}

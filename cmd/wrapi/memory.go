@@ -180,6 +180,9 @@ func memoryCmd(x *cli) error {
 			return err
 		}
 		rows, err := s.SQL(query)
+		if errors.Is(err, memory.ErrNotQuery) || errors.Is(err, memory.ErrNoSQL) {
+			return usageError(err.Error())
+		}
 		if err != nil {
 			return err
 		}
