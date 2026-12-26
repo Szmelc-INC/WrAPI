@@ -467,16 +467,22 @@ Every agent harness that speaks MCP gets the same tools:
 `wrapi agents add ID`.
 
 ```sh
-wrapi search "reciprocal rank fusion"              # every keyless engine at once
-wrapi search QUERY -engines duckduckgo,arxiv -k 3
-wrapi search engines                               # the catalog: what each needs and is good at
+wrapi search "reciprocal rank fusion"              # the default group: DuckDuckGo, Bing, Wikipedia, Hacker News
+wrapi search QUERY -engines code -k 3              # a group: GitHub, GitLab, Stack Exchange, crates.io, npm, Packagist, AUR
+wrapi search QUERY -engines duckduckgo,arxiv       # or single engines
+wrapi search engines                               # the catalog: what each needs and is good at, and the groups
 wrapi search fetch https://example.com -max 4000   # a page as text
 ```
 
 | Engine | Needs | |
 |--------|-------|-|
-| `duckduckgo`, `bing`, `wikipedia`, `hackernews`, `arxiv`, `stackexchange` | nothing | the default: all asked at once, hits in the order of the engines |
-| `github` | `GITHUB_TOKEN` (optional) | repositories; the token lifts the rate limit |
+| `duckduckgo`, `bing`, `wikipedia`, `hackernews` | nothing | **the default group**: all asked at once, hits in the order of the engines |
+| `github` (`GITHUB_TOKEN` optional), `gitlab`, `stackexchange`, `crates`, `npm`, `packagist`, `aur` | nothing | the **code** group: repositories, packages, questions |
+| `arxiv`, `crossref` | nothing | the **papers** group |
+| `openlibrary`, `wiktionary` | nothing | the **books** group |
+| `nominatim` (OpenStreetMap), `wikidata` | nothing | the **places** group |
+| `archiveorg` | nothing | the **archive** group |
+| `all` | | every keyless engine |
 | `brave`, `serper`, `tavily`, `exa`, `jina` | their key in the environment (`BRAVE_API_KEY`, …) | APIs made for agents and programs |
 | `searxng` | `WRAPI_SEARXNG_URL` (the setting `searxng_url`) | a metasearch you run |
 | `wrapi` | the service | a web AI asked through the drivers (`-driver auto`): it searches for you |
@@ -754,10 +760,25 @@ down and is skipped meanwhile; `wrapi drivers` shows it:
 | no answer, or the prompt was not taken | 1, 5, then 30 minutes; a site with a daily cap (`auto.daily`): from the second time on until midnight, since such sites stop without a word |
 | bot wall, missing login | 15 minutes |
 | the AI is not available | 3 minutes |
+| an empty reply | as "no answer" |
+| any other failure of the site (a crashed page, an API that answers nonsense) | 30 seconds, 2, then 10 minutes |
 
 The longer times are for failures in a row; an answer resets them. When all
 sites cool down the request fails with `429` and `Retry-After`. A conversation
-stays on its site, and a single site asked for by name is always tried.
+stays on its site, and a single site asked for by name is always tried; it
+reports such failures with a `5xx` status.
+
+**Agents and chains** (`wrapi agent`, conversations of the client) move on at
+once: a timeout, a refusal, a broken or empty reply, or two replies in a row
+that the agent cannot use, and the next message goes to another site, in a new
+chat with a hand-over. With `pool` or `auto` that site is a random healthy one,
+the likelier the better its recent results; a list named site by site
+(`a,b,c`) keeps its order. A timeout of a conversation that has not begun is
+not sent again to the same site while another one is free. Each run keeps its
+own backoff on top of the server's cooldowns: 15 seconds, then 1, 5 and 15
+minutes for failures of a site in a row, reset by its next answer. Sites that
+cooled down at the start stay in the run and come back once they are free.
+When every site of the run is left alone, it waits until the first is back.
 
 What the server learns about the sites (cooldowns, answers of the day, the
 last 50 results, the time they take) is kept in the browser profile
@@ -1311,6 +1332,14 @@ Bundled drivers:
   turns; Meta AI keeps a single running chat, so even a "fresh" query sees
   earlier messages. One-time login: `wrapi login meta-ai` and scan the QR code
   (`--qr qr.png` saves it, `wrapi window visible` shows it).
+  Meta AI runs on Meta's Muse Spark model (it named itself "Muse Spark 1.3" in
+  WhatsApp, December 2026). Two more ways in are being written:
+  `meta-ai-web` (meta.ai, where Muse Spark has Instant and Thinking modes;
+  `wrapi login meta-ai-web` once to accept Meta's AI terms, which WRAPI does
+  not do for you) and `meta-ai-messenger` (Messenger on facebook.com/messages, where Meta said
+  messenger.com users would go after April 2026; needs a Facebook login, and
+  types only into the chat titled Meta AI). Images in meta.ai answers are
+  meant to come back as Markdown image links.
 
 Without an account, as a guest (checked live in December 2026, from Germany):
 

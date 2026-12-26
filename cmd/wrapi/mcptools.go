@@ -29,10 +29,10 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 	tools := []mcp.Tool{
 		{
 			Name: "wrapi_web_search", ReadOnly: true,
-			Description: "Search the web through several engines at once (DuckDuckGo, Bing, Wikipedia, Hacker News, GitHub, arXiv, Stack Exchange; Brave, Serper, Tavily, Exa, Jina when their key is set). Returns title, url and a snippet per hit.",
+			Description: "Search the web through several engines at once: general (DuckDuckGo, Bing, Wikipedia, Hacker News), code (GitHub, GitLab, Stack Exchange, crates.io, npm, Packagist, AUR), papers (arXiv, Crossref), books (Open Library, Wiktionary), places (OpenStreetMap, Wikidata), the Internet Archive; Brave, Serper, Tavily, Exa, Jina when their key is set. Returns title, url and a snippet per hit.",
 			Schema: schema([]string{"query"}, map[string]any{
 				"query":   prop("string", "what to look for"),
-				"engines": prop("string", "comma-separated ids (wrapi search engines); default: every keyless one"),
+				"engines": prop("string", "comma-separated engines or groups: default (general web, Wikipedia, Hacker News), code (GitHub, GitLab, Stack Exchange, crates.io, npm, Packagist, AUR), papers (arXiv, Crossref), books, places (OpenStreetMap, Wikidata), archive, all; or single ids (wrapi search engines)"),
 				"k":       prop("integer", "hits per engine (default 8)"),
 			}),
 			Run: func(ctx context.Context, c mcp.Call) (string, error) {

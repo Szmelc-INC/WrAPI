@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -79,6 +80,68 @@ func TestUnreachableAPIFailsOver(t *testing.T) {
 			if s.health.left("jimmy") <= 0 || s.health.left("spare") != 0 {
 				t.Fatalf("%s: jimmy cools down for %v, spare for %v", choice, s.health.left("jimmy"), s.health.left("spare"))
 			}
+		}
+	}
+}
+
+// A site that fails in a way no known kind covers, or replies with nothing,
+// hands the prompt on too, and cools down for a while; asked alone, it
+// reports a server error or a timeout, which clients take as a reason to move.
+func TestBrokenAndEmptyFailOver(t *testing.T) {
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = io.WriteString(w, "garbage")
+	}))
+	defer bad.Close()
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "   <|stats|>{}<|/stats|>")
+	}))
+	defer empty.Close()
+	live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "OK<|stats|>{}<|/stats|>")
+	}))
+	defer live.Close()
+	var askIn func(s *Server, choice, extra string) (int, string)
+	ask := func(s *Server, choice string) (int, string) {
+		return askIn(s, choice, `"ephemeral":true`)
+	}
+	askIn = func(s *Server, choice, extra string) (int, string) {
+		r := httptest.NewRequest("POST", "/v1/ask", strings.NewReader(fmt.Sprintf(`{"prompt":"hi","driver":%q,%s}`, choice, extra)))
+		r.Host = "127.0.0.1:8787"
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		var got struct{ Driver string }
+		_ = json.NewDecoder(w.Body).Decode(&got)
+		return w.Code, got.Driver
+	}
+	urls := map[string]string{"broken": bad.URL, "empty": empty.URL, "spare": live.URL}
+	s := apiServer(t, "broken,empty,spare", urls)
+	if code, drv := ask(s, "pool"); code != http.StatusOK || drv != "spare" {
+		t.Fatalf("pool: HTTP %d from %s", code, drv)
+	}
+	for _, id := range []string{"broken", "empty"} {
+		if s.health.left(id) <= 0 {
+			t.Errorf("%s does not cool down", id)
+		}
+	}
+	// A conversation of its own fails over the same way.
+	s = apiServer(t, "empty,broken,spare", urls)
+	if code, drv := askIn(s, "pool", `"session":"s1"`); code != http.StatusOK || drv != "spare" {
+		t.Fatalf("pool, session: HTTP %d from %s", code, drv)
+	}
+	s = apiServer(t, "broken,empty,spare", urls)
+	if code, _ := ask(s, "broken"); code != http.StatusInternalServerError {
+		t.Errorf("broken alone: HTTP %d", code)
+	}
+	if code, _ := ask(s, "empty"); code != http.StatusGatewayTimeout {
+		t.Errorf("empty alone: HTTP %d", code)
+	}
+	if got := failure(broken(errors.New("page crashed"))); got != failBroken {
+		t.Errorf("kind %q", got)
+	}
+	for _, err := range []error{engine.ErrTooLong, engine.ErrChatFull, engine.ErrBadMode, engine.ErrStopped, engine.ErrConflict} {
+		if failure(broken(err)) != "" {
+			t.Errorf("%v counts against the site", err)
 		}
 	}
 }
