@@ -137,7 +137,8 @@ type Engine struct {
 	profile  string
 	dir      string
 	sessions map[string]*Session
-	shared   map[string]*tab // driver id -> the one tab of a single_tab driver
+	shared   map[string]*tab          // driver id -> the one tab of a single_tab driver
+	apiSem   map[string]chan struct{} // driver id -> request slots of an api driver
 
 	placeMu    sync.Mutex // serializes window placement, guards windowMode
 	windowMode string
@@ -180,9 +181,11 @@ type Session struct {
 	// before its first answer.
 	claims int
 
-	mu    sync.Mutex // guards url and turns
+	mu    sync.Mutex // guards url, turns and history
 	url   string
 	turns int
+	// history is the conversation of an api driver, sent with each prompt.
+	history []Message
 }
 
 // Turns returns the number of answered prompts.
@@ -666,7 +669,7 @@ func (e *Engine) Reset(id string) error {
 	}
 	e.closeTab(s, false)
 	s.mu.Lock()
-	s.url, s.turns = "", 0
+	s.url, s.turns, s.history = "", 0, nil
 	s.mu.Unlock()
 	e.saveSessions()
 	return nil
@@ -741,6 +744,8 @@ type savedSession struct {
 	URL     string    `json:"url"`
 	Turns   int       `json:"turns"`
 	Created time.Time `json:"created"`
+	// Messages is the conversation of an api driver.
+	Messages []Message `json:"messages,omitempty"`
 }
 
 // saveSessions stores the conversation list in the profile.
@@ -750,7 +755,7 @@ func (e *Engine) saveSessions() {
 	list := make([]savedSession, 0, len(e.sessions))
 	for _, s := range e.sessions {
 		s.mu.Lock()
-		list = append(list, savedSession{s.ID, s.Driver, s.url, s.turns, s.Created})
+		list = append(list, savedSession{s.ID, s.Driver, s.url, s.turns, s.Created, s.history})
 		s.mu.Unlock()
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Created.Before(list[j].Created) })
@@ -785,7 +790,7 @@ func (e *Engine) loadSessions() {
 			continue // its driver is gone
 		}
 		s := e.newSession(v.ID, spec)
-		s.url, s.turns, s.Created = v.URL, v.Turns, v.Created
+		s.url, s.turns, s.Created, s.history = v.URL, v.Turns, v.Created, v.Messages
 		e.sessions[v.ID] = s
 	}
 }

@@ -8,7 +8,8 @@ Localhost API that queries AI chats on real web pages — **Google AI Mode**
 (`udm=50`), **ChatGPT**, **Brave Ask**, **Proton Lumo**, **Mercury**,
 **Ecosia**, **iAsk**, **Alice AI**, **GigaChat** and
 [more](#drivers-adding-any-siteai) without an account, **Meta AI on WhatsApp
-Web** with one — through a real Chromium driven by Playwright. It speaks both a native JSON API and the **OpenAI
+Web** with one — through a real Chromium driven by Playwright (or, for
+**Jimmy**, its plain HTTP API). It speaks both a native JSON API and the **OpenAI
 `/v1/chat/completions` format** (SSE streaming included), so any harness, TUI
 or script that talks to OpenAI-style endpoints can use it as an extra "local
 model". Answers come back as Markdown.
@@ -1028,6 +1029,7 @@ How the pieces map to behaviour:
 | `unavailable_re` | matches answers that are a notice of the site ("the model is starting") → HTTP 503 instead of an answer |
 | `declined_re` | matches answers in which the AI declined this one prompt (web results instead of an answer) → the next site of the list, no cooldown; HTTP 502 if none is left |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
+| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol (`jimmy`: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block), with `url`, `home` (the URL answers report), `model`, `system_prompt`, `top_k`, `headers` and `concurrency` (requests out at once over all its conversations, default 4). The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json` |
 
 `state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
 an answer element as Markdown. Ordinary chat pages need no more than
@@ -1071,6 +1073,7 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 | `venice` | [Venice AI](https://venice.ai/chat) | a few messages a day; conversations survive a restart |
 | `longcat` | [LongCat](https://longcat.chat) | Chinese service (Meituan); a few messages at a time |
 | `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one is reported as not available, ask again after some minutes |
+| `jimmy` | [Jimmy](https://chatjimmy.ai) | Llama 3.1 8B over its plain HTTP API, no browser: very fast, small model, about 4k tokens of context; conversations survive a restart; `auto` does not pick it; not checked live yet (this host's IP is dropped by the site) |
 
 Every fresh question starts a new conversation there. The other conversations
 end with their tab (browser restart): `say` then starts over, a follow-up

@@ -72,11 +72,16 @@ func (e *Engine) Ask(ctx context.Context, s *Session, mode, prompt string, timeo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var a *Answer
-	err := e.use(ctx, s, func(r *run) (err error) {
-		r.prompt, r.onDelta = prompt, onDelta
-		a, err = r.ask(mode)
-		return err
-	})
+	var err error
+	if s.spec.API != nil {
+		a, err = e.askAPI(ctx, s, mode, prompt, onDelta)
+	} else {
+		err = e.use(ctx, s, func(r *run) (err error) {
+			r.prompt, r.onDelta = prompt, onDelta
+			a, err = r.ask(mode)
+			return err
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +141,9 @@ func (e *Engine) OpenLogin(ctx context.Context, driverID string) (loggedIn bool,
 
 // ScreenshotPNG returns a PNG of the session page (debug endpoint).
 func (e *Engine) ScreenshotPNG(ctx context.Context, s *Session) (b []byte, err error) {
+	if s.spec.API != nil {
+		return nil, errNoPage(s)
+	}
 	err = e.use(ctx, s, func(r *run) error {
 		b, err = r.page.Screenshot(pw.PageScreenshotOptions{FullPage: pw.Bool(false)})
 		return err
@@ -145,6 +153,9 @@ func (e *Engine) ScreenshotPNG(ctx context.Context, s *Session) (b []byte, err e
 
 // PageHTML returns the current DOM of the session page (debug endpoint).
 func (e *Engine) PageHTML(ctx context.Context, s *Session) (html string, err error) {
+	if s.spec.API != nil {
+		return "", errNoPage(s)
+	}
 	err = e.use(ctx, s, func(r *run) error {
 		html, err = r.page.Content()
 		return err
