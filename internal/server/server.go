@@ -933,7 +933,7 @@ func respondErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, engine.ErrChatFull):
 		// Not 413: another site would not help, a new conversation does.
 		status, code = http.StatusUnprocessableEntity, client.CodeChatFull
-	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrDeclined), errors.Is(err, errBroken):
+	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrDeclined):
 		status = http.StatusBadGateway
 	case errors.Is(err, engine.ErrBadMode):
 		status = http.StatusBadRequest

@@ -760,7 +760,7 @@ down and is skipped meanwhile; `wrapi drivers` shows it:
 The longer times are for failures in a row; an answer resets them. When all
 sites cool down the request fails with `429` and `Retry-After`. A conversation
 stays on its site, and a single site asked for by name is always tried; it
-reports such failures as `502` or `504`.
+reports such failures with a `5xx` status.
 
 **Agents and chains** (`wrapi agent`, conversations of the client) move on at
 once: a timeout, a refusal, a broken or empty reply, or two replies in a row

@@ -458,6 +458,7 @@ func (m *Conversation) Ask(ctx context.Context, prompt string) (*Answer, error) 
 	}
 	m.begun = true
 	delete(m.fails, m.Driver())
+	delete(m.until, m.Driver())
 	return a, nil
 }
 
@@ -469,7 +470,8 @@ func (m *Conversation) settle(chars int) error {
 	if !m.auto || follows(rest[0], chars) {
 		return nil
 	}
-	i := slices.IndexFunc(rest, func(d Driver) bool { return d.Auto != nil && follows(d, chars) })
+	now := m.clock()
+	i := slices.IndexFunc(rest, func(d Driver) bool { return d.Auto != nil && follows(d, chars) && m.wait(d.ID, now) == 0 })
 	if i < 0 {
 		return nil
 	}

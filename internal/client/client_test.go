@@ -102,6 +102,15 @@ func TestSettle(t *testing.T) {
 	if got := at(false, 9000); got != "a" {
 		t.Errorf("a list of the user keeps its order: %s", got)
 	}
+	// A site that is left alone is not settled on.
+	sites, _ := pick(autoSites(), "auto,pool")
+	m := &Conversation{drivers: sites, auto: true, at: -1, cools: map[string]time.Time{"c": time.Now().Add(time.Hour)}}
+	if err := m.next("", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.settle(9000); err != nil || m.Driver() == "c" {
+		t.Errorf("settled on a cooling site: %s %v", m.Driver(), err)
+	}
 }
 
 // fake is a server with two sites; the reply of a request is chosen by

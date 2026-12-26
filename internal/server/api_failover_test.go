@@ -86,7 +86,7 @@ func TestUnreachableAPIFailsOver(t *testing.T) {
 
 // A site that fails in a way no known kind covers, or replies with nothing,
 // hands the prompt on too, and cools down for a while; asked alone, it
-// reports a bad gateway or a timeout, which clients take as a reason to move.
+// reports a server error or a timeout, which clients take as a reason to move.
 func TestBrokenAndEmptyFailOver(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
@@ -101,8 +101,12 @@ func TestBrokenAndEmptyFailOver(t *testing.T) {
 		_, _ = io.WriteString(w, "OK<|stats|>{}<|/stats|>")
 	}))
 	defer live.Close()
+	var askIn func(s *Server, choice, extra string) (int, string)
 	ask := func(s *Server, choice string) (int, string) {
-		r := httptest.NewRequest("POST", "/v1/ask", strings.NewReader(fmt.Sprintf(`{"prompt":"hi","driver":%q,"ephemeral":true}`, choice)))
+		return askIn(s, choice, `"ephemeral":true`)
+	}
+	askIn = func(s *Server, choice, extra string) (int, string) {
+		r := httptest.NewRequest("POST", "/v1/ask", strings.NewReader(fmt.Sprintf(`{"prompt":"hi","driver":%q,%s}`, choice, extra)))
 		r.Host = "127.0.0.1:8787"
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
@@ -120,8 +124,13 @@ func TestBrokenAndEmptyFailOver(t *testing.T) {
 			t.Errorf("%s does not cool down", id)
 		}
 	}
+	// A conversation of its own fails over the same way.
+	s = apiServer(t, "empty,broken,spare", urls)
+	if code, drv := askIn(s, "pool", `"session":"s1"`); code != http.StatusOK || drv != "spare" {
+		t.Fatalf("pool, session: HTTP %d from %s", code, drv)
+	}
 	s = apiServer(t, "broken,empty,spare", urls)
-	if code, _ := ask(s, "broken"); code != http.StatusBadGateway {
+	if code, _ := ask(s, "broken"); code != http.StatusInternalServerError {
 		t.Errorf("broken alone: HTTP %d", code)
 	}
 	if code, _ := ask(s, "empty"); code != http.StatusGatewayTimeout {

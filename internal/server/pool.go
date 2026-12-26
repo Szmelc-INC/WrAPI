@@ -171,7 +171,7 @@ type request struct {
 }
 
 // ask carries out a request. A conversation that has begun stays on its
-// site; everything else moves on when a site refuses.
+// site; everything else moves on when a site refuses or fails.
 func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *engine.Session, err error) {
 	choice := req.driver
 	if strings.TrimSpace(choice) == "" {
