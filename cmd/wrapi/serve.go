@@ -91,6 +91,7 @@ func serveCmd(x *cli) error {
 	router := fs.String("router", envStr("WRAPI_ROUTER", server.DefaultRouter), "OpenAI base `URL` of the szmelc-router behind the models router/NAME (off: none)")
 	proxy := fs.String("proxy", os.Getenv("WRAPI_PROXY"), "route the browser through this proxy `URL` (http://, socks5://), e.g. a SilkRouter relay")
 	answerCache := fs.Duration("cache", envDur("WRAPI_CACHE", 0), "reuse answers to identical one-shot queries for this `long` (0: never; not the HTTP cache)")
+	redactFlag := fs.Bool("redact", envStr("WRAPI_REDACT", "") == "1", "scrub secrets out of prompts before they reach web AIs (keys, JWTs, .env values, private IPs; reversible in answers)")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -180,7 +181,7 @@ func serveCmd(x *cli) error {
 		Timeout: *timeout, Token: token, Profiles: store, Pool: members, Chains: chains,
 		Prompts: lib, System: *system, History: hist, Cache: *answerCache,
 		ProfileDir: dir, OldHealth: oldHealth(store, name),
-		Router: *router, RouterToken: os.Getenv("WRAPI_ROUTER_TOKEN"),
+		Router: *router, RouterToken: os.Getenv("WRAPI_ROUTER_TOKEN"), Redact: *redactFlag,
 	})
 	if err != nil {
 		_ = e.Close()

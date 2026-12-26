@@ -29,6 +29,7 @@ import (
 	"wrapi/internal/history"
 	"wrapi/internal/profile"
 	"wrapi/internal/prompts"
+	"wrapi/internal/redact"
 
 	pw "github.com/mxschmitt/playwright-go"
 )
@@ -52,6 +53,10 @@ type Options struct {
 	History *history.Store
 	// Cache is how long answers to one-shot queries are reused (0: never).
 	Cache time.Duration
+	// Redact scrubs secrets (keys, JWTs, .env values, private IPs) out of
+	// prompts before they reach web AIs; the tokens are restored in the
+	// answers. Off by default — it is a privacy gate, not a habit.
+	Redact bool
 	// ProfileDir is the directory of the engine's first profile. The state of
 	// the sites is remembered in the active profile; "": only in memory.
 	ProfileDir string
@@ -353,6 +358,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// An explicit session keeps site-side context via follow-ups; without
 	// one the transcript is flattened into a one-shot conversation.
 	prompt := ""
+	// With Redact on, the prompt that leaves is tokenized and the tokens
+	// are put back into the answer before it is served.
+	var unredact redact.Tokens
 	job := request{
 		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model), run: req.Run,
 		mode: engine.Auto, timeout: s.timeoutFor(req.TimeoutS, chatLen(req.Messages), modelDriver(req.Model)),
@@ -361,12 +369,18 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}),
 		prompt: func(sess *engine.Session) string {
 			prompt = chatPrompt(req.Messages, sess.Turns() > 0, tools, req.ToolChoice)
+			if s.opt.Redact {
+				prompt, unredact = redact.Scrub(prompt)
+			}
 			return prompt
 		},
 	}
 
 	if job.ephemeral {
 		job.oneShot = chatPrompt(req.Messages, false, tools, req.ToolChoice)
+		if s.opt.Redact {
+			job.oneShot, unredact = redact.Scrub(job.oneShot)
+		}
 	}
 	created := time.Now().Unix()
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -381,6 +395,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			respondErr(w, err)
 			return
 		}
+		a.Answer = unredact.Apply(a.Answer)
 		message := map[string]any{"role": "assistant", "content": a.Answer}
 		finish := finishReason(a)
 		if len(tools) > 0 {
@@ -425,7 +440,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		sse(chunk(delta, nil))
 	}
 	if len(tools) == 0 {
-		job.onDelta = func(d string) { send(map[string]any{"content": d}) }
+		job.onDelta = func(d string) { send(map[string]any{"content": unredact.Apply(d)}) }
 	}
 	a, sess, err := s.ask(r.Context(), job)
 	if err != nil {
@@ -437,6 +452,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		out.write("data: [DONE]\n\n")
 		return
 	}
+	a.Answer = unredact.Apply(a.Answer)
 	model = "wrapi/" + sess.Driver
 	finish := finishReason(a)
 	if len(tools) > 0 {
@@ -594,17 +610,24 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 			b, _ := json.Marshal(v)
 			out.write(string(b) + "\n")
 		}
+		// With Redact on, the prompt that leaves is tokenized and the
+		// tokens are put back into the answer before it is served.
+		var unredact redact.Tokens
+		promptText := req.Prompt
+		if s.opt.Redact {
+			promptText, unredact = redact.Scrub(promptText)
+		}
 		var onDelta func(string)
 		if req.Stream {
-			onDelta = func(d string) { line(map[string]any{"delta": d}) }
+			onDelta = func(d string) { line(map[string]any{"delta": unredact.Apply(d)}) }
 		}
 		job := request{
 			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode,
-			timeout: s.timeoutFor(req.TimeoutS, len(req.Prompt), req.Driver), onDelta: onDelta, choice: req.Choice, run: req.Run,
-			prompt: func(*engine.Session) string { return req.Prompt },
+			timeout: s.timeoutFor(req.TimeoutS, len(promptText), req.Driver), onDelta: onDelta, choice: req.Choice, run: req.Run,
+			prompt: func(*engine.Session) string { return promptText },
 		}
 		if job.ephemeral {
-			job.oneShot = req.Prompt
+			job.oneShot = promptText
 		}
 		a, sess, err := s.ask(r.Context(), job)
 		if err != nil {
@@ -615,6 +638,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 			}
 			return
 		}
+		a.Answer = unredact.Apply(a.Answer)
 		result := map[string]any{
 			"answer": a.Answer, "sources": a.Sources, "url": a.URL, "mode": a.Mode, "partial": a.Partial,
 			"session": sess.ID, "driver": sess.Driver, "elapsed_ms": time.Since(start).Milliseconds(),

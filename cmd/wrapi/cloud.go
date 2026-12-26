@@ -55,6 +55,7 @@ func cloudCmd(x *cli) error {
 	via := x.fs.String("via", "", "tunnel: backend `pinggy|trycloudflare` (default: the first installed)")
 	once := x.fs.Bool("once", false, "tunnel: do not reconnect when the tunnel ends (Pinggy ends free tunnels after 60 minutes)")
 	verbose := x.fs.Bool("v", false, "tunnel: show the tunnel program's output")
+	force := x.fs.Bool("force", false, "tunnel: publish even when nothing (or an unknown process) is listening on the port")
 	if err := x.parse(); err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func cloudCmd(x *cli) error {
 		if len(x.args) > 2 {
 			return usageError("usage: wrapi cloud tunnel [PORT|HOST:PORT]")
 		}
-		return x.cloudTunnel(x.arg(1), *via, *once, *verbose)
+		return x.cloudTunnel(x.arg(1), *via, *once, *verbose, *force)
 	default:
 		return usageError(fmt.Sprintf("unknown verb %q (see `wrapi cloud --help`)", verb))
 	}
@@ -250,7 +251,7 @@ func cloudStateDir() string {
 	return filepath.Join(filepath.Dir(stateFilePath()), "cloud")
 }
 
-func (x *cli) cloudTunnel(arg, via string, once, verbose bool) error {
+func (x *cli) cloudTunnel(arg, via string, once, verbose, force bool) error {
 	host, port, self, err := x.tunnelTarget(arg)
 	if err != nil {
 		return err
@@ -288,6 +289,22 @@ func (x *cli) cloudTunnel(arg, via string, once, verbose bool) error {
 	}
 	if !x.json {
 		fmt.Fprintf(os.Stderr, "%s %s → %s %s\n", paint(cDim, "tunnel:"), target, t.ID, paint(cDim, "(Ctrl-C stops it)"))
+	}
+	// Name the process behind the port before its URL goes public; a port
+	// nothing (or something unnameable) listens on is refused (SZTAB T-0185).
+	pid, proc, ownerErr := cloud.PortOwner(host, port)
+	switch {
+	case ownerErr == nil:
+		event("owner", "process", proc, "pid", pid)
+		if !x.json {
+			fmt.Fprintf(os.Stderr, "%s %s is %s (pid %d)\n", paint(cDim, "owner:"), target, proc, pid)
+		}
+	case force:
+		if !x.json {
+			fmt.Fprintf(os.Stderr, "%s %v — continuing (--force)\n", paint(cErr, "owner:"), ownerErr)
+		}
+	default:
+		return fmt.Errorf("%w; refusing to publish %s — pass --force to override", ownerErr, target)
 	}
 	fails := 0
 	for {
