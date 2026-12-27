@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/functions"
 	"wrapi/internal/hive"
 	"wrapi/internal/runs"
 )
@@ -221,8 +222,10 @@ func (x *cli) hiveInit(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(abs, "queue"), 0o755); err != nil {
-		return err
+	for _, d := range []string{"queue", "work"} {
+		if err := os.MkdirAll(filepath.Join(abs, d), 0o755); err != nil {
+			return err
+		}
 	}
 	path := filepath.Join(abs, hive.SoulFile)
 	if _, err := os.Stat(path); err == nil {
@@ -245,7 +248,12 @@ func (x *cli) hiveRun(dir string) error {
 	}
 	defer unlock()
 	r := newAgentRunner(x, st)
-	h := &hive.Hive{Dir: abs, StateDir: st, Runner: r, OnEvent: func(e hive.Event) {
+	h := &hive.Hive{Dir: abs, StateDir: st, Runner: r, Check: func(s hive.Soul) error {
+		if !filepath.IsAbs(s.Dir) {
+			s.Dir = filepath.Join(abs, s.Dir)
+		}
+		return checkHiveFns(s)
+	}, OnEvent: func(e hive.Event) {
 		if x.json {
 			printJSONLine(e)
 			return
@@ -477,6 +485,33 @@ func (x *cli) hiveAdd(dir, text string) error {
 		return err
 	}
 	return x.done(map[string]string{"task": "file:" + name, "path": path}, "added file:"+name)
+}
+
+// checkHiveFns makes the same checks as `wrapi agent -fn`: a run that
+// cannot get its functions would only fail and burn its retries.
+func checkHiveFns(s hive.Soul) error {
+	if strings.TrimSpace(s.Fn) == "" {
+		return nil
+	}
+	if s.NoRun {
+		return errors.New("fn: functions run in the sandbox, which no_run turns off")
+	}
+	picked, err := functionLibrary(s.Dir).Pick(s.Fn)
+	if err != nil {
+		return fmt.Errorf("fn: %w", err)
+	}
+	for _, f := range picked {
+		if err := f.Installed(); err != nil {
+			return fmt.Errorf("fn: %w", err)
+		}
+		if f.Need(functions.NeedNet) && !s.Net {
+			return fmt.Errorf("fn: %s needs the network: net: true", f.Name)
+		}
+		if f.Need(functions.NeedWrite) && s.ReadOnly {
+			return fmt.Errorf("fn: %s changes the directory, which read_only forbids", f.Name)
+		}
+	}
+	return nil
 }
 
 // agentRunner carries out hive runs as `wrapi agent` runs in child

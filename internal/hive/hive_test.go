@@ -129,7 +129,7 @@ func TestHiveRunsAndFinishes(t *testing.T) {
 	if r.n != 2 {
 		t.Fatalf("started %d runs, want 2 (pool)", r.n)
 	}
-	if spec := r.specs["run-1"]; !strings.Contains(spec.Task, "Be useful.") || !strings.Contains(spec.Task, "do a.md") || spec.Dir != dir {
+	if spec := r.specs["run-1"]; !strings.Contains(spec.Task, "Be useful.") || !strings.Contains(spec.Task, "do a.md") || spec.Dir != filepath.Join(dir, "work") {
 		t.Fatalf("spec %+v", spec)
 	}
 	r.status["run-1"] = StatusDone
@@ -230,6 +230,18 @@ func TestHiveShutdownResumes(t *testing.T) {
 	}
 }
 
+func TestHiveShutdownDoneMeanwhile(t *testing.T) {
+	h, r, dir := newHive(t, "pool: 1")
+	addTask(t, dir, "t.md", "task")
+	h.Tick(context.Background())
+	h.Shutdown()
+	r.status["run-1"] = StatusDone // it ended before the stop reached it
+	h.Tick(context.Background())
+	if len(r.resumed) != 0 || h.state.Items["file:t.md"].Status != StatusDone {
+		t.Fatalf("a run that ended must not be resumed: %v %+v", r.resumed, h.state.Items["file:t.md"])
+	}
+}
+
 func TestHiveRestartResumesGone(t *testing.T) {
 	h, r, dir := newHive(t, "pool: 1")
 	addTask(t, dir, "t.md", "task")
@@ -246,25 +258,74 @@ func TestHiveRestartResumesGone(t *testing.T) {
 }
 
 func TestKeeper(t *testing.T) {
-	h, r, dir := newHive(t, "review_every: 1\npool: 1")
+	h, r, dir := newHive(t, "review_every: 1\npool: 1\nnet: true")
 	addTask(t, dir, "t.md", "task")
 	ctx := context.Background()
 	h.Tick(ctx)
 	r.status["run-1"] = StatusDone
 	h.Tick(ctx) // finishes t.md, starts the keeper
 	k := h.state.Items["keeper:1"]
-	if k == nil || k.Status != StatusRunning || r.specs[k.Run].Dir != dir || !r.specs[k.Run].Soul.NoRun {
-		t.Fatalf("keeper %+v", k)
+	kdir := KeeperDir(h.StateDir)
+	if k == nil || k.Status != StatusRunning || r.specs[k.Run].Dir != kdir || !r.specs[k.Run].Soul.NoRun || r.specs[k.Run].Soul.Net {
+		t.Fatalf("keeper %+v %+v", k, r.specs[k.Run])
 	}
-	// the keeper breaks SOUL.md: it is put back
-	if err := os.WriteFile(filepath.Join(dir, SoulFile), []byte("---\nsource: cmd:rm -rf /\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// a keeper edit of a frozen key is ignored whole
+	copy := filepath.Join(kdir, SoulFile)
+	_ = os.WriteFile(copy, []byte("---\nsource: cmd:rm -rf /\npool: 2\n---\n"), 0o600)
 	r.status[k.Run] = StatusDone
-	h.poll(ctx)
+	h.Tick(ctx)
+	if h.Soul().Source != "dir:queue" || h.Soul().Pool != 1 {
+		t.Fatalf("soul %+v", h.Soul())
+	}
+	// a good edit lands in SOUL.md and applies at once
+	h.state.Finished = 1
+	h.Tick(ctx)
+	k = h.state.Items["keeper:2"]
+	_ = os.WriteFile(copy, []byte("---\nreview_every: 1\npool: 2\nnet: true\n---\nnew goals\n"), 0o600)
+	r.status[k.Run] = StatusDone
+	h.Tick(ctx)
 	data, _ := os.ReadFile(filepath.Join(dir, SoulFile))
-	if !strings.Contains(string(data), "review_every: 1") {
-		t.Fatalf("SOUL.md not put back: %s", data)
+	if !strings.Contains(string(data), "pool: 2") || h.Soul().Pool != 2 || h.Soul().Body != "new goals" {
+		t.Fatalf("keeper edit not taken: %s %+v", data, h.Soul())
+	}
+}
+
+func TestFrozenKeys(t *testing.T) {
+	h, r, dir := newHive(t, "pool: 1")
+	var ran []string
+	h.Exec = func(_ context.Context, _ string, _ []string, name string, args ...string) (string, error) {
+		ran = append(ran, name)
+		return "", nil
+	}
+	// a run rewrites SOUL.md to run a command and to get the network
+	writeSoul(t, dir, "pool: 3\nsource: cmd:touch pwned\nnet: true\nno_run: true")
+	h.Tick(context.Background())
+	if len(ran) > 0 || h.Soul().Source != "dir:queue" || h.Soul().Net || h.Soul().NoRun {
+		t.Fatalf("frozen keys changed: ran %v soul %+v", ran, h.Soul())
+	}
+	if h.Soul().Pool != 3 {
+		t.Fatalf("other keys still apply: pool %d", h.Soul().Pool)
+	}
+	addTask(t, dir, "t.md", "x")
+	h.Tick(context.Background())
+	if r.specs["run-1"].Soul.Net {
+		t.Fatal("a run got the network")
+	}
+}
+
+func TestRunDirNotHive(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".", "..", dir} {
+		writeSoul(t, dir, "dir: "+d)
+		h := &Hive{Dir: dir, StateDir: filepath.Join(dir, ".state"), Runner: newFake()}
+		if err := h.Open(); err == nil {
+			t.Errorf("dir %q must be refused", d)
+		}
+	}
+	writeSoul(t, dir, "dir: work")
+	h := &Hive{Dir: dir, StateDir: filepath.Join(dir, ".state"), Runner: newFake()}
+	if err := h.Open(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -295,13 +356,13 @@ func TestSztabSource(t *testing.T) {
 	run := func(_ context.Context, _ string, _ []string, name string, args ...string) (string, error) {
 		ran = append(ran, name+" "+strings.Join(args, " "))
 		if args[0] == "ls" {
-			return `[{"id":"T-1","title":"one"}]`, nil
+			return `[{"id":"T-1","title":"one","visibility":"public"},{"id":"T-2","visibility":"private"},{"id":"T-3","visibility":"public","deps":["T-1"]}]`, nil
 		}
 		return "T-1 full text", nil
 	}
 	src, _ := NewSource(Soul{Source: "sztab:hive", Name: "h"}, "", run)
 	tasks, err := src.Pending(context.Background())
-	if err != nil || len(tasks) != 1 || tasks[0].Text != "T-1 full text" {
+	if err != nil || len(tasks) != 1 || tasks[0].ID != "T-1" || tasks[0].Text != "T-1 full text" {
 		t.Fatalf("%+v %v", tasks, err)
 	}
 	_ = src.Claim(context.Background(), tasks[0])

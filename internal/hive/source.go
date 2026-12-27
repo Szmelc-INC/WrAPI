@@ -164,7 +164,8 @@ func (c *CmdSource) Finish(ctx context.Context, t Task, status, text string) err
 	return err
 }
 
-// SztabSource takes SZTAB inbox tasks of a tag (the `sz` CLI): a claimed
+// SztabSource takes public SZTAB inbox tasks of a tag without deps (the
+// `sz` CLI): a claimed
 // task becomes doing, a finished one done; a failed one goes back to the
 // inbox with the error logged (the hive does not take it again).
 type SztabSource struct {
@@ -178,15 +179,21 @@ func (z *SztabSource) Pending(ctx context.Context) ([]Task, error) {
 		return nil, err
 	}
 	var items []struct {
-		ID    string   `json:"id"`
-		Title string   `json:"title"`
-		Deps  []string `json:"deps"`
+		ID         string   `json:"id"`
+		Title      string   `json:"title"`
+		Deps       []string `json:"deps"`
+		Visibility string   `json:"visibility"`
 	}
 	if err := json.Unmarshal([]byte(out), &items); err != nil {
 		return nil, fmt.Errorf("sz ls: %w", err)
 	}
 	var tasks []Task
 	for _, it := range items {
+		// Runs send their task to web AIs: private items never go there,
+		// and tasks waiting on others are not ready.
+		if it.Visibility != "public" || len(it.Deps) > 0 {
+			continue
+		}
 		text, err := z.Run(ctx, "", nil, "sz", "show", it.ID)
 		if err != nil || strings.TrimSpace(text) == "" {
 			text = it.ID + ": " + it.Title

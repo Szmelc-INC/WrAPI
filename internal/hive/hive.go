@@ -90,8 +90,10 @@ type Hive struct {
 	Rand     func(n int) int            // nil: math/rand
 	OnEvent  func(Event)                // also called for every logged event
 	NewSrc   func(Soul) (Source, error) // nil: NewSource
+	Check    func(Soul) error           // checks a soul before it is used (functions, …)
 
 	soul    Soul
+	frozen  Soul // the keys only a restart changes, as Open found them
 	src     Source
 	srcKey  string
 	state   State
@@ -147,7 +149,10 @@ func (h *Hive) Open() error {
 	if soul.Name == "" {
 		soul.Name = filepath.Base(h.Dir)
 	}
-	h.soul = soul
+	if err := h.checkSoul(soul); err != nil {
+		return err
+	}
+	h.soul, h.frozen = soul, soul
 	if h.state.Pool < soul.MinPool || h.state.Pool > soul.Pool {
 		h.state.Pool = soul.Pool
 	}
@@ -266,8 +271,20 @@ func (h *Hive) reloadSoul() {
 	if soul.Name == "" {
 		soul.Name = filepath.Base(h.Dir)
 	}
-	h.badSoul = ""
-	h.state.Good = string(data)
+	frozen := frozenDiff(h.frozen, soul)
+	if len(frozen) > 0 {
+		h.bad("ignored until a restart: " + strings.Join(frozen, "; ") + " (these keys decide what runs outside the sandbox)")
+		soul = soul.withFrozen(h.frozen)
+	} else {
+		h.badSoul = ""
+	}
+	if err := h.checkSoul(soul); err != nil {
+		h.bad(err.Error())
+		return
+	}
+	if len(frozen) == 0 {
+		h.state.Good = string(data) // the text a bad keeper edit is put back to
+	}
 	if d := Diff(h.soul, soul); len(d) > 0 {
 		h.log(Event{Kind: "soul", Text: strings.Join(d, "; ")})
 	}
@@ -278,6 +295,52 @@ func (h *Hive) reloadSoul() {
 		pool = soul.Pool // follow a raised cap at once
 	}
 	h.setPool(max(pool, soul.MinPool), "SOUL.md changed")
+}
+
+// FrozenKeys only change with a restart: they decide what runs outside the
+// sandbox (source and done commands) and what runs may do, so a run that
+// edits SOUL.md cannot widen them for itself or its successors.
+var FrozenKeys = []string{"name", "source", "done", "dir", "read_only", "no_run", "net", "fn"}
+
+func frozenDiff(a, b Soul) []string {
+	var out []string
+	for _, k := range FrozenKeys {
+		x, _ := a.Get(k)
+		y, _ := b.Get(k)
+		if x != y {
+			out = append(out, fmt.Sprintf("%s: %s → %s", k, x, y))
+		}
+	}
+	return out
+}
+
+func (s Soul) withFrozen(f Soul) Soul {
+	s.Name, s.Source, s.Done, s.Dir = f.Name, f.Source, f.Done, f.Dir
+	s.ReadOnly, s.NoRun, s.Net, s.Fn = f.ReadOnly, f.NoRun, f.Net, f.Fn
+	return s
+}
+
+// checkSoul refuses a run dir that holds the hive itself: runs could edit
+// SOUL.md and the state.
+func (h *Hive) checkSoul(s Soul) error {
+	if err := h.runDirOK(s.Dir); err != nil {
+		return err
+	}
+	if h.Check != nil {
+		return h.Check(s)
+	}
+	return nil
+}
+
+func (h *Hive) runDirOK(dir string) error {
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(h.Dir, dir)
+	}
+	rel, err := filepath.Rel(filepath.Clean(dir), h.Dir)
+	if err == nil && (rel == "." || !strings.HasPrefix(rel, "..")) {
+		return fmt.Errorf("dir %s holds the hive (its SOUL.md): give runs a directory of their own, e.g. dir: work", dir)
+	}
+	return nil
 }
 
 func (h *Hive) bad(msg string) {
@@ -328,6 +391,13 @@ func (h *Hive) pull(ctx context.Context) {
 	for _, t := range tasks {
 		if _, ok := h.state.Items[t.ID]; ok {
 			continue
+		}
+		if t.Dir != "" {
+			if err := h.runDirOK(t.Dir); err != nil {
+				h.state.Items[t.ID] = &Item{Task: t, Status: StatusFailed, Text: err.Error(), Updated: h.now()}
+				h.log(Event{Kind: "failed", Task: t.ID, Text: err.Error()})
+				continue
+			}
 		}
 		h.state.Items[t.ID] = &Item{Task: t, Status: StatusQueued, Updated: h.now()}
 		h.log(Event{Kind: "task", Task: t.ID, Text: clip(t.Text, 120)})
@@ -386,7 +456,10 @@ func (h *Hive) resume(ctx context.Context, id, driver, why string) {
 		it.Drivers = append(it.Drivers, driver)
 	}
 	it.Status, it.Started, it.Updated = StatusRunning, h.now(), h.now()
-	h.log(Event{Kind: "retry", Task: id, Run: it.Run, Text: strings.TrimSpace(why + " → " + driver)})
+	if driver != "" {
+		why += " → " + driver
+	}
+	h.log(Event{Kind: "retry", Task: id, Run: it.Run, Text: why})
 }
 
 // pickDriver takes a random driver of the soul's list that the task has not
@@ -425,7 +498,7 @@ func (h *Hive) finish(ctx context.Context, id, status, text string) {
 	it.Status, it.Text, it.Updated = status, text, h.now()
 	h.log(Event{Kind: status, Task: id, Run: it.Run, Text: clip(text, 300)})
 	if it.Keeper {
-		h.keeperDone()
+		h.keeperDone(status)
 		return
 	}
 	h.state.Finished++
@@ -452,8 +525,16 @@ func (h *Hive) fill(ctx context.Context) {
 		}
 		it := h.state.Items[id]
 		if it.Run != "" {
-			// Stopped with the hive: go on where it was.
-			h.resume(ctx, id, "", "resumed")
+			// Stopped with the hive: go on where it was, unless it ended
+			// or goes on meanwhile.
+			switch status, text := h.Runner.Poll(it.Run); status {
+			case StatusDone:
+				h.finish(ctx, id, StatusDone, text)
+			case StatusRunning:
+				it.Status, it.Updated = StatusRunning, h.now()
+			default:
+				h.resume(ctx, id, "", "resumed")
+			}
 			continue
 		}
 		if src, err := h.source(); err == nil && !it.Keeper {
@@ -487,20 +568,25 @@ func (h *Hive) spec(it *Item, driver string) RunSpec {
 		dir = h.soul.Dir
 	}
 	if it.Keeper {
-		dir = h.Dir
+		dir = KeeperDir(h.StateDir)
 	}
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(h.Dir, dir)
 	}
 	text := it.Task.Text
 	if body := strings.TrimSpace(h.soul.Body); body != "" && !it.Keeper {
-		text = body + "\n\n# Task\n\n" + text
+		text = fmt.Sprintf("Hive %s task: %s\n\n%s\n\n# Task\n\n%s", h.soul.Name, firstLine(text), body, text)
 	}
 	soul := h.soul
 	if it.Keeper {
-		soul.ReadOnly, soul.NoRun, soul.Fn = false, true, ""
+		soul.ReadOnly, soul.NoRun, soul.Net, soul.Fn = false, true, false, ""
 	}
 	return RunSpec{Name: h.soul.Name, Task: text, Dir: dir, Driver: driver, Soul: soul}
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return clip(s, 100)
 }
 
 // Retry queues a failed or stopped task again, with fresh tries.
@@ -538,6 +624,18 @@ func (h *Hive) keeper(context.Context) {
 	id := fmt.Sprintf("keeper:%d", h.state.Reviews)
 	h.state.Items[id] = &Item{Task: Task{ID: id, Text: h.keeperPrompt()}, Status: StatusQueued, Keeper: true, Updated: h.now()}
 	h.log(Event{Kind: "keeper", Task: id, Text: "tuning SOUL.md from the recent log"})
+	kdir := KeeperDir(h.StateDir)
+	cur, err := os.ReadFile(filepath.Join(h.Dir, SoulFile))
+	if err == nil {
+		err = os.MkdirAll(kdir, 0o700)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(kdir, SoulFile), cur, 0o600)
+	}
+	if err != nil {
+		h.finish(context.Background(), id, StatusFailed, "keeper: "+err.Error())
+		return
+	}
 	h.startKeeper(id) // a keeper does not wait for a free slot
 }
 
@@ -555,11 +653,11 @@ func (h *Hive) startKeeper(id string) {
 func (h *Hive) keeperPrompt() string {
 	events, _ := ReadEvents(h.StateDir, 60)
 	var b strings.Builder
-	b.WriteString("You are the keeper of a WRAPI hive: a swarm of agent runs driven by the file SOUL.md in this directory.\n")
+	b.WriteString("You are the keeper of a WRAPI hive: a swarm of agent runs driven by SOUL.md, a copy of which is in this directory.\n")
 	b.WriteString("Read SOUL.md and the recent hive log below. Improve how the hive runs by editing only SOUL.md: its front matter ")
 	b.WriteString("(pool, min_pool, driver, drivers, run_timeout, steps, patience, retries, tick, review_every) and, if the log shows runs ")
 	b.WriteString("misunderstanding their goal, the Goals and Rules text. Keep every key valid (`key: value`, durations like 1h, pool 1..32). ")
-	b.WriteString("Do not change name, source, done or dir. Change nothing else in this directory. Small, justified changes only; ")
+	b.WriteString("Do not change " + strings.Join(FrozenKeys, ", ") + ": the hive ignores them. Change nothing else in this directory. Small, justified changes only; ")
 	b.WriteString("when nothing needs changing, change nothing. End with one line per change and why.\n\n# Recent hive log\n\n")
 	for _, e := range events {
 		fmt.Fprintf(&b, "- %s %s %s %s\n", e.Time.Format("01-02 15:04"), e.Kind, e.Task, clip(e.Text, 200))
@@ -567,29 +665,53 @@ func (h *Hive) keeperPrompt() string {
 	return b.String()
 }
 
-// keeperDone checks what the keeper left: a SOUL.md that does not parse, or
-// changed what it must not, is put back.
-func (h *Hive) keeperDone() {
-	data, err := os.ReadFile(filepath.Join(h.Dir, SoulFile))
+// KeeperDir is where a keeper run edits its copy of SOUL.md: no run ever
+// writes the hive directory itself.
+func KeeperDir(stateDir string) string { return filepath.Join(stateDir, "keeper") }
+
+// keeperDone takes the keeper's copy of SOUL.md when it parses and leaves
+// the frozen keys as they are.
+func (h *Hive) keeperDone(status string) {
+	if status != StatusDone {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(KeeperDir(h.StateDir), SoulFile))
 	if err != nil {
+		h.log(Event{Kind: "error", Text: "keeper: " + err.Error()})
+		return
+	}
+	cur, _ := os.ReadFile(filepath.Join(h.Dir, SoulFile))
+	if string(data) == string(cur) {
+		h.log(Event{Kind: "soul", Text: "the keeper changed nothing"})
 		return
 	}
 	soul, err := ParseSoul(data)
-	why := ""
-	switch {
-	case err != nil:
-		why = err.Error()
-	case soul.Source != h.soul.Source || soul.Done != h.soul.Done || soul.Dir != h.soul.Dir || (soul.Name != "" && soul.Name != h.soul.Name):
-		why = "it changed name, source, done or dir"
+	if soul.Name == "" {
+		soul.Name = filepath.Base(h.Dir)
 	}
-	if why == "" || h.state.Good == "" {
+	if err == nil {
+		if d := frozenDiff(h.frozen, soul); len(d) > 0 {
+			err = fmt.Errorf("it changed keys only a restart may change: %s", strings.Join(d, "; "))
+		}
+	}
+	if err == nil {
+		err = h.checkSoul(soul)
+	}
+	if err != nil {
+		h.log(Event{Kind: "soul", Text: "ignored the keeper's SOUL.md: " + err.Error()})
 		return
 	}
-	if err := os.WriteFile(filepath.Join(h.Dir, SoulFile), []byte(h.state.Good), 0o644); err != nil {
-		h.log(Event{Kind: "error", Text: "put SOUL.md back: " + err.Error()})
+	path := filepath.Join(h.Dir, SoulFile)
+	if err := os.WriteFile(path+".tmp", data, 0o644); err != nil {
+		h.log(Event{Kind: "error", Text: "keeper: " + err.Error()})
 		return
 	}
-	h.log(Event{Kind: "soul", Text: "put the keeper's SOUL.md back: " + why})
+	if err := os.Rename(path+".tmp", path); err != nil {
+		h.log(Event{Kind: "error", Text: "keeper: " + err.Error()})
+		return
+	}
+	h.log(Event{Kind: "soul", Text: "the keeper tuned SOUL.md"})
+	h.reloadSoul()
 }
 
 // ids lists items in a state, oldest first.

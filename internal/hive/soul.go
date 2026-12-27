@@ -38,7 +38,7 @@ type Soul struct {
 	Steps       int           `json:"steps"`        // 0: no limit
 	Patience    time.Duration `json:"patience"`     // wait for refusing sites
 	Retries     int           `json:"retries"`      // retries after the first try
-	Dir         string        `json:"dir"`          // where runs work, relative to the hive
+	Dir         string        `json:"dir"`          // where runs work, relative to the hive; never the hive itself
 	ReadOnly    bool          `json:"read_only"`    //
 	NoRun       bool          `json:"no_run"`       //
 	Net         bool          `json:"net"`          //
@@ -58,7 +58,7 @@ var Keys = []string{
 func Defaults() Soul {
 	return Soul{
 		Source: "dir:queue", Pool: 2, MinPool: 1, Driver: "pool", RunTimeout: time.Hour,
-		Patience: 10 * time.Minute, Retries: 3, Dir: ".", Tick: 15 * time.Second,
+		Patience: 10 * time.Minute, Retries: 3, Dir: "work", Tick: 15 * time.Second,
 	}
 }
 
@@ -358,8 +358,9 @@ run_timeout: 1h
 steps: 0
 patience: 10m
 retries: 3
-# where runs work, relative to this file
-dir: .
+# where runs work, relative to this file; never this directory itself.
+# dir, source, done, read_only, no_run, net and fn change only on a restart.
+dir: work
 read_only: false
 no_run: false
 net: false

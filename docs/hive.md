@@ -4,7 +4,7 @@ An endless, self-managing swarm of `wrapi agent` runs, driven by one file:
 `SOUL.md`.
 
 ```sh
-wrapi hive init ~/hive              # SOUL.md + queue/
+wrapi hive init ~/hive              # SOUL.md + queue/ + work/
 wrapi hive add ~/hive "write the docs for X"
 wrapi hive start ~/hive             # systemd user unit wrapi-hive-NAME
 wrapi hive ps                       # every hive; `wrapi hive ps ~/hive`: its tasks
@@ -31,7 +31,7 @@ body: goals and rules every run gets before its task.
 | `steps` | 0 | replies per run, 0: no limit |
 | `patience` | `10m` | how long a run waits for refusing sites |
 | `retries` | 3 | retries after the first try, then the task fails |
-| `dir` | `.` | where runs work, relative to SOUL.md (a `cmd` task may name its own) |
+| `dir` | `work` | where runs work, relative to SOUL.md (a `cmd` task may name its own); never the hive directory or one above it |
 | `read_only`, `no_run`, `net` | false | as the `wrapi agent` flags |
 | `fn` | | `@fn` names offered to runs |
 | `review_every` | 0 | after this many finished tasks a keeper run tunes SOUL.md (0: never) |
@@ -45,7 +45,8 @@ body: goals and rules every run gets before its task.
 - `cmd:COMMAND`: `sh -c COMMAND` in the hive directory prints tasks: JSON
   lines `{"id","task","dir"}` or plain lines (id: a hash of the line).
 - `sztab:TAG`: SZTAB inbox tasks with the tag (`sz ls task -s inbox -t TAG`).
-  A taken task becomes `doing`, a finished one `done`; a failed one gets the
+  Only `public` tasks without deps are taken: runs send their task to web
+  AIs. A taken task becomes `doing`, a finished one `done`; a failed one gets the
   error logged and goes back to the inbox.
 
 A task is taken once: the hive's state remembers every id it has seen.
@@ -61,10 +62,16 @@ A task is taken once: the hive's state remembers every id it has seen.
 - **Hot SOUL.md.** The file is re-read every tick; every change is logged as
   `key: old → new`. A SOUL.md that does not parse is ignored (logged once) and
   the last good one stays in force.
+- **Frozen keys.** `name`, `source`, `done`, `dir`, `read_only`, `no_run`,
+  `net` and `fn` change only with a restart (`wrapi hive stop`, `start`):
+  they decide which commands run outside the sandbox and what runs may do, so
+  an edit made while the hive runs cannot widen them. Such an edit is logged
+  and ignored; the other keys still apply.
 - **Keeper.** With `review_every: N`, after N finished tasks a keeper run
-  (commands off) reads SOUL.md and the recent log and may tune SOUL.md. If it
-  leaves a file that does not parse, or changes `name`, `source`, `done` or
-  `dir`, the hive puts the last good file back.
+  (commands and network off) gets a copy of SOUL.md in the state directory and
+  the recent log, and may tune the copy. The hive takes it only when it parses,
+  passes the checks and leaves the frozen keys alone. No run ever writes the
+  hive directory.
 
 ## State and crash safety
 
