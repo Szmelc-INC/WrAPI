@@ -159,6 +159,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 			},
 		},
 	}
+	tools = append(tools, smsFileTools(root, write)...)
 	if write {
 		tools = append(tools, mcp.Tool{
 			Name:        "wrapi_memory_add",

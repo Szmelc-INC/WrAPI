@@ -88,6 +88,8 @@ func commands() []command {
 
 		{gAgents, "agents", "[VERB] [ID]", "every AI agent harness, categorized and summarized, WRAPI connected to each: list | show | categories | add | remove", agentsCmd, agentsVerbs, false},
 		{gCloud, "cloud", "[VERB]", "free cloud, compute and hosting: providers | show ID | tunnel [PORT]", cloudCmd, cloudVerbs, false},
+		{gCloud, "upload", "FILE", "send a file to a free host (Litterbox, 0x0.st, tmpfiles, temp.sh, Catbox), print its public link: --host, --expire 1h | 3d …, --hosts", uploadCmd, nil, false},
+		{gCloud, "sms", "[VERB] …", "free receive-SMS numbers, read-only: numbers | inbox NUMBER | providers", smsCmd, smsVerbs, false},
 
 		{gService, "daemon", "[VERB]", "run the server in the background: start | stop | status | logs | enable …", daemonCmd, daemonVerbs, false},
 		{gService, "serve", "", "run the HTTP server in the foreground", serveCmd, nil, false},
