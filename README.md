@@ -965,6 +965,46 @@ with their password or token, which no command prints. A provider is one
 type implementing `mail.Provider` (`New`, `List`, `Read`; `Send` through
 the optional `mail.Sender`), listed once in `internal/mail/registry.go`.
 
+## Files and SMS
+
+Free anonymous file hosts and public receive-SMS numbers, behind the same
+provider style as mail: one interface, one registry file each.
+
+```sh
+wrapi upload notes.txt                 # public link (auto: the first host that takes it)
+wrapi upload build.zip --host tempsh --expire 3d --json   # {"host","url","name","size","expires"}
+wrapi upload --hosts                   # in the order auto tries them
+wrapi sms numbers                      # public numbers: NUMBER, CC, ID (provider:id), ADDED
+wrapi sms inbox receivesms:de/22820    # or the digits of a listed number
+wrapi sms providers
+```
+
+**Everything uploaded is public to anyone with the link, and every SMS to
+these numbers is readable by anyone.** `--expire` rounds up to the nearest
+lifetime the host offers; a host that offers none that long is skipped.
+Auto tries short-lived hosts first and Catbox (permanent) last.
+
+| Host | Lifetime | Live 2026-12-27 |
+|------|----------|-----------------|
+| `tmpfiles` | 60 min, link is a download page | yes |
+| `tempsh` | 3 days, link is a download page (`curl -X POST LINK` gets the file) | yes |
+| `litterbox` | 1h / 12h / 24h / 72h | answers "No file!" (412) to every upload |
+| `0x0` | any number of hours (default 30 days to 1 year by size) | uploads disabled (503) |
+| `catbox` | permanent | yes |
+
+SMS is read-only scraping of the sites' public pages: `receivesms`
+(receivesms.co, live). smstome.com showed only empty inboxes;
+receive-smss.com and sms24.me sit behind Cloudflare (403). Sending SMS is a
+contract only (`sms.Sender`, no implementation): free gateways are dead,
+captcha-walled or one message a day, and a text reaches a real person, so it
+waits for a deliberate design. Hosts implement `filehost.Host`
+(`internal/filehost/registry.go`), sites `sms.Receiver`
+(`internal/sms/registry.go`).
+
+MCP: `wrapi_sms_numbers`, `wrapi_sms_inbox` (read-only) and, with write
+access and a project directory (not home, not `/`), `wrapi_upload` for a
+file inside that directory.
+
 ## Cloud
 
 WRAPI's second pillar wraps **free cloud, compute and hosting** offers the
