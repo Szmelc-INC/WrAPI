@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -190,9 +191,11 @@ func fatal(err error) {
 // newCLI prepares the flag set with the flags every command has.
 func newCLI(c command, raw []string) *cli {
 	x := &cli{cmd: c, raw: raw, fs: flag.NewFlagSet(c.name, flag.ContinueOnError)}
-	x.fs.SetOutput(os.Stderr)
+	// Mistakes are reported once, by fatal, on stderr; help goes to stdout
+	// only when asked for, so that a wrong flag never looks like a result.
+	x.fs.SetOutput(io.Discard)
 	x.fs.BoolVar(&x.noColor, "no-color", false, "disable colors (also: NO_COLOR)")
-	x.fs.Usage = x.help
+	x.fs.Usage = func() {}
 	return x
 }
 
@@ -216,10 +219,7 @@ func (x *cli) parse() error {
 	rest := x.raw
 	for {
 		if err := x.fs.Parse(rest); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return err
-			}
-			return usageError(err.Error())
+			return x.flagError(err)
 		}
 		rest = x.fs.Args()
 		if len(rest) == 0 {
@@ -317,6 +317,16 @@ func (x *cli) arg(i int) string {
 }
 
 // help prints the per-command help.
+// flagError shows the help when it was asked for and makes anything else
+// a usage error that points to it.
+func (x *cli) flagError(err error) error {
+	if errors.Is(err, flag.ErrHelp) {
+		x.help()
+		return err
+	}
+	return usageError(fmt.Sprintf("%v (see `wrapi help %s`)", err, x.cmd.name))
+}
+
 func (x *cli) help() {
 	w := os.Stdout
 	fmt.Fprintf(w, "%s %s %s\n\n  %s\n", paint(cAccB, "wrapi"), paint(cBold, x.cmd.name), paint(cDim, strings.TrimSpace("[flags] "+x.cmd.args)), x.cmd.summary)

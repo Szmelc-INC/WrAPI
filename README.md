@@ -591,7 +591,7 @@ below it, then comes its text.
 | `driver` | sites for this step |
 | `chat` | steps with the same chat name share a conversation |
 | `when` | condition; otherwise the step is skipped and keeps its last result |
-| `expect` | what the answer must be, else it is asked for again (`tries`, default 3): `contains X`, `matches REGEX`, `is X`, `is a list`, `is json` |
+| `expect` | what the answer must be, else it is asked for again (`tries`, default 3): `contains X`, `matches REGEX`, `is X`, `is a list`, `is json`, `shorter than NAME` (fewer words than that input or step; not demanded below 50 words) |
 | `each` | run once per list item (or line) of a value, as `{{item}}` number `{{n}}`; `max` (20) items, `parallel` (1–4) |
 | `save`, `append` | write the result to a file of the directory |
 | `remember` | `yes`: add the result to `{{memory}}`, the notes of the run |

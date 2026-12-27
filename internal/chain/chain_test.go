@@ -64,19 +64,20 @@ func TestParse(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for text, want := range map[string]string{
-		"## a\n- drvier: x\n\nhi":           "unknown option",
-		"## a\n{{nope}}":                    `no step or input "nope"`,
-		"## a\n{{ bad ref }}":               "cannot read",
-		"## a\n":                            "text is missing",
-		"## a\nx\n## a\ny":                  "taken",
-		"## prev\nx":                        "taken",
-		"## a\n- when: b contains x\n\nhi":  `no step or input "b"`,
-		"## a\n- save: {{a}}.md\n\nhi":      "a file name may only use",
-		"## a\n- do: run\n\necho {{input}}": "commands cannot contain",
-		"## a\n- do: fly\n\nhi":             "none of",
-		"## a\n- expect: equals x\n\nhi":    "not understood",
-		"---\nrounds: many\n---\nx":         "not a number",
-		"---\nabout: x\n":                   "no closing",
+		"## a\n- drvier: x\n\nhi":              "unknown option",
+		"## a\n{{nope}}":                       `no step or input "nope"`,
+		"## a\n{{ bad ref }}":                  "cannot read",
+		"## a\n":                               "text is missing",
+		"## a\nx\n## a\ny":                     "taken",
+		"## prev\nx":                           "taken",
+		"## a\n- when: b contains x\n\nhi":     `no step or input "b"`,
+		"## a\n- save: {{a}}.md\n\nhi":         "a file name may only use",
+		"## a\n- do: run\n\necho {{input}}":    "commands cannot contain",
+		"## a\n- do: fly\n\nhi":                "none of",
+		"## a\n- expect: equals x\n\nhi":       "not understood",
+		"## a\n- expect: shorter than b\n\nhi": `no step or input "b"`,
+		"---\nrounds: many\n---\nx":            "not a number",
+		"---\nabout: x\n":                      "no closing",
 	} {
 		if _, err := Parse("x", text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", text, err, want)
@@ -102,8 +103,36 @@ func TestConditions(t *testing.T) {
 		{"x is json", "```json\n{\"a\":1}\n```", true},
 	} {
 		p, err := parseCond(c.cond, "")
-		if err != nil || p.holds(c.value) != c.want {
+		if err != nil || p.holds(c.value, nil) != c.want {
 			t.Errorf("%s on %q: %v", c.cond, c.value, err)
+		}
+	}
+	look := func(name string) string {
+		if name == "text" {
+			return strings.Repeat("w ", 60)
+		}
+		return map[string]string{"tiny": "one two"}[name]
+	}
+	for _, c := range []struct {
+		cond, value string
+		want        bool
+	}{
+		{"x shorter than text", "one two", true},
+		{"x is shorter than text", strings.Repeat("w ", 61), false},
+		{"x shorter than text", strings.Repeat("w ", 60), false},
+		{"not x shorter than text", strings.Repeat("w ", 60), true},
+		{"x is not shorter than text", "a", false},
+		{"x shorter than tiny", "a longer reply than two words", true}, // too short to demand it
+		{"x shorter than other", "anything at all", true},              // nothing to compare with
+	} {
+		p, err := parseCond(c.cond, "")
+		if err != nil || p.holds(c.value, look) != c.want {
+			t.Errorf("%s on %q: %v", c.cond, c.value, err)
+		}
+	}
+	for _, bad := range []string{"x shorter text", "x shorter than", "x shorter than a b"} {
+		if _, err := parseCond(bad, ""); err == nil {
+			t.Errorf("%s: no error", bad)
 		}
 	}
 }
@@ -562,5 +591,25 @@ func TestSharedChatRenewedOnlyWhenFull(t *testing.T) {
 	}
 	if s.renewed == 0 || s.renewed != len(notes) || s.renewed > 10 {
 		t.Fatalf("%d renewals, notes %q", s.renewed, notes)
+	}
+}
+
+// A summary that repeats the text is asked for again, shorter.
+func TestSummaryShorter(t *testing.T) {
+	text := strings.Repeat("The council met on Tuesday and voted fourteen to nine for higher parking fees from March. ", 5)
+	n := 0
+	s := &site{reply: func(_, p string) (string, error) {
+		if n++; n == 1 {
+			return text + " It also discussed many other things at length.", nil
+		}
+		return "Council backed higher parking fees from March, 14 to 9.", nil
+	}}
+	r := s.runner(&Library{Sources: []Source{{Label: "bundled", FS: plugin.Chains()}}})
+	out, err := start(t, s, r, "summarize", map[string]string{"text": text})
+	if err != nil || out != "Council backed higher parking fees from March, 14 to 9." {
+		t.Fatalf("%q %v", out, err)
+	}
+	if len(s.log) != 2 || !strings.Contains(s.log[1], "must be shorter than the text") {
+		t.Fatalf("%q", s.log)
 	}
 }

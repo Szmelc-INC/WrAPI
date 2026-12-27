@@ -423,6 +423,11 @@ func (c *Chain) validate() error {
 		if err := refer("until", c.Until.Name); err != nil {
 			return err
 		}
+		if c.Until.Op == "shorter" {
+			if err := refer("until", c.Until.Arg); err != nil {
+				return err
+			}
+		}
 	}
 	if c.Output != "" && !slices.ContainsFunc(c.Steps, func(s *Step) bool { return s.Name == c.Output }) {
 		return fmt.Errorf("output: there is no step %q", c.Output)
@@ -520,6 +525,11 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 			if err := refer("condition", cond.Name); err != nil {
 				return err
 			}
+			if cond.Op == "shorter" {
+				if err := refer("condition", cond.Arg); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if s.Each != "" {
@@ -563,14 +573,15 @@ func (c *Chain) needs() (dir, write bool) {
 type Cond struct {
 	Name string // of the value
 	Not  bool
-	Op   string // contains | is | matches | list | json | filled
-	Arg  string
+	Op   string // contains | is | matches | list | json | filled | shorter
+	Arg  string // for shorter: the name of the value to compare with
 	re   *regexp.Regexp
 }
 
 // parseCond reads "name contains text", "name is text", "name matches
-// regex", "name is a list", "name is json", "name" (not empty), each with an
-// optional leading "not". With a subject the name is left out.
+// regex", "name is a list", "name is json", "name is shorter than other"
+// (fewer words, unless other has under shortEnough), "name" (not empty), each with an optional leading "not".
+// With a subject the name is left out.
 func parseCond(s, subject string) (*Cond, error) {
 	c := &Cond{Name: subject, Op: "filled"}
 	words := strings.Fields(s)
@@ -613,8 +624,15 @@ func parseCond(s, subject string) (*Cond, error) {
 			c.Op = "json"
 		case "empty":
 			c.Op, c.Not = "filled", !c.Not
+		default:
+			if w, rest, _ := strings.Cut(c.Arg, " "); strings.EqualFold(w, "shorter") {
+				c.Op, c.Arg = "shorter", strings.TrimSpace(rest)
+				return parseShorter(c, s)
+			}
 		}
 	case "contains":
+	case "shorter":
+		return parseShorter(c, s)
 	case "list", "json":
 		if subject == "" || c.Arg != "" {
 			return nil, fmt.Errorf("the condition %q is not understood", s)
@@ -634,9 +652,36 @@ func parseCond(s, subject string) (*Cond, error) {
 	return c, nil
 }
 
-func (c *Cond) holds(value string) bool {
+// parseShorter reads the "than NAME" of "shorter than NAME".
+func parseShorter(c *Cond, s string) (*Cond, error) {
+	than, name, _ := strings.Cut(c.Arg, " ")
+	name = strings.TrimSpace(name)
+	if !strings.EqualFold(than, "than") || name == "" || strings.ContainsAny(name, " \t") {
+		return nil, fmt.Errorf("the condition %q is not understood (use \"shorter than NAME\")", s)
+	}
+	c.Arg = Slug(name)
+	return c, nil
+}
+
+// shortEnough is the size in words below which "shorter than" is not
+// demanded.
+const shortEnough = 50
+
+// words counts the words of a text, the measure of "shorter".
+func words(s string) int { return len(strings.Fields(s)) }
+
+// holds tells whether value meets the condition; look gives the other values
+// a condition compares with (nil: none known).
+func (c *Cond) holds(value string, look func(string) string) bool {
 	ok := false
 	switch c.Op {
+	case "shorter":
+		other := ""
+		if look != nil {
+			other = look(c.Arg)
+		}
+		// A short text may take more words to sum up than it has.
+		ok = words(other) < shortEnough || words(value) < words(other)
 	case "filled":
 		ok = strings.TrimSpace(value) != ""
 	case "contains":
@@ -655,7 +700,17 @@ func (c *Cond) holds(value string) bool {
 }
 
 // reminder tells an AI what its answer lacks.
-func (c *Cond) reminder() string {
+func (c *Cond) reminder(value string, look func(string) string) string {
+	if c.Op == "shorter" {
+		other := ""
+		if look != nil {
+			other = look(c.Arg)
+		}
+		if c.Not {
+			return fmt.Sprintf("Your reply must not be shorter than the %s (%d words); yours has %d. Send the complete reply again.", c.Arg, words(other), words(value))
+		}
+		return fmt.Sprintf("Your reply has %d words, but it must be shorter than the %s (%d words). Do not repeat the %s; send only your own, shorter reply.", words(value), c.Arg, words(other), c.Arg)
+	}
 	what := map[string]string{
 		"filled": "have content", "contains": "contain " + strconv.Quote(c.Arg), "is": "be exactly " + strconv.Quote(c.Arg),
 		"matches": "match the regular expression " + c.Arg, "list": "be a Markdown list, one item per line", "json": "be valid JSON and nothing else",

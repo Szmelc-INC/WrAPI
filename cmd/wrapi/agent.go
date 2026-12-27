@@ -71,7 +71,7 @@ func (x *cli) verbFlags(verbs []string) error {
 		return nil
 	}
 	if err := x.fs.Parse(x.raw); err != nil {
-		return usageError(err.Error())
+		return x.flagError(err)
 	}
 	after := x.fs.Args() // the verb and what follows it
 	x.raw, x.args = after[1:], nil
