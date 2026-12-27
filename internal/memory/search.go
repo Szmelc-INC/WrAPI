@@ -68,7 +68,7 @@ func (s *Store) Search(query string, k int, tags ...string) ([]Result, error) {
 	}
 	chunks, pos := split(notes)
 	depth := max(3*k, 12)
-	keys := newBM25(chunks).search(query, depth)
+	keys := NewIndex(chunks).Search(query, depth)
 	var mean []Hit
 	if s.Embed != nil {
 		var err error
@@ -137,7 +137,7 @@ func (s *Store) Search(query string, k int, tags ...string) ([]Result, error) {
 		}
 		if f.byKeys != nil {
 			r.Keywords = f.byKeys.Terms
-			r.Snippet = snippet(chunks[first.Chunk].Text, f.byKeys.Terms)
+			r.Snippet = Snippet(chunks[first.Chunk].Text, f.byKeys.Terms)
 		} else {
 			r.Snippet = clip(chunks[first.Chunk].Text, 200)
 		}
@@ -331,8 +331,8 @@ func (s *Store) Stats() (Stats, error) {
 	return st, nil
 }
 
-// snippet is the part of a text around its first word of a query.
-func snippet(text string, terms []string) string {
+// Snippet is the part of a text around its first word of a query.
+func Snippet(text string, terms []string) string {
 	flat := oneLine(text)
 	low := strings.ToLower(flat)
 	at := -1

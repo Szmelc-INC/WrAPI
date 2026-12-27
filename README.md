@@ -604,7 +604,10 @@ below it, then comes its text.
 **Values**: inputs and steps by name (a later step: its result of the round
 before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
 agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
-before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`,
+before), `{{round}}`, `{{date}}`, `{{memory}}` (the latest notes of the
+run), `{{memory: words}}` (the notes of the run and the text files of its
+directory that best match the words, BM25, the best first: recall for long
+runs whose `{{memory}}` has forgotten the start), `{{run}}`, `{{file:path}}`,
 `{{prompt:kind/name}}` (the text of a prompt). Values that do not fit a
 message are shortened, files never: a `{{file:…}}` too large is an error that
 points to a `do: map` step, which reads files of any size:
@@ -903,6 +906,7 @@ Deleting a conversation (`wrapi rm`) leaves its history alone.
 wrapi history                        # the latest conversations
 wrapi history show say-chatgpt       # one of them, readable (-n 5: the last five exchanges)
 wrapi history search '(?i)postgres'  # every exchange that matches, in prompt, answer or error
+wrapi history search --rank postgres index tuning   # the best matching exchanges first (BM25)
 wrapi history export ID -format json -o talk.json   # or Markdown (the default)
 wrapi history stats                  # size, exchanges per site
 wrapi history prune -older 30d       # drop what did not change for 30 days

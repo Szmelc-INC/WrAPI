@@ -152,20 +152,20 @@ func TestBM25(t *testing.T) {
 		{"gęś łąkę", pl.ID},
 		{"żółć", pl.ID}, // the title weighs most
 	} {
-		hits := newBM25(chunksOf(t, s)).search(c.query, 3)
+		hits := NewIndex(chunksOf(t, s)).Search(c.query, 3)
 		if len(hits) == 0 || hits[0].ID != c.want {
 			t.Errorf("%q: got %v, want %s", c.query, hits, c.want)
 		}
 	}
-	if hits := newBM25(chunksOf(t, s)).search("the and is", 3); len(hits) != 0 {
+	if hits := NewIndex(chunksOf(t, s)).Search("the and is", 3); len(hits) != 0 {
 		t.Errorf("stop words alone match nothing, got %v", hits)
 	}
 	// A word in a title outranks the same word once in a text.
 	a := put(t, s, "Zucchini", "", "A plain text about gardening tools.")
 	b := put(t, s, "Gardening", "", "Zucchini grows fast in a plain text.")
-	if hits := newBM25(chunksOf(t, s)).search("zucchini", 2); hits[0].ID != a.ID {
+	if hits := NewIndex(chunksOf(t, s)).Search("zucchini", 2); hits[0].ID != a.ID {
 		t.Errorf("title weight: %v", hits)
-	} else if hits = newBM25(chunksOf(t, s)).search("gardening", 2); hits[0].ID != b.ID {
+	} else if hits = NewIndex(chunksOf(t, s)).Search("gardening", 2); hits[0].ID != b.ID {
 		t.Errorf("title weight: %v", hits)
 	}
 }

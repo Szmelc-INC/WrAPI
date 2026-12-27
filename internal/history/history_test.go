@@ -238,3 +238,35 @@ func TestSplit(t *testing.T) {
 		t.Error("transcript over budget")
 	}
 }
+
+func TestRank(t *testing.T) {
+	s := &Store{Root: filepath.Join(t.TempDir(), "history")}
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
+	for i, e := range []Entry{
+		{Session: "a", Prompt: "how do I bake bread", Answer: "flour, water, yeast and an oven"},
+		{Session: "a", Prompt: "and the zucchini?", Answer: "grill the zucchini, zucchini is best grilled"},
+		{Session: "b", Prompt: "tell me about gardening", Answer: "plant a zucchini in spring"},
+		{Session: "b", Prompt: "what is the weather", Error: "timeout"},
+	} {
+		e.Time = at.Add(time.Duration(i) * time.Minute)
+		if err := s.Append("main", e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits, err := s.Rank("", "zucchini", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 || hits[0].Conversation != "a" || hits[0].Turn != 2 || hits[1].Conversation != "b" || hits[0].Score <= hits[1].Score {
+		t.Fatalf("%+v", hits)
+	}
+	if hits[0].Terms[0] != "zucchini" {
+		t.Fatalf("terms %v", hits[0].Terms)
+	}
+	if hits, _ = s.Rank("", "timeout", 1); len(hits) != 1 || hits[0].Turn != 2 || hits[0].Conversation != "b" {
+		t.Fatalf("errors are not found: %+v", hits)
+	}
+	if hits, _ = s.Rank("", "the and is", 0); len(hits) != 0 {
+		t.Fatalf("stop words matched: %+v", hits)
+	}
+}

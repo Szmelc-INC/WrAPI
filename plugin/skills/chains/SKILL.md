@@ -100,7 +100,8 @@ below it, then comes its text.
 **Values**: inputs and steps by name (a later step: its result of the round
 before), `{{name | text when empty}}`, `{{name.ok}}` (`yes` or `no`: commands,
 agents and loops can fail), `{{prev}}`, `{{last}}` (result of the round
-before), `{{round}}`, `{{date}}`, `{{memory}}`, `{{run}}`, `{{file:path}}`, `{{prompt:kind/name}}`.
+before), `{{round}}`, `{{date}}`, `{{memory}}` (latest notes), `{{memory: words}}` (notes and
+directory files that best match the words, BM25), `{{run}}`, `{{file:path}}`, `{{prompt:kind/name}}`.
 Values too long for a message are shortened, files never: a `{{file:…}}` that
 does not fit is an error; read such a file with a `do: map` step.
 

@@ -103,9 +103,10 @@ var (
 	comment     = regexp.MustCompile(`(?s)<!--.*?-->`)
 	fenceStart  = regexp.MustCompile("^[ ]{0,3}(`{3,}|~{3,})")
 	slugChars   = regexp.MustCompile(`[^\p{L}\p{N}]+`)
-	// reference is {{name}}, {{name.ok}}, {{file:path}}, {{prompt:kind/name}} with an optional
+	// reference is {{name}}, {{name.ok}}, {{file:path}}, {{prompt:kind/name}},
+	// {{memory:words to look for}} with an optional
 	// "| text when empty".
-	reference = regexp.MustCompile(`\{\{[ \t]*((?:file|prompt):[^}|]+?|[\p{L}\p{N}][\p{L}\p{N}.-]*)[ \t]*(?:\|([^}]*))?\}\}`)
+	reference = regexp.MustCompile(`\{\{[ \t]*((?:file|prompt|memory):[^}|]+?|[\p{L}\p{N}][\p{L}\p{N}.-]*)[ \t]*(?:\|([^}]*))?\}\}`)
 	anyBraces = regexp.MustCompile(`\{\{.*?\}\}`)
 )
 
@@ -407,7 +408,7 @@ func (c *Chain) validate() error {
 			if ref == nil || ref[0] != m {
 				return fmt.Errorf("%s: cannot read %s", where, m)
 			}
-			if strings.HasPrefix(ref[1], "file:") || strings.HasPrefix(ref[1], "prompt:") {
+			if strings.HasPrefix(ref[1], "file:") || strings.HasPrefix(ref[1], "prompt:") || strings.HasPrefix(ref[1], "memory:") {
 				continue
 			}
 			if err := refer(where, ref[1]); err != nil {
