@@ -70,6 +70,7 @@ func commands() []command {
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
 		{gTalk, "chain", "[VERB] …", "run operation chains, Markdown templates of steps (see `wrapi chain --help`)", chainCmd, chainVerbs, false},
 		{gTalk, "agent", "[VERB] TASK…", "let the AI work on a directory: read, edit and run things, for as long as it takes (see `wrapi agent --help`)", agentCmd, agentVerbs, true},
+		{gTalk, "hive", "[VERB] …", "an endless, self-managing swarm of agent runs driven by a SOUL.md: init | run | start | stop | ps | log | soul | add | retry (see `wrapi hive --help`)", hiveCmd, hiveVerbs, false},
 		{gTalk, "prompt", "[VERB] …", "system, role, context, task and soul prompts: list | show | compose | new | path | check | install (see `wrapi prompt --help`)", promptCmd, promptVerbs, false},
 		{gTalk, "search", "[VERB] …", "the web through many engines at once (DuckDuckGo, Bing, Wikipedia, Hacker News, GitHub, arXiv, …): QUERY | engines | fetch URL", searchCmd, searchVerbs, true},
 		{gTalk, "memory", "[VERB] …", "notes as Markdown, found by key words, meaning and SQL: add | search | ls | show ID | rm ID | stats | sql | reindex | path (see `wrapi memory --help`)", memoryCmd, memoryVerbs, true},
@@ -338,6 +339,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "agent" {
 		agentHelp(w)
+	}
+	if x.cmd.name == "hive" {
+		hiveHelp(w)
 	}
 	if x.cmd.name == "daemon" {
 		daemonHelp(w)
