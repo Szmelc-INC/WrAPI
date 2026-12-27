@@ -305,8 +305,19 @@ func driversCmd(x *cli) error {
 	x.client()
 	byRank := x.fs.Bool("rank", false, "order the sites as `auto` would try them now, with what it goes by")
 	category := x.fs.String("category", "", "catalog: only this `category`: "+strings.Join(driver.Categories, ", "))
+	routes := x.fs.Bool("routes", false, "list the router/ROUTE drivers of the szmelc-router behind the server, one per line")
 	if err := x.parse(); err != nil {
 		return err
+	}
+	if *routes {
+		ids, err := x.api().Routes(context.Background())
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			fmt.Println(id)
+		}
+		return nil
 	}
 	switch verb := x.arg(0); verb {
 	case "":

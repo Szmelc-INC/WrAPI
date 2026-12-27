@@ -125,9 +125,6 @@ func TestRouterAsk(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(rr.Body.String()), "\n"); len(lines) != 2 || !strings.Contains(lines[0], `"delta":"pong"`) {
 		t.Errorf("stream: %q", rr.Body)
 	}
-	if rr := post(s.prompt(engine.Auto), "/v1/say", `{"prompt":"ping","driver":"router/fast","session":"s1"}`, nil); rr.Code != http.StatusBadRequest {
-		t.Errorf("session: status %d", rr.Code)
-	}
 	down := routerServer("http://127.0.0.1:1/v1")
 	if rr := post(down.prompt(engine.Fresh), "/v1/ask", `{"prompt":"ping","driver":"router/fast"}`, nil); rr.Code != http.StatusBadGateway {
 		t.Errorf("router down: status %d %s", rr.Code, rr.Body)
@@ -148,5 +145,79 @@ func TestRouterModels(t *testing.T) {
 	req.Header.Set(HopHeader, "szmelc-router")
 	if got := s.routerModels(req); got != nil {
 		t.Errorf("listed to the router itself: %v", got)
+	}
+}
+
+// msgs are the messages the fake router got last.
+func (f *fakeRouter) msgs() (out []string) {
+	list, _ := f.body["messages"].([]any)
+	for _, m := range list {
+		m := m.(map[string]any)
+		out = append(out, m["role"].(string)+":"+m["content"].(string))
+	}
+	return out
+}
+
+func TestRouterSessions(t *testing.T) {
+	f := newFakeRouter(t)
+	s := routerServer(f.srv.URL + "/v1")
+	say := func(mode, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		return post(s.prompt(mode), path, body, nil)
+	}
+	if rr := say(engine.Auto, "/v1/say", `{"prompt":"one","driver":"router/fast","session":"s1"}`); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"session": "s1"`) {
+		t.Fatalf("first: %d %s", rr.Code, rr.Body)
+	}
+	if got := strings.Join(f.msgs(), "|"); got != "user:one" {
+		t.Errorf("first turn sent %q", got)
+	}
+	say(engine.Followup, "/v1/followup", `{"prompt":"two","driver":"router/fast","session":"s1"}`)
+	if got := strings.Join(f.msgs(), "|"); got != "user:one|assistant:pong|user:two" {
+		t.Errorf("second turn sent %q", got)
+	}
+	// /v1/ask begins the conversation anew.
+	say(engine.Fresh, "/v1/ask", `{"prompt":"three","driver":"router/fast","session":"s1"}`)
+	if got := strings.Join(f.msgs(), "|"); got != "user:three" {
+		t.Errorf("fresh turn sent %q", got)
+	}
+	if rr := say(engine.Followup, "/v1/followup", `{"prompt":"x","driver":"router/fast","session":"nope"}`); rr.Code != http.StatusNotFound {
+		t.Errorf("unknown followup: %d", rr.Code)
+	}
+	del := httptest.NewRecorder()
+	s.handleSessionDelete(del, httptest.NewRequest(http.MethodDelete, "/v1/sessions?id=s1", nil))
+	if del.Code != 200 {
+		t.Errorf("delete: %d %s", del.Code, del.Body)
+	}
+	if rr := say(engine.Followup, "/v1/followup", `{"prompt":"x","driver":"router/fast","session":"s1"}`); rr.Code != http.StatusNotFound {
+		t.Errorf("followup after delete: %d", rr.Code)
+	}
+}
+
+func TestRouterSessionRedact(t *testing.T) {
+	f := newFakeRouter(t)
+	s := routerServer(f.srv.URL + "/v1")
+	s.opt.Redact = true
+	post(s.prompt(engine.Auto), "/v1/say", `{"prompt":"host 10.1.2.3","driver":"router/fast","session":"r"}`, nil)
+	post(s.prompt(engine.Auto), "/v1/say", `{"prompt":"and 192.168.0.9 next to 10.1.2.3","driver":"router/fast","session":"r"}`, nil)
+	got := strings.Join(f.msgs(), "|")
+	if strings.Contains(got, "10.1.2.3") || strings.Contains(got, "192.168") {
+		t.Fatalf("secret left: %q", got)
+	}
+	if got != "user:host [[R1]]|assistant:pong|user:and [[R2]] next to [[R1]]" {
+		t.Errorf("tokens not shared across turns: %q", got)
+	}
+}
+
+func TestRouterSessionsEvict(t *testing.T) {
+	var rs routerSessions
+	now := time.Now()
+	for i := range routerSessionMax + 5 {
+		rs.put(string(rune('a'+i%26))+strings.Repeat("x", i), nil, now.Add(time.Duration(i)*time.Second))
+	}
+	if len(rs.m) != routerSessionMax {
+		t.Errorf("kept %d", len(rs.m))
+	}
+	if _, ok := rs.get("a", now.Add(routerSessionTTL+time.Hour*24)); ok || len(rs.m) != 0 {
+		t.Errorf("old sessions stay: %d", len(rs.m))
 	}
 }

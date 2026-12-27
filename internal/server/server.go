@@ -94,6 +94,7 @@ type Server struct {
 	routerAt   time.Time  // when they were read; zero: never
 	routerBusy bool       // a read is under way
 	routerList []map[string]any
+	rsess      routerSessions // conversations of "router/<model>" drivers
 }
 
 // New builds the handler set. All endpoints speak JSON (except the debug
@@ -393,7 +394,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	job := request{
 		session: req.Session, ephemeral: req.Session == "", driver: modelDriver(req.Model), run: req.Run,
 		noLocal: noLocal(r),
-		mode: engine.Auto, timeout: s.timeoutFor(req.TimeoutS, chatLen(req.Messages), modelDriver(req.Model)),
+		mode:    engine.Auto, timeout: s.timeoutFor(req.TimeoutS, chatLen(req.Messages), modelDriver(req.Model)),
 		choice: req.Choice, ownSystem: slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
 			return m.Role == "system" || m.Role == "developer"
 		}),
@@ -636,7 +637,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		}
 		start := time.Now()
 		if strings.HasPrefix(req.Driver, RouterPrefix) {
-			s.promptRouter(w, r, req, start)
+			s.promptRouter(w, r, req, mode, start)
 			return
 		}
 		out := &stream{w: w, contentType: "application/x-ndjson; charset=utf-8"}
@@ -769,6 +770,10 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "query param id is required")
 		return
 	}
+	if s.rsess.drop(id) {
+		respondJSON(w, http.StatusOK, map[string]string{"deleted": id})
+		return
+	}
 	if err := s.eng.DeleteSession(id); err != nil {
 		respondErr(w, err)
 		return
@@ -865,6 +870,7 @@ func (s *Server) handleProfileSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	s.rsess.drop(r.URL.Query().Get("session"))
 	if err := s.eng.Reset(r.URL.Query().Get("session")); err != nil {
 		respondErr(w, err)
 		return
@@ -878,7 +884,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, map[string]any{
 		"status": "ok", "browser": b["state"], "profile": b["profile"],
 		"model": "wrapi/" + s.drivers.Choice(), "mode": s.eng.Mode(), "pid": os.Getpid(),
-		"uptime_s": int(time.Since(s.started).Seconds()),
+		"uptime_s": int(time.Since(s.started).Seconds()), "router": s.routerURL(),
 	})
 }
 
