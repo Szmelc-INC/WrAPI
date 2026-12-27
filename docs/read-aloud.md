@@ -41,3 +41,42 @@ from a web-AI survey that were not checked.
 
 Gemini needs a logged-in profile: `wrapi login gemini` once in the profile
 `wrapi serve` uses.
+
+## Speak out loud: `wrapi speak`
+
+`wrapi speak "Cześć, to test."` (or `echo … | wrapi speak`, or `wrapi speak -`)
+synthesizes the text over `/v1/audio/speech` and plays it with the first
+player found: `pw-play`, `paplay` (both fed WAV), `mpv`, `ffplay` (fed MP3).
+`-player NAME` picks one, `-max-chars N` cuts the text at the last word
+boundary before N characters (counted as Unicode letters, so Polish
+diacritics are never split), `-o FILE` keeps the audio, and `-driver` and
+`-timeout` work as in `wrapi tts`. Invalid UTF-8 is dropped before sending.
+
+## Claude Code: read answers aloud (Stop hook)
+
+`hooks/read-aloud.sh` is a Stop hook that speaks the start of Claude's last
+answer. It reads the hook JSON on stdin, takes the last assistant message
+with text from `transcript_path` (needs `jq`), drops fenced code blocks,
+inline code and Markdown markers, and runs `wrapi speak -max-chars 600`
+detached in the background. It always exits 0 and returns at once, so it
+never blocks or fails a turn.
+
+It is opt-in: nothing happens unless `WRAPI_READ_ALOUD=1` is set in the
+environment Claude Code runs in. `WRAPI_READ_ALOUD_CHARS` changes the 600
+character cut, `WRAPI_BIN` points at a `wrapi` binary not on `PATH`.
+
+To use it, add it to `~/.claude/settings.json` (or a project's
+`.claude/settings.json`) yourself:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "/path/to/WrAPI/hooks/read-aloud.sh" } ] }
+    ]
+  }
+}
+```
+
+then start Claude Code with `WRAPI_READ_ALOUD=1 claude`. `wrapi serve` must be
+running with a driver that can read aloud (Gemini, logged in).
