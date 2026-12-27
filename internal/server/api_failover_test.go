@@ -119,10 +119,17 @@ func TestBrokenAndEmptyFailOver(t *testing.T) {
 	if code, drv := ask(s, "pool"); code != http.StatusOK || drv != "spare" {
 		t.Fatalf("pool: HTTP %d from %s", code, drv)
 	}
-	for _, id := range []string{"broken", "empty"} {
-		if s.health.left(id) <= 0 {
-			t.Errorf("%s does not cool down", id)
-		}
+	// pool failover keeps the first site first and shuffles the rest by health
+	// (T-0268), so only the first one is sure to be tried: check each bad kind in front
+	if s.health.left("broken") <= 0 {
+		t.Errorf("broken does not cool down")
+	}
+	s = apiServer(t, "empty,spare", urls)
+	if code, drv := ask(s, "pool"); code != http.StatusOK || drv != "spare" {
+		t.Fatalf("pool (empty first): HTTP %d from %s", code, drv)
+	}
+	if s.health.left("empty") <= 0 {
+		t.Errorf("empty does not cool down")
 	}
 	// A conversation of its own fails over the same way.
 	s = apiServer(t, "empty,broken,spare", urls)
