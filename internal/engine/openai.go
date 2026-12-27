@@ -155,6 +155,12 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 	if resp.StatusCode != http.StatusOK {
 		msg := apiErrorText(resp.Body)
 		switch {
+		case tooLong(resp.StatusCode, msg):
+			if len(msgs) > 1 {
+				return "", false, fmt.Errorf("%s: %w (HTTP %d: %s); start a new conversation", spec.Label, ErrChatFull, resp.StatusCode, msg)
+			}
+			return "", false, fmt.Errorf("%s: %w (HTTP %d: %s); send a long input in parts with `wrapi digest`, or set api.context_tokens in the driver file %s.json to what the model takes",
+				spec.Label, ErrTooLong, resp.StatusCode, msg, spec.ID)
 		case resp.StatusCode == http.StatusTooManyRequests:
 			return "", false, fmt.Errorf("%s: %w (HTTP 429: %s)", spec.Label, ErrLimit, msg)
 		case resp.StatusCode == http.StatusLoopDetected:
@@ -183,6 +189,19 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 		return text, false, nil
 	}
 	return openaiStream(ctx, spec, resp.Body, onDelta)
+}
+
+var tooLongRE = regexp.MustCompile(`(?i)context[ _](?:length|window|size)|maximum context|(?:prompt|input|request) is too (?:long|large)|too many (?:input )?tokens`)
+
+// tooLong tells whether an API refused a request for its length.
+func tooLong(status int, msg string) bool {
+	switch status {
+	case http.StatusRequestEntityTooLarge:
+		return true
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return tooLongRE.MatchString(msg)
+	}
+	return false
 }
 
 // openaiChunk holds the fields WRAPI reads of a completion or of one of its

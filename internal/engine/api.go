@@ -104,8 +104,10 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	if s.tab.gone {
 		return nil, fmt.Errorf("session %q: %w", s.ID, ErrNotFound)
 	}
-	if n, limit := len(utf16.Encode([]rune(prompt))), spec.Followup.MaxChars; limit > 0 && n > limit {
-		return nil, fmt.Errorf("%s: %w: %d characters, the site takes %d", spec.ID, ErrTooLong, n, limit)
+	size := units(prompt)
+	if limit := spec.Followup.MaxChars; limit > 0 && size > limit {
+		return nil, fmt.Errorf("%s: %w: %d characters, %s takes %d in one message; %s",
+			spec.ID, ErrTooLong, size, spec.API.Model, limit, tooLongHint(spec))
 	}
 	s.mu.Lock()
 	history := slices.Clone(s.history)
@@ -123,6 +125,15 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	}
 	if mode == Fresh {
 		history = nil
+	}
+	if window := spec.API.WindowChars(); window > 0 && len(history) > 0 {
+		for _, m := range history {
+			size += units(m.Content)
+		}
+		if size > window {
+			return nil, fmt.Errorf("%s: %w: %d characters with this message, the context window of %d tokens holds about %d; start a new conversation",
+				spec.ID, ErrChatFull, size, spec.API.ContextTokens, window)
+		}
 	}
 	msgs := append(history, Message{Role: "user", Content: prompt})
 	if l := spec.API.Layer; l != "" && slices.ContainsFunc(Hops(ctx), func(h string) bool { return strings.EqualFold(h, l) }) {
@@ -173,6 +184,18 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	s.url = spec.API.Home
 	s.mu.Unlock()
 	return &Answer{Answer: text, Sources: []Source{}, URL: spec.API.Home, Mode: mode}, nil
+}
+
+// units is the length of a text as driver limits count it, in UTF-16 units.
+func units(s string) int { return len(utf16.Encode([]rune(s))) }
+
+// tooLongHint says what to do about a prompt an API model does not take.
+func tooLongHint(spec *driver.Spec) string {
+	field := "followup.max_chars"
+	if spec.API.ContextTokens > 0 {
+		field = fmt.Sprintf("api.context_tokens (now %d)", spec.API.ContextTokens)
+	}
+	return fmt.Sprintf("send a long input in parts with `wrapi digest`, or, if the model is served with a larger context, raise %s in the driver file %s.json", field, spec.ID)
 }
 
 // refused reports whether an answer reads as a refusal, when the engine

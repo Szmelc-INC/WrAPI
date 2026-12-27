@@ -129,3 +129,34 @@ func TestParseOpenAI(t *testing.T) {
 		}
 	}
 }
+
+func TestContextTokens(t *testing.T) {
+	parse := func(api, rest string) (*Spec, error) {
+		return Parse([]byte(`{"id":"x","label":"X","api":{"kind":"openai","url":"http://127.0.0.1/v1","model":"m"` + api + `}` + rest + `}`))
+	}
+	for _, c := range []struct {
+		api, rest      string
+		chars, context int
+	}{
+		{"", "", 0, 0},
+		{`,"context_tokens":65536`, "", 98304, 147456},
+		{`,"context_tokens":65536`, `,"followup":{"max_chars":5000},"max_context":9000`, 5000, 9000},
+	} {
+		s, err := parse(c.api, c.rest)
+		if err != nil || s.Followup.MaxChars != c.chars || s.MaxContext != c.context {
+			t.Errorf("%s%s: %+v, %v", c.api, c.rest, s, err)
+		}
+	}
+	if _, err := parse(`,"context_tokens":-1`, ""); err == nil {
+		t.Error("a negative context_tokens passed")
+	}
+	r, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range r.Specs() {
+		if s.API != nil && s.API.GPU && s.Followup.MaxChars <= 8000 {
+			t.Errorf("%s: a local model without its context window", s.ID)
+		}
+	}
+}

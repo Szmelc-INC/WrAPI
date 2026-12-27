@@ -217,6 +217,9 @@ func (r *Registry) List() []map[string]any {
 		}
 		if s.API != nil {
 			d["api"] = s.API.Kind
+			if s.API.ContextTokens > 0 {
+				d["context_tokens"] = s.API.ContextTokens
+			}
 			if s.API.KeyEnv != "" {
 				d["key_env"] = s.API.KeyEnv
 				d["key_set"] = APIKey(s.API) != ""
@@ -264,6 +267,17 @@ func parseAPI(s *Spec) error {
 				return fmt.Errorf("api.params.%s is set by WRAPI", k)
 			}
 		}
+	}
+	if a.ContextTokens < 0 {
+		return errors.New("api.context_tokens must not be negative")
+	}
+	// Half the window for one message, a quarter for what came before it
+	// and a quarter for the answer.
+	if s.Followup.MaxChars == 0 {
+		s.Followup.MaxChars = a.WindowChars() / 2
+	}
+	if s.MaxContext == 0 {
+		s.MaxContext = a.WindowChars() * 3 / 4
 	}
 	if a.Concurrency <= 0 {
 		a.Concurrency = 4

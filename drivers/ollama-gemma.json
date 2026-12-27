@@ -8,6 +8,7 @@
     "home": "https://ollama.com",
     "model": "hf.co/unsloth/gemma-4-12b-it-GGUF:Q8_0",
     "concurrency": 1,
-    "gpu": true
+    "gpu": true,
+    "context_tokens": 65536
   }
 }
