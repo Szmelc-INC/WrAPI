@@ -49,7 +49,8 @@ type FollowupSpec struct {
 // CleanupSpec strips boilerplate from the extracted answer.
 type CleanupSpec struct {
 	// StripPrefix removes a leading echo of the prompt
-	// ("{prompt}" placeholder substituted).
+	// ("{prompt}" placeholder substituted). With more than the bare
+	// placeholder, the same echo as the last line goes too.
 	StripPrefix string `json:"strip_prefix,omitempty"`
 	// StripSuffixContains truncates everything from this marker onwards.
 	StripSuffixContains string `json:"strip_suffix_contains,omitempty"`

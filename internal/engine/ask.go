@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -656,7 +657,37 @@ func (r *run) clean(answer, mode string, turns int) string {
 			answer = answer[:i]
 		}
 	}
+	// A bare "{prompt}" template gets no such cut: an answer may well end
+	// with the words of the question.
+	if echo != "" && strings.TrimSpace(r.spec.Cleanup.StripPrefix) != "{prompt}" {
+		answer = cutTrailingEcho(answer, echo)
+	}
 	return strings.TrimSpace(answer)
+}
+
+// cutTrailingEcho drops echo from the end of answer when it starts a line
+// there. Whitespace may differ: pages collapse the line breaks of a prompt.
+func cutTrailingEcho(answer, echo string) string {
+	a, e := strings.TrimSpace(answer), strings.TrimSpace(echo)
+	for e != "" {
+		ar, an := utf8.DecodeLastRuneInString(a)
+		er, en := utf8.DecodeLastRuneInString(e)
+		if unicode.IsSpace(er) {
+			if !unicode.IsSpace(ar) {
+				return answer
+			}
+			a, e = strings.TrimRightFunc(a, unicode.IsSpace), strings.TrimRightFunc(e, unicode.IsSpace)
+			continue
+		}
+		if an == 0 || ar != er {
+			return answer
+		}
+		a, e = a[:len(a)-an], e[:len(e)-en]
+	}
+	if line := strings.TrimRight(a, " \t"); line != "" && !strings.HasSuffix(line, "\n") {
+		return answer
+	}
+	return a
 }
 
 // finish runs the final extraction and normalizes the answer.
