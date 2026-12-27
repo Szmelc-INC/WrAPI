@@ -216,6 +216,9 @@ func smsFileTools(root string, write bool) []mcp.Tool {
 			if err != nil {
 				return "", err
 			}
+			if err := uploadable(root, p); err != nil {
+				return "", err
+			}
 			life, err := filehost.ParseExpiry(a.Expire)
 			if err != nil {
 				return "", err
@@ -231,6 +234,37 @@ func smsFileTools(root string, write bool) []mcp.Tool {
 			return jsonText(r)
 		},
 	})
+}
+
+// uploadable refuses files an agent must never publish over MCP: anything in a
+// hidden path (.env, .git, .ssh, …) and files whose names look like keys or
+// credentials. The CLI (`wrapi upload`) is a human's choice and is not limited.
+func uploadable(root, real string) error {
+	rootAbs, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(rootAbs, real)
+	if err != nil {
+		return err
+	}
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if strings.HasPrefix(part, ".") {
+			return fmt.Errorf("%s: hidden files and directories are never uploaded", rel)
+		}
+	}
+	name := strings.ToLower(filepath.Base(real))
+	for _, ext := range []string{".pem", ".key", ".p12", ".pfx", ".kdbx", ".gpg", ".asc", ".ovpn"} {
+		if strings.HasSuffix(name, ext) {
+			return fmt.Errorf("%s: looks like a key or secret store, never uploaded", rel)
+		}
+	}
+	for _, w := range []string{"secret", "credential", "password", "passwd", "token", "id_rsa", "id_ed25519", "id_ecdsa", "private"} {
+		if strings.Contains(name, w) {
+			return fmt.Errorf("%s: name suggests a secret, never uploaded", rel)
+		}
+	}
+	return nil
 }
 
 // insideRoot resolves path against root and refuses anything outside it,

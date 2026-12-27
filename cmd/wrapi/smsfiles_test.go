@@ -38,3 +38,18 @@ func TestUploadToolNeedsWriteAndProject(t *testing.T) {
 		t.Errorf("tools = %d, want 3", n)
 	}
 }
+
+func TestUploadableRefusesSecrets(t *testing.T) {
+	root := t.TempDir()
+	root, _ = filepath.EvalSymlinks(root)
+	for _, rel := range []string{".env", "sub/.git/config", "certs/server.pem", "my-secrets.txt", "id_ed25519", "api_token.json"} {
+		if err := uploadable(root, filepath.Join(root, rel)); err == nil {
+			t.Errorf("%s allowed", rel)
+		}
+	}
+	for _, rel := range []string{"notes.txt", "build/out.zip", "README.md"} {
+		if err := uploadable(root, filepath.Join(root, rel)); err != nil {
+			t.Errorf("%s refused: %v", rel, err)
+		}
+	}
+}
