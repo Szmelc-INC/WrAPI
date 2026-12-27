@@ -148,6 +148,22 @@ func Sites(all []Driver, spec string) ([]string, error) {
 	return out, nil
 }
 
+// Within checks that every site a spec stands for is one of sites, those of a
+// run: a run on one site never opens another for its helpers, so that runs on
+// different sites do not meet.
+func Within(all []Driver, sites []string, spec string) error {
+	named, err := Sites(all, spec)
+	if err != nil {
+		return err
+	}
+	for _, n := range named {
+		if !slices.Contains(sites, n) {
+			return fmt.Errorf("%s is not one of the sites of this run: %s", n, strings.Join(sites, ", "))
+		}
+	}
+	return nil
+}
+
 // ready leaves out sites that are cooling down, unless the only one was asked
 // for by name.
 func ready(drivers []Driver) ([]Driver, error) {

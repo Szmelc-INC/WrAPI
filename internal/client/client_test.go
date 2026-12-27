@@ -237,3 +237,24 @@ func TestConversationFallsBack(t *testing.T) {
 		t.Fatalf("%q", *log)
 	}
 }
+
+// Helpers of a run (@ask, @delegate, @digest) stay on its sites: two runs on
+// different sites never meet on one, also when the AI names another.
+func TestWithin(t *testing.T) {
+	all := autoSites()
+	one, err := Sites(all, "a") // a run with --driver a, as orchestrators start them
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Within(all, one, "a"); err != nil {
+		t.Errorf("own site refused: %v", err)
+	}
+	for _, spec := range []string{"b", "a,b", "pool", "auto", "auto:code", "nope", ""} {
+		if err := Within(all, one, spec); err == nil {
+			t.Errorf("%q: a run on a may open it", spec)
+		}
+	}
+	if err := Within(all, []string{"a", "b"}, "b,a"); err != nil {
+		t.Errorf("sites of a list refused: %v", err)
+	}
+}

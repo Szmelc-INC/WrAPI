@@ -443,16 +443,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		if err != nil {
 			return err
 		}
-		named, err := client.Sites(all, spec)
-		if err != nil {
-			return err
-		}
-		for _, n := range named {
-			if !slices.Contains(sites, n) {
-				return fmt.Errorf("%s is not one of the sites of this run: %s", n, strings.Join(sites, ", "))
-			}
-		}
-		return nil
+		return client.Within(all, sites, spec)
 	}
 	defer func() { model.Close(rec.Keep) }()
 
