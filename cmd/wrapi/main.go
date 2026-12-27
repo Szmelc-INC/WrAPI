@@ -63,6 +63,7 @@ func commands() []command {
 		{gTalk, "say", "PROMPT…", "ask in the current conversation (`-` reads stdin)", sayCmd, nil, true},
 		{gTalk, "ask", "PROMPT…", "one-shot query without context (`-` reads stdin)", askCmd, nil, true},
 		{gTalk, "chat", "", "interactive chat over one conversation", chatCmd, nil, false},
+		{gTalk, "speak", "[TEXT…|-]", "speak text out loud: tts, then play it with pw-play, paplay, mpv or ffplay (stdin when no TEXT; -max-chars)", speakCmd, nil, true},
 		{gTalk, "tts", "TEXT…", "read text aloud with a site's read-aloud button and save the audio (-o FILE, -driver)", ttsCmd, nil, true},
 		{gTalk, "digest", "FILE…", "answer a question (-q) about files of any size: read part by part over the pool, answers merged (map-reduce)", digestCmd, nil, false},
 		{gTalk, "pipe", "", "JSONL bridge: {\"prompt\"} lines in, result objects out", pipeCmd, nil, false},
