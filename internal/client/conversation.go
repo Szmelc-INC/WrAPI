@@ -284,8 +284,12 @@ func (m *Conversation) choose(free []int) int {
 
 // weight is the share of a site in a random choice: its answers among its
 // latest results, an unknown site counting as half good, and its score.
-func weight(d Driver) float64 {
-	return (float64(d.RecentOK) + 1) / (float64(d.Recent) + 2) * (1 + max(0, d.Score))
+func weight(d Driver) float64 { return Weight(d.RecentOK, d.Recent, d.Score) }
+
+// Weight is the share of a site that answered ok of its recent results and
+// has the given score, in a random choice (the server uses it too).
+func Weight(ok, recent int, score float64) float64 {
+	return (float64(ok) + 1) / (float64(recent) + 2) * (1 + max(0, score))
 }
 
 // wait is how long a site is still left alone, by the run or the server.
