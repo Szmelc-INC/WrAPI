@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net/url"
 	"regexp"
@@ -22,9 +23,10 @@ var (
 	reKeyword = regexp.MustCompile(`(?i)\b(code|otp|pin|passcode|password|verification|verify|confirm(ation)?|one[- ]time|security|login|sign[- ]?in|2fa|kod|token)\b`)
 	// A code: 4–8 digits, 3+3 digits split by a space or dash, or 6–8
 	// capitals and digits with at least one of each.
-	reCode     = regexp.MustCompile(`\b(\d{3}[- ]\d{3}|\d{4,8}|[A-Z0-9]{6,8})\b`)
-	reLinkWord = regexp.MustCompile(`(?i)verif|confirm|activat|validat|token|magic|signup|sign-up|register|auth|login|reset|invite|code=`)
-	reYear     = regexp.MustCompile(`^(19|20)\d\d$`)
+	reCode       = regexp.MustCompile(`\b(\d{3}[- ]\d{3}|\d{4,8}|[A-Z0-9]{6,8})\b`)
+	reLinkWord   = regexp.MustCompile(`(?i)verif|confirm|activat|validat|token|magic|signup|sign-up|register|auth|login|reset|invite|code=`)
+	reLinkStrong = regexp.MustCompile(`(?i)verif|confirm|activat|validat|token|magic`)
+	reYear       = regexp.MustCompile(`^(19|20)\d\d$`)
 )
 
 // htmlText turns HTML into plain text.
@@ -207,6 +209,8 @@ func Links(body string) []string {
 		seen[u] = true
 		out = append(out, u)
 	}
+	// verify/confirm links before mere login or sign-up ones
+	sort.SliceStable(out, func(i, j int) bool { return reLinkStrong.MatchString(out[i]) && !reLinkStrong.MatchString(out[j]) })
 	return out
 }
 
@@ -243,10 +247,20 @@ func Wait(ctx context.Context, p Provider, b Box, o WaitOptions) (Hit, error) {
 	defer cancel()
 	seen := map[string]bool{} // messages read already, or skipped
 	first := true
+	failures, lastErr := 0, error(nil)
 	for {
 		msgs, err := p.List(ctx, b)
-		if err != nil && ctx.Err() == nil {
-			return Hit{}, err
+		switch {
+		case err == nil:
+			failures = 0
+		case ctx.Err() != nil:
+		case first:
+			return Hit{}, err // a bad box or secret: no use waiting
+		default:
+			lastErr = err // a blip: try again next round
+			if failures++; failures >= 5 {
+				return Hit{}, err
+			}
 		}
 		sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Date.After(msgs[j].Date) })
 		for _, m := range msgs {
@@ -276,6 +290,9 @@ func Wait(ctx context.Context, p Provider, b Box, o WaitOptions) (Hit, error) {
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				if lastErr != nil {
+					return Hit{}, fmt.Errorf("%w (last poll: %v)", ErrTimeout, lastErr)
+				}
 				return Hit{}, ErrTimeout
 			}
 			return Hit{}, ctx.Err()

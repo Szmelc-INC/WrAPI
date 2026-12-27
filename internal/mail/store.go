@@ -41,12 +41,23 @@ func (s Store) Save(b Box) error {
 	return writeFile(filepath.Join(s.Dir, "current"), []byte(strings.ToLower(b.Address)+"\n"))
 }
 
+// writeFile replaces p atomically; parallel writers do not collide.
 func writeFile(p string, data []byte) error {
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
 
 // ErrNoBox is returned when there is no box to use.

@@ -331,6 +331,9 @@ func (x *cli) help() {
 	if x.cmd.name == "cloud" {
 		cloudHelp(w)
 	}
+	if x.cmd.name == "mail" {
+		mailHelp(w)
+	}
 	if x.cmd.name == "agents" {
 		agentsHelp(w)
 	}
@@ -339,9 +342,6 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "memory" {
 		memoryHelp(w)
-	}
-	if x.cmd.name == "mail" {
-		mailHelp(w)
 	}
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Flags"))
 	var rows [][]string

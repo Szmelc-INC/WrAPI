@@ -31,10 +31,10 @@ func TestCode(t *testing.T) {
 }
 
 func TestLinks(t *testing.T) {
-	body := `<a href="https://site.test/home">home</a> <a href="https://site.test/confirm?t=1&amp;u=2">Confirm</a>
+	body := `<a href="https://site.test/login">Log in</a> <a href="https://site.test/confirm?t=1&amp;u=2">Confirm</a>
 	https://site.test/verify/abc. https://cdn.site.test/logo.png`
 	got := Links(body)
-	if len(got) != 2 || got[0] != "https://site.test/confirm?t=1&u=2" || got[1] != "https://site.test/verify/abc" {
+	if len(got) != 3 || got[0] != "https://site.test/confirm?t=1&u=2" || got[1] != "https://site.test/verify/abc" || got[2] != "https://site.test/login" {
 		t.Fatalf("Links = %q", got)
 	}
 }
@@ -48,9 +48,10 @@ func TestHTMLText(t *testing.T) {
 
 // fake is an in-memory provider whose inbox fills over time.
 type fake struct {
-	msgs  []Message
-	calls int
-	later []Message // added on the second List
+	msgs   []Message
+	calls  int
+	later  []Message // added from the second List on
+	failAt int       // this List call fails
 }
 
 func (f *fake) Name() string  { return "fake" }
@@ -68,8 +69,11 @@ func (f *fake) Read(_ context.Context, _ Box, id string) (Message, error) {
 }
 func (f *fake) List(context.Context, Box) ([]Message, error) {
 	f.calls++
-	if f.calls == 2 {
-		f.msgs = append(f.msgs, f.later...)
+	if f.calls == f.failAt {
+		return nil, errors.New("network blip")
+	}
+	if f.calls >= 2 && f.later != nil {
+		f.msgs, f.later = append(f.msgs, f.later...), nil
 	}
 	return append([]Message(nil), f.msgs...), nil
 }
@@ -90,6 +94,11 @@ func TestWait(t *testing.T) {
 	hit, err = Wait(context.Background(), &fake{msgs: []Message{welcome, early}, later: []Message{other, late}}, Box{}, opts)
 	if err != nil || hit.Code != "222222" || hit.Message.ID != "l" {
 		t.Fatalf("fresh: %+v %v", hit, err)
+	}
+	// A poll that fails once mid-wait is not the end.
+	hit, err = Wait(context.Background(), &fake{msgs: []Message{welcome, early}, later: []Message{other, late}, failAt: 2}, Box{}, opts)
+	if err != nil || hit.Code != "222222" {
+		t.Fatalf("blip: %+v %v", hit, err)
 	}
 	opts.Timeout = 50 * time.Millisecond
 	if _, err := Wait(context.Background(), &fake{msgs: []Message{welcome}}, Box{}, opts); !errors.Is(err, ErrTimeout) {
