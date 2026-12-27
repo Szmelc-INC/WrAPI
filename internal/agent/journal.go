@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"sort"
 	"time"
 
@@ -17,7 +18,7 @@ func (j *Journal) store() *runs.Store { return &runs.Store{Dir: j.Dir, Hint: "wr
 // RunPrefix begins the id of every agent run.
 const RunPrefix = "agent-"
 
-// Record describes a run; it does not change after its start.
+// Record describes a run; after its start only its limits and driver change, on a resume.
 type Record struct {
 	ID        string         `json:"id"`
 	Task      string         `json:"task"`
@@ -77,6 +78,25 @@ func (j *Journal) Load(id string) (Record, *State, error) {
 
 // Update stores new limits of a run.
 func (j *Journal) Update(rec Record) error { return j.store().Update(rec.ID, rec) }
+
+// Move stores new limits and another driver of a run that is not in progress,
+// and logs the move: what the log says from there on is about the new driver.
+func (j *Journal) Move(rec Record, driver string) error {
+	from := rec.Driver
+	rec.Driver = driver
+	if err := j.Update(rec); err != nil {
+		return err
+	}
+	name := func(d string) string { return cmp.Or(d, "the default") }
+	e := Event{Time: time.Now(), Type: "move", OK: true, Text: "moved from " + name(from) + " to " + name(driver)}
+	if st, err := j.Get(rec.ID); err == nil {
+		e.Step = st.Step
+	}
+	return j.Log(rec.ID, e)
+}
+
+// Alive reports whether a process holds the run.
+func (j *Journal) Alive(id string) bool { return j.store().Alive(id) }
 
 // Path is a file of a run.
 func (j *Journal) Path(id, file string) string { return j.store().Path(id, file) }

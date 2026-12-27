@@ -38,7 +38,7 @@ func agentHelp(w io.Writer) {
 		{"ps", "runs and how they stand"},
 		{"log ID", "what happened in a run (-n lines, -f follows)"},
 		{"stop ID", "stop a run; it can be resumed"},
-		{"resume ID|--all", "go on in a new chat with a hand-over (--all: background runs that were interrupted); --bg: in the background"},
+		{"resume ID|--all", "go on in a new chat with a hand-over (--all: background runs that were interrupted); --bg: in the background; --driver X: on another site, a run still going (stalled) is stopped first"},
 		{"rm ID", "forget a run"},
 	} {
 		rows = append(rows, []string{"  " + paint(cAcc, r[0]), r[1]})
@@ -173,7 +173,15 @@ func agentCmd(x *cli) error {
 		return x.done(map[string]string{"removed": rest[0]}, "removed "+rest[0])
 	case "resume":
 		if len(rest) == 0 {
+			if set["driver"] {
+				return usageError("--driver moves one run: wrapi agent resume --driver X ID")
+			}
 			return x.agentResumeAll()
+		}
+		if set["driver"] {
+			if err := x.agentMove(j, rest[0], *drv); err != nil {
+				return err
+			}
 		}
 		if set["steps"] || set["timeout"] || set["patience"] || set["turns"] || set["chat-chars"] || set["depth"] {
 			// New limits for the rest of the run.
@@ -286,6 +294,40 @@ func agentCmd(x *cli) error {
 		return x.agentBackground(rec.ID)
 	}
 	return x.agentExec(rec.ID, *quiet)
+}
+
+// moveWait is how long a run that is moved may take to stop.
+const moveWait = 30 * time.Second
+
+// agentMove puts a run on another driver (a spec), to be resumed there with its
+// progress. A run still going, one stalled on its site say, is stopped first.
+func (x *cli) agentMove(j *agent.Journal, id, driver string) error {
+	rec, st, err := j.Load(id)
+	if err != nil {
+		return err
+	}
+	if st != nil && st.Summary != "" {
+		return fmt.Errorf("%s is done: there is nothing to move", id)
+	}
+	// A driver that does not exist must neither stop the run nor get into its record.
+	all, err := x.api().Drivers(context.Background())
+	if err != nil {
+		return err
+	}
+	if _, err := client.Sites(all, driver); err != nil {
+		return err
+	}
+	if j.Alive(id) {
+		if err := j.RequestStop(id); err != nil {
+			return err
+		}
+		for end := time.Now().Add(moveWait); j.Alive(id); time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(end) {
+				return fmt.Errorf("%s does not stop: try again once `wrapi agent ps` shows it stopped", id)
+			}
+		}
+	}
+	return j.Move(rec, driver)
 }
 
 // agentExec carries out a stored run in this process.
@@ -531,6 +573,7 @@ func (x *cli) agentBackground(id string) error {
 		return err
 	}
 	unit := "wrapi-" + id
+	unitGone(unit) // the run may have stopped just now
 	if err := x.background(unit, "WRAPI agent "+id, "wrapi agent resume "+id, "agent", "--no-color", "-q", "--addr", x.addr, "resume", id); err != nil {
 		return err
 	}
@@ -713,7 +756,7 @@ func printEventTo(f *os.File, e agent.Event, steps int, dated bool) {
 		fmt.Fprintf(f, "%s %s\n", head, dim(fmt.Sprintf("conversation %s on %s (wrapi history show %s)", e.Session, printable(e.Text), e.Session)))
 	case "wait":
 		fmt.Fprintf(f, "%s %s\n", head, dim("waiting "+printable(e.Text)))
-	case "handover":
+	case "handover", "move":
 		fmt.Fprintf(f, "%s %s\n", head, paintTo(f, cAcc, printable(e.Text)))
 	case "done":
 		if dated {
