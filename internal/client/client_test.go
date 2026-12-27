@@ -307,3 +307,18 @@ func TestPromptLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestCooldown(t *testing.T) {
+	all := []Driver{
+		{ID: "a", Status: "ok"}, {ID: "b", Status: "cooling", CooldownS: 60}, {ID: "c", Status: "cooling", CooldownS: 30},
+		{ID: "pool", Members: []string{"b", "c"}},
+	}
+	for spec, want := range map[string]time.Duration{"a": 0, "b": time.Minute, "pool": 30 * time.Second, "a,b": 0, "router/x": 0} {
+		if got, err := Cooldown(all, spec); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", spec, got, err, want)
+		}
+	}
+	if _, err := Cooldown(all, "nope"); err == nil {
+		t.Error("an unknown driver must be an error")
+	}
+}

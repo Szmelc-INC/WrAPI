@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/client"
 	"wrapi/internal/functions"
 	"wrapi/internal/hive"
 	"wrapi/internal/runs"
@@ -253,7 +255,7 @@ func (x *cli) hiveRun(dir string) error {
 			s.Dir = filepath.Join(abs, s.Dir)
 		}
 		return checkHiveFns(s)
-	}, OnEvent: func(e hive.Event) {
+	}, Cooling: x.hiveCooling, OnEvent: func(e hive.Event) {
 		if x.json {
 			printJSONLine(e)
 			return
@@ -268,6 +270,26 @@ func (x *cli) hiveRun(dir string) error {
 	err = h.Run(ctx)
 	r.wait(30 * time.Second)
 	return err
+}
+
+// hiveCooling asks the server how long each driver of a hive's list still
+// cools down. One that is not installed never comes back.
+func (x *cli) hiveCooling(ctx context.Context, list []string) (map[string]time.Duration, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	all, err := x.api().Drivers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	left := map[string]time.Duration{}
+	for _, d := range list {
+		wait, err := client.Cooldown(all, d)
+		if err != nil {
+			wait = math.MaxInt64
+		}
+		left[d] = wait
+	}
+	return left, nil
 }
 
 func formatHiveEvent(e hive.Event) string {
