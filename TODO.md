@@ -124,8 +124,9 @@ Until 0.14.0 `{{file:big}}` was silently shortened to fit one message.
       `long`, `fast`, `reasoning`); a step or role asks for a tag
       (`driver: auto:code`).
 - [x] `wrapi drivers --rank` shows the scores.
-- [ ] Councils over different sites: `driver: each` runs a step once per
+- [x] Councils over different sites: `driver: each` runs a step once per
       site of the pool and keeps every answer.
+- [x] `driver: race:a,b`: the fastest valid answer wins, the others stop.
 
 ## 6. Functions: our own tools, in any language
 
