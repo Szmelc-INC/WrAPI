@@ -590,7 +590,7 @@ below it, then comes its text.
 | `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in), `map` (the text is a question about `over`, read part by part) |
 | `over` | what a `map` step reads: a path, directory or glob of the directory, or a value (`{{notes}}`); `join: yes` keeps the answers of the parts in order instead of merging them, `parallel` (3) parts at once |
 | `use` | run another chain on the text: `use: critique`, or a pipe `use: a + b`; `with: name = value, …` sets its other inputs |
-| `driver` | sites for this step |
+| `driver` | sites for this step; `each` (or `each:SPEC`) asks every site of the pool (of SPEC) on its own, all at once, and keeps every answer under `### SITE`; `race` (or `race:a,b`) asks them all at once and keeps the first valid answer (as `expect`ed, not cut off), stopping the rest. Both only for `ask` steps; other steps try their sites in order. A shared `chat` is one conversation per site |
 | `chat` | steps with the same chat name share a conversation |
 | `when` | condition; otherwise the step is skipped and keeps its last result |
 | `expect` | what the answer must be, else it is asked for again (`tries`, default 3): `contains X`, `matches REGEX`, `is X`, `is a list`, `is json`, `shorter than NAME` (fewer words than that input or step; not demanded below 50 words) |

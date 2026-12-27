@@ -547,13 +547,41 @@ func (r *Runner) choice(c *Chain, s *Step) (prompts.Choice, error) {
 	return r.Prompts.ResolveChoice(choice)
 }
 
+// driver is the sites a step asks, as the server takes them: "each" and
+// "race" stand for their list, tried in order, wherever a step cannot ask
+// several sites at once.
 func (r *Runner) driver(c *Chain, s *Step) string {
+	_, spec := r.route(c, s)
+	return spec
+}
+
+// Routing modes of ask steps beside plain failover.
+const (
+	routeEach = "each" // ask every site, keep every answer
+	routeRace = "race" // ask every site at once, the first valid answer wins
+)
+
+// route is the driver of a step, the run's over the step's over the
+// chain's, split into its routing mode ("" for plain failover, routeEach or
+// routeRace) and its sites: "each" and "race" alone mean the pool,
+// "each:SPEC" and "race:SPEC" the sites of SPEC.
+func (r *Runner) route(c *Chain, s *Step) (mode, spec string) {
 	for _, d := range []string{r.Driver, s.Driver, c.Driver} {
-		if d != "" {
-			return d
+		if d = strings.TrimSpace(d); d != "" {
+			spec = d
+			break
 		}
 	}
-	return ""
+	for _, m := range []string{routeEach, routeRace} {
+		if rest, ok := strings.CutPrefix(spec, m); ok && (rest == "" || rest[0] == ':') {
+			rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
+			if rest == "" {
+				rest = "pool"
+			}
+			return m, rest
+		}
+	}
+	return "", spec
 }
 
 // closeChats ends the conversations of a chain and of those it uses.
@@ -574,9 +602,21 @@ func (r *Runner) closeChats(path string) {
 
 // ask carries out a question, in its own conversation or a shared one.
 func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, label string, fill func(string) (string, error)) (string, error) {
+	if mode, spec := r.route(c, s); mode != "" {
+		return r.fanOut(ctx, c, s, f, path, label, mode, spec, fill)
+	}
+	return r.askOn(ctx, c, s, f, path, label, r.driver(c, s), "", fill)
+}
+
+// askOn asks spec; site, when given, keeps a shared conversation apart from
+// those of the other sites of a council or race.
+func (r *Runner) askOn(ctx context.Context, c *Chain, s *Step, f *Frame, path, label, spec, site string, fill func(string) (string, error)) (string, error) {
 	key := ""
 	if s.Chat != "" {
 		key = path + "/" + s.Chat
+		if site != "" {
+			key += "@" + site
+		}
 	}
 	out := ""
 	err := r.patiently(ctx, c, f, label, func() error {
@@ -590,7 +630,7 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 			if err != nil {
 				return err
 			}
-			fresh, err := r.open(ctx, r.driver(c, s), "", s.Timeout, choice)
+			fresh, err := r.open(ctx, spec, "", s.Timeout, choice)
 			if err != nil {
 				return err
 			}
@@ -608,6 +648,90 @@ func (r *Runner) ask(ctx context.Context, c *Chain, s *Step, f *Frame, path, lab
 		return nil
 	})
 	return out, err
+}
+
+// fanOut asks every site of spec on its own, all at once. routeEach keeps
+// the answers of all sites that gave one, in the order of the sites, each
+// under its name; routeRace keeps the first valid one (as expected, not cut
+// off) and stops the others. Sites that fail are noted; only when all of them
+// fail does the step.
+func (r *Runner) fanOut(ctx context.Context, c *Chain, s *Step, f *Frame, path, label, mode, spec string, fill func(string) (string, error)) (string, error) {
+	var sites []string
+	if r.Sites != nil {
+		var err error
+		if sites, err = r.Sites(ctx, spec); err != nil {
+			return "", fmt.Errorf("driver %s:%s: %w", mode, spec, err)
+		}
+	}
+	if len(sites) == 0 {
+		return "", fmt.Errorf("driver %s:%s: names no sites (auto picks one at a time: name them, or use pool)", mode, spec)
+	}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	type answer struct {
+		i   int
+		out string
+		err error
+	}
+	results := make(chan answer, len(sites))
+	for i, site := range sites {
+		go func() {
+			// One site each, so that a failover never brings two of
+			// them onto the same one.
+			out, err := r.askOn(run, c, s, f, path, label+" @"+site, site, site, fill)
+			results <- answer{i, out, err}
+		}()
+	}
+	outs := make([]string, len(sites))
+	var last error
+	winner := -1
+	for range sites {
+		a := <-results
+		switch {
+		case a.err == nil && mode == routeRace && winner < 0:
+			winner = a.i
+			outs[a.i] = a.out
+			stop() // the others end; their answers come too late
+		case a.err == nil:
+			outs[a.i] = a.out
+		case winner >= 0 && run.Err() != nil:
+			// a loser stopped after the race was won
+		default:
+			if !errors.Is(last, ErrBudget) {
+				last = a.err // a used up budget ends the run, whatever else failed
+			}
+			if errors.Is(a.err, ErrBudget) || ctx.Err() != nil {
+				continue
+			}
+			r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: fmt.Sprintf("%s: %v", sites[a.i], a.err)})
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if errors.Is(last, ErrBudget) {
+		return "", last
+	}
+	if mode == routeRace {
+		if winner < 0 {
+			return "", last
+		}
+		r.event(Event{Type: "note", Chain: c.Name, Step: label, Round: f.Round, Text: "race won by " + sites[winner]})
+		return outs[winner], nil
+	}
+	var parts []string
+	for i, site := range sites {
+		if v := strings.TrimSpace(outs[i]); v != "" {
+			parts = append(parts, "### "+site+"\n\n"+v)
+		}
+	}
+	if len(parts) == 0 {
+		if last == nil {
+			last = errors.New("no site answered")
+		}
+		return "", last
+	}
+	return strings.Join(parts, "\n\n"), nil
 }
 
 // talk sends the prompt of a step until the answer is as expected.
