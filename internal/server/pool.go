@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	mrand "math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/gpugate"
@@ -108,6 +110,54 @@ func (s *Server) order(spec string, chars int) ([]string, error) {
 	return s.health.usable(ids)
 }
 
+// poolChoice reports whether a driver choice names the configured pool, whose
+// order is no preference: after the first site the rest is tried in random
+// order (see shuffleRest).
+func poolChoice(spec string) bool {
+	for _, n := range strings.Split(spec, ",") {
+		if strings.TrimSpace(n) == PoolID {
+			return true
+		}
+	}
+	return false
+}
+
+// shuffleRest keeps the first site and puts the others in random order,
+// weighted by their health like the sites of a client conversation (a site
+// is picked with the chance weight(id) / sum of the weights left). roll
+// gives numbers in [0, 1).
+func shuffleRest(ids []string, weight func(id string) float64, roll func() float64) []string {
+	if len(ids) < 3 {
+		return ids
+	}
+	out := []string{ids[0]}
+	free := slices.Clone(ids[1:])
+	for len(free) > 0 {
+		total := 0.0
+		for _, id := range free {
+			total += weight(id)
+		}
+		r, j := roll()*total, len(free)-1
+		for k, id := range free {
+			if w := weight(id); r < w {
+				j = k
+				break
+			} else {
+				r -= w
+			}
+		}
+		out = append(out, free[j])
+		free = slices.Delete(free, j, j+1)
+	}
+	return out
+}
+
+// siteWeight is the share of a site in a random choice, by its health.
+func (s *Server) siteWeight(id string) float64 {
+	st := s.health.state(id)
+	return client.Weight(st.ok, st.recent, 0)
+}
+
 // usable filters the candidates that are not cooling down. A single
 // candidate was asked for by name and is always tried.
 func (h *health) usable(ids []string) ([]string, error) {
@@ -196,7 +246,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	if err != nil {
 		return nil, nil, err
 	}
-	var ids []string // stays empty when the choice is open
+	var ids []string    // stays empty when the choice is open
 	continuing := false // a conversation that has begun, on its site
 	if !req.ephemeral {
 		old, err := s.eng.Find(req.session)
@@ -231,6 +281,9 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		if ids, err = s.order(choice, units(req.prompt(&engine.Session{}))); err != nil {
 			s.choosing.Unlock()
 			return nil, nil, err
+		}
+		if poolChoice(choice) && !driver.HasAuto(choice) {
+			ids = shuffleRest(ids, s.siteWeight, mrand.Float64)
 		}
 	}
 	done := s.health.begin(ids[0])

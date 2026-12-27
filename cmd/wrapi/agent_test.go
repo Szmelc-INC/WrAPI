@@ -16,6 +16,10 @@ func TestAgentVerb(t *testing.T) {
 	}{
 		{[]string{"fix the tests"}, false, "run", "[fix the tests]"},
 		{[]string{"ps"}, false, "ps", "[]"},
+		{[]string{"list"}, false, "ps", "[]"},
+		{[]string{"ls"}, false, "ps", "[]"},
+		{[]string{"status"}, false, "ps", "[]"},
+		{[]string{"list", "the", "files"}, false, "run", "[list the files]"},
 		{[]string{"ps", "aux", "is", "slow"}, false, "run", "[ps aux is slow]"},
 		{[]string{"log", id}, false, "log", "[" + id + "]"},
 		{[]string{"log", "parser", "fix"}, false, "run", "[log parser fix]"},

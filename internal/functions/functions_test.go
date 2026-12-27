@@ -152,3 +152,39 @@ func TestLibrary(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestArgsText(t *testing.T) {
+	f := &Function{Name: "f", Args: []Arg{{Name: "url"}, {Name: "n"}, {Name: "mode"}}}
+	for _, c := range []struct {
+		words []string
+		want  string
+	}{
+		{nil, ``},
+		{[]string{"https://x.org/a", "3"}, `{"n":"3","url":"https://x.org/a"}`},
+		{[]string{"n=2", "https://x.org"}, `{"n":"2","url":"https://x.org"}`},
+		{[]string{"mode: fast", "u", "5"}, `{"mode":"fast","n":"5","url":"u"}`},
+		{[]string{`{"url": "u"}`}, `{"url":"u"}`},
+	} {
+		text, err := f.ArgsText(c.words)
+		if err != nil {
+			t.Fatal(c.words, err)
+		}
+		got, err := ParseArgs(text)
+		if err != nil {
+			t.Fatal(c.words, err)
+		}
+		if b, _ := json.Marshal(got); string(b) != orEmpty(c.want) {
+			t.Errorf("%q: %s, want %s", c.words, b, c.want)
+		}
+	}
+	if _, err := f.ArgsText([]string{"1", "2", "3", "4"}); err == nil || !strings.Contains(err.Error(), "takes 3 arguments") {
+		t.Errorf("too many words: %v", err)
+	}
+}
+
+func orEmpty(s string) string {
+	if s == "" {
+		return "{}"
+	}
+	return s
+}

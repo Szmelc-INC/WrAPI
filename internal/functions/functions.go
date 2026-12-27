@@ -337,6 +337,48 @@ func (f *Function) Signature() string {
 	return s
 }
 
+// ArgsText turns command line words into the text ParseArgs reads. A word
+// that names a declared argument (name=value, name: value) stays keyed; any
+// other word is positional and goes to the next declared argument that no
+// keyed word set, in the order of the declaration. A single JSON object is
+// passed on as it is.
+func (f *Function) ArgsText(words []string) (string, error) {
+	if len(words) == 1 && strings.HasPrefix(strings.TrimSpace(words[0]), "{") {
+		return words[0], nil
+	}
+	declared := map[string]bool{}
+	for _, a := range f.Args {
+		declared[a.Name] = true
+	}
+	var lines []string
+	set := map[string]bool{}
+	var pos []string
+	for _, w := range words {
+		if i := strings.IndexAny(w, ":="); i > 0 && declared[strings.TrimSpace(w[:i])] {
+			set[strings.TrimSpace(w[:i])] = true
+			lines = append(lines, w)
+		} else {
+			pos = append(pos, w)
+		}
+	}
+	var free []string
+	for _, a := range f.Args {
+		if !set[a.Name] {
+			free = append(free, a.Name)
+		}
+	}
+	if len(pos) > len(free) {
+		return "", fmt.Errorf("%s takes %d arguments, %d given: %s\n(write values in the order of the arguments, or name=value, or one JSON object)", f.Name, len(f.Args), len(set)+len(pos), f.Signature())
+	}
+	for i, w := range pos {
+		if strings.ContainsAny(w, "\n") {
+			return "", fmt.Errorf("%s: a positional value for %s cannot have several lines; use name: value or JSON", f.Name, free[i])
+		}
+		lines = append(lines, free[i]+": "+w)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
 // ParseArgs reads the arguments of a call: a JSON object, or "key: value"
 // lines (also "key=value"), or nothing.
 func ParseArgs(body string) (map[string]any, error) {
@@ -359,7 +401,7 @@ func ParseArgs(body string) (map[string]any, error) {
 		}
 		i := strings.IndexAny(line, ":=")
 		if i <= 0 {
-			return nil, fmt.Errorf("argument line %q: write key: value", line)
+			return nil, fmt.Errorf("argument line %q: write key: value or key=value, or one JSON object (words without a key go to the arguments in their order, see the function's signature)", line)
 		}
 		k := strings.TrimSpace(line[:i])
 		out[k] = strings.TrimSpace(line[i+1:])
