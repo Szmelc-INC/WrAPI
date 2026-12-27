@@ -127,9 +127,6 @@ type TTSSpec struct {
 	// MIME is the content type to report when the site does not send a
 	// usable one (e.g. "audio/mpeg").
 	MIME string `json:"mime,omitempty"`
-	// Hidden: the control may be in the page without being shown; it gets
-	// a click event without waiting for it to become visible.
-	Hidden bool `json:"hidden,omitempty"`
 	// MaxChars is the longest text one read-aloud takes (0: no limit known).
 	MaxChars int `json:"max_chars,omitempty"`
 }

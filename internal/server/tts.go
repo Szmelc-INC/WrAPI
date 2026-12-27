@@ -45,12 +45,12 @@ var speechFormats = map[string]struct {
 }
 
 // ttsDrivers are the drivers a speech request may use, in order: the
-// named ones, or (empty, "pool", an OpenAI model name) those of the pool
-// that read aloud, then every other one that does.
+// named ones, or (empty or "pool") those of the pool that read aloud, then
+// every other one that does.
 func (s *Server) ttsDrivers(choice string) ([]string, error) {
 	var named []string
 	for _, n := range strings.Split(choice, ",") {
-		if n = strings.TrimPrefix(strings.TrimSpace(n), "wrapi/"); n != "" && n != PoolID && !strings.HasPrefix(n, "tts-") && !strings.HasPrefix(n, "gpt-") {
+		if n = strings.TrimPrefix(strings.TrimSpace(n), "wrapi/"); n != "" && n != PoolID {
 			named = append(named, n)
 		}
 	}
@@ -125,9 +125,11 @@ func (s *Server) handleSpeech(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, fmt.Sprintf("response_format %q (want mp3, opus, aac, flac, wav, pcm or native)", format))
 		return
 	}
+	// OpenAI model names (tts-1, gpt-4o-mini-tts) mean "any site";
+	// wrapi/ID picks one.
 	choice := req.Driver
-	if choice == "" {
-		choice = req.Model
+	if m, ok := strings.CutPrefix(req.Model, "wrapi/"); ok && choice == "" {
+		choice = m
 	}
 	ids, err := s.ttsDrivers(choice)
 	if err != nil {

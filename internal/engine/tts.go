@@ -37,7 +37,7 @@ const ttsIdle = 4 * time.Second
 // ttsHookJS records what the page feeds its media elements: every chunk
 // appended to a SourceBuffer, the first MIME type of a source buffer, and
 // the src of a media element that plays. Playback is muted.
-const ttsHookJS = `(re) => {
+const ttsHookJS = `() => {
   if (!window.__wrapiTTS) {
     const st = window.__wrapiTTS = {chunks: [], mime: '', src: '', at: 0, ended: false};
     const add = MediaSource.prototype.addSourceBuffer;
@@ -50,46 +50,6 @@ const ttsHookJS = `(re) => {
       } catch (e) {}
       return app.call(this, b);
     };
-    st.decoded = []; st.pcm = []; st.rate = 0; st.ctxs = 0; st.sources = 0;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (AC) {
-      const dec = AC.prototype.decodeAudioData;
-      AC.prototype.decodeAudioData = function (b, ...rest) {
-        try { st.decoded.push(new Uint8Array(b.slice(0))); st.at = Date.now(); } catch (e) {}
-        return dec.call(this, b, ...rest);
-      };
-      const BS = window.AudioBufferSourceNode;
-      const start = BS.prototype.start;
-      BS.prototype.start = function (...a) {
-        st.sources++;
-        try { const ab = this.buffer; if (ab) { st.rate = ab.sampleRate; st.pcm.push(ab.getChannelData(0).slice()); st.at = Date.now(); } } catch (e) {}
-        return start.apply(this, a);
-      };
-    }
-    st.xhr = [];
-    const keep = (url) => st.re && st.re.test(url);
-    const open = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (m, url, ...rest) { this.__wrapiURL = String(url); return open.call(this, m, url, ...rest); };
-    const send = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function (...a) {
-      if (keep(this.__wrapiURL)) {
-        const rec = {url: this.__wrapiURL, text: ''}; st.xhr.push(rec);
-        const upd = () => { try { if (this.responseType === '' || this.responseType === 'text') { rec.text = this.responseText; st.at = Date.now(); } } catch (e) {} };
-        this.addEventListener('progress', upd); this.addEventListener('readystatechange', upd);
-      }
-      return send.apply(this, a);
-    };
-    const fetch0 = window.fetch;
-    window.fetch = async function (input, init) {
-      const resp = await fetch0.call(this, input, init);
-      const url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (keep(url) && resp.body) {
-        const rec = {url, text: ''}; st.xhr.push(rec);
-        (async () => { const rd = resp.clone().body.getReader(); const td = new TextDecoder();
-          for (;;) { const {done, value} = await rd.read(); if (done) break; rec.text += td.decode(value, {stream: true}); st.at = Date.now(); } })().catch(() => {});
-      }
-      return resp;
-    };
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
       this.muted = true;
@@ -98,7 +58,7 @@ const ttsHookJS = `(re) => {
       return play.call(this);
     };
   }
-  Object.assign(window.__wrapiTTS, {chunks: [], decoded: [], pcm: [], xhr: [], mime: '', src: '', at: 0, ended: false, sources: 0, re: re ? new RegExp(re) : null});
+  Object.assign(window.__wrapiTTS, {chunks: [], mime: '', src: '', at: 0, ended: false});
   return true;
 }`
 
@@ -107,9 +67,7 @@ const ttsHookJS = `(re) => {
 const ttsTakeJS = `(all) => {
   const st = window.__wrapiTTS || {chunks: []};
   const n = st.chunks.reduce((a, c) => a + c.length, 0);
-  const out = {n, mime: st.mime, src: st.src, ended: st.ended, idle: st.at ? Date.now() - st.at : 0, b64: '',
-    xhr: (st.xhr || []).map(x => ({url: x.url, n: x.text.length, head: x.text.slice(0, 800)})),
-    decoded: (st.decoded || []).length, pcm: (st.pcm || []).reduce((a, c) => a + c.length, 0), sources: st.sources || 0};
+  const out = {n, mime: st.mime, src: st.src, ended: st.ended, idle: st.at ? Date.now() - st.at : 0, b64: ''};
   if (all && n) {
     const buf = new Uint8Array(n); let o = 0;
     for (const c of st.chunks) { buf.set(c, o); o += c.length; }
@@ -164,7 +122,7 @@ func (r *run) readAloud(t *driver.TTSSpec) (*Speech, error) {
 	}
 	r.page.OnResponse(onResponse)
 	defer r.page.RemoveListener("response", onResponse)
-	if _, err := r.page.Evaluate(ttsHookJS, t.URLRE); err != nil {
+	if _, err := r.page.Evaluate(ttsHookJS); err != nil {
 		return nil, fmt.Errorf("%s: installing the audio hook: %w", r.spec.ID, err)
 	}
 	if err := r.clickTTS(t); err != nil {
@@ -191,20 +149,17 @@ func (r *run) readAloud(t *driver.TTSSpec) (*Speech, error) {
 			sp.Audio, sp.MIME = body, audioMIME(ct, t.MIME)
 			return sp, nil
 		case <-time.After(pollEvery):
+			if t.Capture != "mediasource" {
+				continue
+			}
 			v, err := r.page.Evaluate(ttsTakeJS, false)
 			if err != nil {
 				continue
 			}
 			st, _ := v.(map[string]any)
-			if debug {
-				log.Printf("tts %s: xhr %v", r.spec.ID, st["xhr"])
-			}
-			if t.Capture != "mediasource" {
-				continue
-			}
 			n, idle := toFloat(st["n"]), time.Duration(toFloat(st["idle"]))*time.Millisecond
 			if debug {
-				log.Printf("tts %s: mediasource %v bytes, idle %v, ended %v, src %v, decoded %v, pcm %v, sources %v", r.spec.ID, n, idle, st["ended"], st["src"], st["decoded"], st["pcm"], st["sources"])
+				log.Printf("tts %s: mediasource %v bytes, idle %v, ended %v, src %v", r.spec.ID, n, idle, st["ended"], st["src"])
 			}
 			if n == 0 || (st["ended"] != true && idle < ttsIdle) {
 				continue
@@ -228,12 +183,6 @@ func (r *run) readAloud(t *driver.TTSSpec) (*Speech, error) {
 func (r *run) clickTTS(t *driver.TTSSpec) error {
 	click := func(sel string) error {
 		loc := r.page.Locator(sel).Last()
-		if t.Hidden {
-			if err := loc.WaitFor(pw.LocatorWaitForOptions{State: pw.WaitForSelectorStateAttached, Timeout: pw.Float(ms(min(10*time.Second, r.remaining())))}); err != nil {
-				return fmt.Errorf("%s: read-aloud control %q is not in the page: %w", r.spec.ID, sel, err)
-			}
-			return loc.DispatchEvent("click", nil)
-		}
 		if err := loc.WaitFor(pw.LocatorWaitForOptions{State: pw.WaitForSelectorStateVisible, Timeout: pw.Float(ms(min(10*time.Second, r.remaining())))}); err != nil {
 			if dir := os.Getenv("WRAPI_TTS_DEBUG"); strings.HasPrefix(dir, "/") {
 				if html, err := r.page.Content(); err == nil {
