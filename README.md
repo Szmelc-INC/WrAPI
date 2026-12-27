@@ -235,6 +235,10 @@ wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume I
   `-timeout` is given. Steps count over the whole run, `-timeout` again on
   every resume; `resume -steps N` (or `-timeout`, `-patience`, `-turns`,
   `-chat-chars`, `-depth`) sets new limits for the rest of the run.
+- **Move a run to another site**: `wrapi agent resume --driver X ID` (`--bg`: in
+  the background) goes on there with the plan, notes and files so far. A run
+  still going, one stalled on a site that refuses say, is stopped first. The log
+  gets a `move` event.
 - **New chats with a hand-over, only when needed.** Web chats get worse as
   they grow, so the agent counts the characters of a conversation, prompts
   and answers together, and begins a new one just before a message would

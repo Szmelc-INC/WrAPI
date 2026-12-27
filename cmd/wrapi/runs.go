@@ -89,6 +89,18 @@ func notifyEnd(command string, env ...string) {
 // clipEnv keeps a value for the environment of -notify short.
 func clipEnv(text string) string { return agent.Clip(text, 1500) }
 
+// unitGone waits, a few seconds at most, until systemd has forgotten a unit
+// whose process has ended: its name is taken until then.
+func unitGone(unit string) {
+	for range 50 {
+		out, err := exec.Command("systemctl", "--user", "show", "-p", "ActiveState", "--value", unit).Output()
+		if state := strings.TrimSpace(string(out)); err != nil || state == "inactive" || state == "failed" {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // background hands a run to a transient systemd service, which starts it
 // again after a crash (not after a failure, see the exit statuses).
 // hint is the command that runs it in the foreground instead.

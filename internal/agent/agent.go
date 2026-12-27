@@ -76,7 +76,7 @@ func (a *Agent) pause(m Model, err error, backoff time.Duration) (time.Duration,
 // Event reports progress.
 type Event struct {
 	Time   time.Time `json:"time"`
-	Type   string    `json:"type"` // action | result | note | wait | handover | done | session
+	Type   string    `json:"type"` // action | result | note | wait | handover | done | session | move
 	Step   int       `json:"step"`
 	Depth  int       `json:"depth,omitempty"` // of a helper (@delegate)
 	Action *Action   `json:"action,omitempty"`

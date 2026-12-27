@@ -82,7 +82,8 @@ Long jobs: `wrapi agent start -C "$PWD" -steps 0 "TASK"` runs it as a service
 without limits, saved after every step; it renews its chat with a hand-over
 of its plan and notes, waits out sites that refuse, and survives crashes and
 reboots. Follow it with `wrapi agent ps` and `wrapi agent log ID`, stop it
-with `wrapi agent stop ID`, go on with `wrapi agent resume ID`. Too large for
+with `wrapi agent stop ID`, go on with `wrapi agent resume ID`
+(`--driver X`: on another site, progress kept; a stalled run is stopped first). Too large for
 one agent: `wrapi chain start solve -C "$PWD" -write "TASK"` (a plan, an agent
 per item, until the plan in `.wrapi/solve/plan.md` is done).
 

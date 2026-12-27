@@ -641,16 +641,18 @@ func (r *agentRunner) Resume(_ context.Context, id, driver string, soul hive.Sou
 	if err != nil {
 		return err
 	}
-	if driver != "" {
-		rec.Driver = driver
-	}
 	rec.Timeout, rec.Patience, rec.Steps = soul.RunTimeout, soul.Patience, soul.Steps
 	if soul.Steps > 0 {
 		if st, err := r.j.Get(id); err == nil {
 			rec.Steps = st.Step + soul.Steps // steps count over the whole run
 		}
 	}
-	if err := r.j.Update(rec); err != nil {
+	if driver != "" && driver != rec.Driver {
+		err = r.j.Move(rec, driver)
+	} else {
+		err = r.j.Update(rec)
+	}
+	if err != nil {
 		return err
 	}
 	return r.launch(id)
