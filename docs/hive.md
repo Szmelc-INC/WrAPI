@@ -26,7 +26,7 @@ body: goals and rules every run gets before its task.
 | `pool` | 2 | most runs at once (1..32) |
 | `min_pool` | 1 | fewest runs at once while sites fail |
 | `driver` | `pool` | driver spec of each run (`pool`, `auto`, `a,b`, …) |
-| `drivers` | | list retries pick from at random; empty: the run's own spec picks a random healthy site |
+| `drivers` | | list retries pick from at random, healthy sites first; empty: the run's own spec picks a random healthy site |
 | `run_timeout` | `1h` | per run and per retry |
 | `steps` | 0 | replies per run, 0: no limit |
 | `patience` | `10m` | how long a run waits for refusing sites |
@@ -54,8 +54,10 @@ A task is taken once: the hive's state remembers every id it has seen.
 ## How it regulates itself
 
 - **Failover.** A run that fails, times out or loses its process is resumed
-  at once on another driver: a random one of `drivers` not tried yet for that
-  task, else the `driver` spec again (pool/auto pick a random healthy site).
+  at once on another driver: a random healthy one of `drivers`, preferably not
+  tried yet for that task (sites that cool down are left out; if all do, the
+  one that is back first). Without `drivers` it is the `driver` spec again
+  (pool/auto pick a random healthy site).
   Inside a run, `wrapi agent` already moves on from a failing site.
 - **Pool.** Each failure halves the number of runs at once (down to
   `min_pool`); each run that ends well adds one back (up to `pool`).

@@ -1,6 +1,7 @@
 package hive
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -91,6 +92,9 @@ type Hive struct {
 	OnEvent  func(Event)                // also called for every logged event
 	NewSrc   func(Soul) (Source, error) // nil: NewSource
 	Check    func(Soul) error           // checks a soul before it is used (functions, …)
+	// Cooling tells how long each of these drivers is of no use yet; those
+	// left out (or 0) are healthy. nil: all are.
+	Cooling func(context.Context, []string) (map[string]time.Duration, error)
 
 	soul    Soul
 	frozen  Soul // the keys only a restart changes, as Open found them
@@ -441,7 +445,7 @@ func (h *Hive) retry(ctx context.Context, id, why string) {
 		return
 	}
 	it.Tries++
-	h.resume(ctx, id, h.pickDriver(it), fmt.Sprintf("try %d/%d: %s", it.Tries+1, h.soul.Retries+1, clip(why, 200)))
+	h.resume(ctx, id, h.pickDriver(ctx, it), fmt.Sprintf("try %d/%d: %s", it.Tries+1, h.soul.Retries+1, clip(why, 200)))
 }
 
 func (h *Hive) resume(ctx context.Context, id, driver, why string) {
@@ -462,35 +466,57 @@ func (h *Hive) resume(ctx context.Context, id, driver, why string) {
 	h.log(Event{Kind: "retry", Task: id, Run: it.Run, Text: why})
 }
 
-// pickDriver takes a random driver of the soul's list that the task has not
-// just failed on; without a list the run's own spec (pool, auto) picks a
-// random healthy site.
-func (h *Hive) pickDriver(it *Item) string {
+// pickDriver takes a random driver of the soul's list for a retry: a healthy
+// one the task has not tried yet, else any healthy one but the last, else the
+// last one if it alone is healthy. When every site cools down, the one that is
+// back first. Without a list the run's own spec (pool, auto) picks a random
+// healthy site.
+func (h *Hive) pickDriver(ctx context.Context, it *Item) string {
 	list := h.soul.Drivers
 	if len(list) == 0 {
 		return h.soul.Driver
 	}
-	var fresh []string
+	if len(list) == 1 {
+		return list[0]
+	}
+	cooling := h.cooling(ctx, list)
+	last := ""
+	if len(it.Drivers) > 0 {
+		last = it.Drivers[len(it.Drivers)-1]
+	}
+	var healthy, fresh, others []string
 	for _, d := range list {
+		if cooling[d] > 0 {
+			continue
+		}
+		healthy = append(healthy, d)
 		if !slices.Contains(it.Drivers, d) {
 			fresh = append(fresh, d)
 		}
-	}
-	if len(fresh) == 0 {
-		last := ""
-		if len(it.Drivers) > 0 {
-			last = it.Drivers[len(it.Drivers)-1]
-		}
-		for _, d := range list {
-			if d != last {
-				fresh = append(fresh, d)
-			}
+		if d != last {
+			others = append(others, d)
 		}
 	}
-	if len(fresh) == 0 {
-		return list[0]
+	for _, from := range [][]string{fresh, others, healthy} {
+		if len(from) > 0 {
+			return from[h.rand(len(from))]
+		}
 	}
-	return fresh[h.rand(len(fresh))]
+	return slices.MinFunc(list, func(a, b string) int { return cmp.Compare(cooling[a], cooling[b]) })
+}
+
+// cooling asks how long each driver is of no use; when that cannot be told,
+// all count as healthy.
+func (h *Hive) cooling(ctx context.Context, list []string) map[string]time.Duration {
+	if h.Cooling == nil {
+		return nil
+	}
+	left, err := h.Cooling(ctx, list)
+	if err != nil {
+		h.log(Event{Kind: "error", Text: "driver health: " + err.Error() + "; picking from all drivers"})
+		return nil
+	}
+	return left
 }
 
 func (h *Hive) finish(ctx context.Context, id, status, text string) {
@@ -545,7 +571,7 @@ func (h *Hive) fill(ctx context.Context) {
 		}
 		driver := h.soul.Driver
 		if it.Tries > 0 || len(it.Drivers) > 0 {
-			driver = h.pickDriver(it)
+			driver = h.pickDriver(ctx, it)
 		}
 		run, err := h.Runner.Start(ctx, h.spec(it, driver))
 		if err != nil {

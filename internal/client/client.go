@@ -231,6 +231,25 @@ func (c *Client) Pick(ctx context.Context, spec string) ([]Driver, error) {
 	return pick(all, spec)
 }
 
+// Cooldown is how long no site of a driver choice can be used: 0 when one is
+// usable now. An error means that the choice names no installed site.
+func Cooldown(all []Driver, spec string) (time.Duration, error) {
+	list, err := pick(all, spec)
+	if err != nil {
+		return 0, err
+	}
+	wait := time.Duration(-1)
+	for _, d := range list {
+		if d.Status != "cooling" {
+			return 0, nil
+		}
+		if left := time.Duration(max(1, d.CooldownS)) * time.Second; wait < 0 || left < wait {
+			wait = left
+		}
+	}
+	return wait, nil
+}
+
 func pick(all []Driver, spec string) ([]Driver, error) {
 	byID := map[string]Driver{}
 	def := ""

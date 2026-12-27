@@ -351,7 +351,7 @@ done:
 # most runs at once; the hive halves it while sites fail, down to min_pool
 pool: 2
 min_pool: 1
-# driver spec of each run; drivers: list retries pick from at random
+# driver spec of each run; drivers: list retries pick from at random, healthy ones first
 driver: pool
 drivers:
 run_timeout: 1h

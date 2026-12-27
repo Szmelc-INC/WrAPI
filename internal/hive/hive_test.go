@@ -2,6 +2,7 @@ package hive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -169,6 +170,29 @@ func TestHiveFailoverAndPool(t *testing.T) {
 	h.Tick(ctx)
 	if h.state.Pool != 2 || h.state.Items["file:t.md"].Status != StatusDone {
 		t.Fatalf("pool %d status %s", h.state.Pool, h.state.Items["file:t.md"].Status)
+	}
+}
+
+func TestPickDriverHealth(t *testing.T) {
+	const min = time.Minute
+	for _, c := range []struct {
+		name    string
+		tried   []string
+		cooling map[string]time.Duration
+		err     error
+		want    string
+	}{
+		{"skips a cooling one", []string{"x"}, map[string]time.Duration{"y": min}, nil, "z"},
+		{"tried but healthy before cooling", []string{"y", "x"}, map[string]time.Duration{"z": min}, nil, "y"},
+		{"only the last is healthy", []string{"x"}, map[string]time.Duration{"y": min, "z": min}, nil, "x"},
+		{"all cool down: first back", []string{"x"}, map[string]time.Duration{"x": 3 * min, "y": 2 * min, "z": min}, nil, "z"},
+		{"health unknown", []string{"x"}, nil, errors.New("server down"), "y"},
+	} {
+		h, _, _ := newHive(t, "drivers: x, y, z")
+		h.Cooling = func(context.Context, []string) (map[string]time.Duration, error) { return c.cooling, c.err }
+		if got := h.pickDriver(context.Background(), &Item{Drivers: c.tried}); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
 	}
 }
 
