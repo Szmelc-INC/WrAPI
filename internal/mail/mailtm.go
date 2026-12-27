@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,8 +29,22 @@ func (m *MailTM) base() string {
 	return "https://api.mail.tm"
 }
 
+// hydra is a mail.tm collection: a JSON-LD object with hydra:member, or a
+// bare array when the server answers plain JSON.
 type hydra[T any] struct {
-	Member []T `json:"hydra:member"`
+	Member []T
+}
+
+func (h *hydra[T]) UnmarshalJSON(data []byte) error {
+	if s := strings.TrimSpace(string(data)); strings.HasPrefix(s, "[") {
+		return json.Unmarshal(data, &h.Member)
+	}
+	var obj struct {
+		Member []T `json:"hydra:member"`
+	}
+	err := json.Unmarshal(data, &obj)
+	h.Member = obj.Member
+	return err
 }
 
 func (m *MailTM) New(ctx context.Context) (Box, error) {

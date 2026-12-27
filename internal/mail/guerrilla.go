@@ -54,10 +54,16 @@ type guerrillaMsg struct {
 	Excerpt   string `json:"mail_excerpt"`
 	Body      string `json:"mail_body"`
 	Timestamp any    `json:"mail_timestamp"`
+	Type      string `json:"content_type"`
 }
 
 func (r guerrillaMsg) message() Message {
-	m := Message{ID: str(r.ID), From: r.From, Subject: r.Subject, Intro: r.Excerpt, Date: unixTime(r.Timestamp), HTML: r.Body}
+	m := Message{ID: str(r.ID), From: r.From, Subject: r.Subject, Intro: r.Excerpt, Date: unixTime(r.Timestamp)}
+	if strings.Contains(r.Type, "html") || strings.Contains(r.Body, "</") {
+		m.HTML = r.Body
+	} else {
+		m.Text = r.Body
+	}
 	m.System = strings.HasSuffix(strings.ToLower(strings.Trim(r.From, " <>")), "@guerrillamail.com")
 	return m
 }
@@ -84,6 +90,7 @@ func (g *Guerrilla) List(ctx context.Context, b Box) ([]Message, error) {
 	}
 	out := make([]Message, 0, len(r.List))
 	for _, m := range r.List {
+		m.Body = "" // the list may carry bodies; Read is for those
 		out = append(out, m.message())
 	}
 	return out, nil
@@ -102,7 +109,5 @@ func (g *Guerrilla) Read(ctx context.Context, b Box, id string) (Message, error)
 	if str(r.ID) == "" {
 		return Message{}, errors.New("no such message")
 	}
-	m := r.message()
-	m.Text = htmlText(r.Body)
-	return m, nil
+	return r.message(), nil
 }
