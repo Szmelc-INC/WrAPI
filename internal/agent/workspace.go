@@ -85,7 +85,12 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 	case "read":
 		return w.read(ctx, a.Arg)
 	case "search":
-		return w.search(ctx, a.Arg)
+		pattern := a.Arg
+		if strings.TrimSpace(pattern) == "" {
+			// Models often put the pattern in the body.
+			pattern = firstLine(a.Body)
+		}
+		return w.search(ctx, pattern)
 	case "write", "edit":
 		if w.ReadOnly {
 			return "", errors.New("this task is read-only")
@@ -176,7 +181,10 @@ func (w *Workspace) list(arg string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-var rangeArg = regexp.MustCompile(`^(.+?)[ \t:]+(\d+)(?:-(\d*))?$`)
+// rangeArg splits "PATH FROM-TO". Models copy the protocol's placeholder
+// words too ("FROM-1-40", "lines 1-40", "L1-40", "1..40", "1 to 40"): they are
+// accepted.
+var rangeArg = regexp.MustCompile(`^(.+?)[ \t:]+(?i:from[- ]?|lines?[ ]?|l)?(\d+)(?:[ ]*(-|\.\.|(?i:to))[ ]*(\d*))?$`)
 
 func (w *Workspace) load(p string) (string, error) {
 	info, err := w.root.Stat(p)
@@ -204,11 +212,13 @@ func (w *Workspace) load(p string) (string, error) {
 func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []string, from, to int, err error) {
 	from = 1
 	p, err = w.resolve(arg)
+	ranged := false
 	if m := rangeArg.FindStringSubmatch(arg); m != nil && (err != nil || !exists(filepath.Join(w.Dir, p))) {
+		ranged = true
 		p, err = w.resolve(m[1])
 		from, _ = strconv.Atoi(m[2])
-		to, _ = strconv.Atoi(m[3])
-		if !strings.Contains(arg[len(m[1]):], "-") {
+		to, _ = strconv.Atoi(m[4])
+		if m[3] == "" {
 			to = from
 		}
 	}
@@ -216,6 +226,13 @@ func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []st
 		return "", nil, 0, 0, err
 	}
 	text, err := w.loadText(ctx, p)
+	if errors.Is(err, fs.ErrNotExist) {
+		hint := "@list a directory to see its files"
+		if !ranged && strings.ContainsAny(strings.TrimSpace(arg), " \t") {
+			hint = "a line range is two numbers: @read PATH 120-180"
+		}
+		return "", nil, 0, 0, fmt.Errorf("%s: no such file (%s)", filepath.ToSlash(p), hint)
+	}
 	if err != nil {
 		return "", nil, 0, 0, err
 	}
@@ -361,7 +378,7 @@ func (w *Workspace) search(ctx context.Context, pattern string) (string, error) 
 		return "", err
 	}
 	if pattern == "" {
-		return "", errors.New("the pattern is empty")
+		return "", errors.New("the pattern is empty: write it on the action line, @search REGEX")
 	}
 	var hits []string
 	err = fs.WalkDir(w.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
@@ -493,6 +510,7 @@ func (w *Workspace) edit(arg, body string) (string, error) {
 	if crlf {
 		text = strings.ReplaceAll(text, "\r\n", "\n")
 	}
+	orig := text // what is on disk: hints point there, not into earlier edits
 	for i, r := range edits {
 		// Whole lines only: "a" must not match inside "bar".
 		src := "\n" + text
@@ -503,7 +521,7 @@ func (w *Workspace) edit(arg, body string) (string, error) {
 		switch n := strings.Count(src, old); n {
 		case 1:
 		case 0:
-			return "", fmt.Errorf("edit %d: the old lines are not in the file (nothing was changed); @read it and copy them exactly", i+1)
+			return "", fmt.Errorf("edit %d: the old lines are not in the file (nothing was changed); %s", i+1, missHint(p, orig, r.old))
 		default:
 			return "", fmt.Errorf("edit %d: the old lines occur %d times (nothing was changed); include more lines around them", i+1, n)
 		}
@@ -560,4 +578,54 @@ func (w *Workspace) secrets() []string {
 	})
 	sort.Strings(out)
 	return out
+}
+
+// firstLine is the first non-blank line of s, trimmed.
+func firstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
+		}
+	}
+	return ""
+}
+
+// missHint tells a model where the old lines of a failed edit really are:
+// the same lines apart from whitespace, or the lines that hold its first old
+// line, so that it reads exactly those instead of guessing again.
+func missHint(p, text, old string) string {
+	p = filepath.ToSlash(p)
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	want := strings.Split(old, "\n")
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	var at []int
+	for i := 0; i+len(want) <= len(lines); i++ {
+		ok := true
+		for j, w := range want {
+			if norm(lines[i+j]) != norm(w) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			at = append(at, i+1)
+		}
+	}
+	if len(at) == 1 {
+		return fmt.Sprintf("lines %d-%d match them except for whitespace (indentation, tabs or trailing spaces): @read %s %d-%d and copy them exactly", at[0], at[0]+len(want)-1, p, at[0], at[0]+len(want)-1)
+	}
+	first := norm(firstLine(old))
+	if first != "" {
+		at = at[:0]
+		for i, l := range lines {
+			if norm(l) == first {
+				at = append(at, i+1)
+			}
+		}
+		if len(at) > 0 && len(at) <= 3 {
+			n := at[0]
+			return fmt.Sprintf("their first line is at line %d but the lines after it differ: @read %s %d-%d and copy them exactly", n, p, max(n-2, 1), min(n+len(want)+5, len(lines)))
+		}
+	}
+	return fmt.Sprintf("@read %s and copy them exactly", p)
 }

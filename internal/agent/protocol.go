@@ -88,6 +88,8 @@ func parse(reply string) (actions []Action, cut bool) {
 	return actions, cut
 }
 
+var lineRange = regexp.MustCompile(`^\d+-\d*$`)
+
 func parseAction(block []string) (Action, bool) {
 	for len(block) > 0 && strings.TrimSpace(block[0]) == "" {
 		block = block[1:]
@@ -119,9 +121,17 @@ func parseAction(block []string) (Action, bool) {
 		case a.Tool == "digest" && a.Body == "":
 			// "@digest PATH QUESTION" on one line.
 			if p, q, ok := strings.Cut(strings.TrimSpace(m[2]), " "); ok {
-				a.Arg, a.Body = strings.Trim(p, "\"'`"), strings.TrimSpace(q)
+				p = strings.Trim(p, "\"'`")
+				// "@digest PATH 1-2000 QUESTION": the range belongs to the path.
+				if r, rest, ok := strings.Cut(strings.TrimSpace(q), " "); ok && lineRange.MatchString(r) {
+					p, q = p+" "+r, rest
+				}
+				a.Arg, a.Body = p, strings.TrimSpace(q)
 			}
 		}
+	} else if a.Tool == "search" && strings.TrimSpace(a.Arg) == "" {
+		// Models often put the pattern on the next line.
+		a.Arg = firstLine(strings.Join(block[1:], "\n"))
 	}
 	return a, true
 }
@@ -173,8 +183,8 @@ func (a *Agent) intro(task, listing, more string) string {
 	b.WriteString(`NEW TASK. Any earlier task in this chat is over; do not search the web.
 You work on a directory through a script. You see and change it only through actions. Reply with one fenced code block per action and no other text. The first line inside the block is the action, the following lines are its raw body:
 @list PATH - list a directory
-@read PATH FROM-TO - show a file, a page at a time (PDFs and documents as text); the line range is optional
-@search REGEX - find lines in all files
+@read PATH - show a file, a page at a time (PDFs and documents as text); for some lines only add their range: @read PATH 120-180
+@search REGEX - find lines in all files (the regex on the action line)
 `)
 	if !a.Work.ReadOnly {
 		b.WriteString(`@write PATH - body: the complete new content of the file
@@ -201,7 +211,7 @@ You work on a directory through a script. You see and change it only through act
 		if a.Depth < a.MaxDepth || a.MaxDepth == 0 {
 			b.WriteString("@delegate SITE - body: a self-contained subtask for a helper agent on the same directory; you get its summary; SITE is optional\n")
 		}
-		b.WriteString("@digest PATH - body: a question about a file, directory or glob too large to read; other chats read it in parts, you get one answer\n")
+		b.WriteString("@digest PATH - body: a question about a file, directory or glob too large to read (or a line range of a file: @digest PATH 1-2000); other chats read it in parts, you get one answer\n")
 		if len(a.Sites) > 0 {
 			b.WriteString("SITE is one of: " + strings.Join(a.Sites, ", ") + "\n")
 		}
