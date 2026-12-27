@@ -44,7 +44,7 @@ type Message struct {
 	ID      string    `json:"id"`
 	From    string    `json:"from"`
 	Subject string    `json:"subject"`
-	Date    time.Time `json:"date"`
+	Date    time.Time `json:"date,omitzero"`
 	Intro   string    `json:"intro,omitempty"`
 	Text    string    `json:"text,omitempty"`
 	HTML    string    `json:"html,omitempty"`

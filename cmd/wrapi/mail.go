@@ -225,7 +225,7 @@ type mailResult struct {
 	ID       string    `json:"id"`
 	From     string    `json:"from"`
 	Subject  string    `json:"subject"`
-	Date     time.Time `json:"date"`
+	Date     time.Time `json:"date,omitzero"`
 	mail.Found
 }
 
@@ -238,11 +238,12 @@ func jsonText(v any) (string, error) {
 	return string(data), err
 }
 
-// mailTools are the MCP tools over disposable mailboxes.
-func mailTools() []mcp.Tool {
+// mailTools are the MCP tools over disposable mailboxes. Making one
+// (an account at the provider, a file here) needs write.
+func mailTools(write bool) []mcp.Tool {
 	st := mailStore()
 	addr := prop("string", "the mailbox address (default: the one made last)")
-	return []mcp.Tool{
+	tools := []mcp.Tool{
 		{
 			Name:        "wrapi_mail_new",
 			Description: "Make a disposable e-mail address (mail.tm, Guerrilla Mail, temp-mail.io, 1secmail) for a sign-up or a test, and make it current. Returns {provider, address, created}. Receive only.",
@@ -338,4 +339,8 @@ func mailTools() []mcp.Tool {
 			},
 		},
 	}
+	if !write {
+		tools = tools[1:]
+	}
+	return tools
 }

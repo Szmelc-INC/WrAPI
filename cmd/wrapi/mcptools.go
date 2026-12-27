@@ -186,7 +186,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 			},
 		})
 	}
-	tools = append(tools, mailTools()...)
+	tools = append(tools, mailTools(write)...)
 
 	// The directory: only one that can be worked on (a home directory
 	// cannot, see agent.OpenWorkspace).
