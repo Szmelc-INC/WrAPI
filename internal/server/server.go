@@ -122,6 +122,7 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	// OpenAI-compatible surface.
 	s.mux.HandleFunc("GET /v1/models", s.handleModels)
 	s.mux.HandleFunc("POST /v1/chat/completions", s.handleChatCompletions)
+	s.mux.HandleFunc("POST /v1/audio/speech", s.handleSpeech)
 	// Native surface.
 	s.mux.HandleFunc("POST /v1/ask", s.prompt(engine.Fresh))
 	s.mux.HandleFunc("POST /v1/say", s.prompt(engine.Auto))
@@ -194,7 +195,7 @@ func (w openAIWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // ServeHTTP guards the API: it controls logged-in browser sessions, so web
 // pages the user happens to visit must not reach it (CSRF, DNS rebinding).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/v1/chat/completions" {
+	if r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/audio/speech" {
 		w = openAIWriter{w}
 	}
 	if msg := s.reject(r); msg != "" {
@@ -971,7 +972,7 @@ func respondErr(w http.ResponseWriter, err error) {
 		status, code = http.StatusUnprocessableEntity, client.CodeChatFull
 	case errors.Is(err, engine.ErrNotSubmitted), errors.Is(err, engine.ErrDeclined):
 		status = http.StatusBadGateway
-	case errors.Is(err, engine.ErrBadMode):
+	case errors.Is(err, engine.ErrBadMode), errors.Is(err, engine.ErrNoTTS):
 		status = http.StatusBadRequest
 	case errors.Is(err, engine.ErrLoop):
 		status, code = http.StatusLoopDetected, "loop"
