@@ -19,5 +19,11 @@
   "consent_js": "() => { const names = [\"reject all\", \"reject non-essential\", \"only necessary\", \"alle ablehnen\", \"nur notwendige\", \"got it\"]; for (const b of document.querySelectorAll('button')) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n) && b.getClientRects().length) { b.click(); return n; } } return null; }",
   "state_js": "() => chat({\"user\": \"user-query\", \"ai\": \"model-response message-content .markdown\", \"busy\": \"button[aria-label=\\\"Stop response\\\"], model-response .markdown[aria-busy=\\\"true\\\"]\", \"sources\": \"model-response a[href^=\\\"http\\\"]:not([href*=\\\"support.google.com\\\"])\"})",
   "extract_js": "() => chat({\"user\": \"user-query\", \"ai\": \"model-response message-content .markdown\", \"busy\": \"button[aria-label=\\\"Stop response\\\"], model-response .markdown[aria-busy=\\\"true\\\"]\", \"sources\": \"model-response a[href^=\\\"http\\\"]:not([href*=\\\"support.google.com\\\"])\"})",
+  "tts": {
+    "menu": "button[aria-label=\"Show more options\"]",
+    "button": "[role=\"menuitem\"]:has-text(\"Listen\")",
+    "capture": "mediasource",
+    "url_re": "speechs3proto2"
+  },
   "cleanup": {}
 }

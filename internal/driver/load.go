@@ -164,6 +164,11 @@ func Parse(b []byte) (*Spec, error) {
 			return nil, errors.New("auto.loud_cap needs limit_selector")
 		}
 	}
+	if s.TTS != nil {
+		if err := parseTTS(&s); err != nil {
+			return nil, err
+		}
+	}
 	if s.StreamMinText == 0 {
 		s.StreamMinText = 50
 	}
@@ -281,4 +286,34 @@ func APIKey(a *APISpec) string {
 		}
 	}
 	return ""
+}
+
+// parseTTS checks a driver's read-aloud spec and fills in its defaults.
+func parseTTS(s *Spec) error {
+	t := s.TTS
+	if s.API != nil {
+		return errors.New("tts needs a web page, not an api driver")
+	}
+	if t.Button == "" {
+		return errors.New("tts.button is required")
+	}
+	if !slices.Contains(TTSCaptures, t.Capture) {
+		return fmt.Errorf("tts.capture %q (want one of %s)", t.Capture, strings.Join(TTSCaptures, ", "))
+	}
+	if t.URLRE != "" {
+		re, err := regexp.Compile(t.URLRE)
+		if err != nil {
+			return fmt.Errorf("tts.url_re: %w", err)
+		}
+		t.URLMatch = re
+	}
+	if t.Prompt == "" {
+		t.Prompt = DefaultTTSPrompt
+	} else if !strings.Contains(t.Prompt, "{text}") {
+		return errors.New("tts.prompt must contain {text}")
+	}
+	if t.MaxChars < 0 {
+		return errors.New("tts.max_chars must not be negative")
+	}
+	return nil
 }

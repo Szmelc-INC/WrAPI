@@ -102,6 +102,39 @@ type APISpec struct {
 	GPU bool `json:"gpu,omitempty"`
 }
 
+// TTSCaptures are the ways a read-aloud button's audio can be caught.
+var TTSCaptures = []string{"response", "mediasource"}
+
+// TTSSpec teaches the engine to use a site's read-aloud button as a speech
+// synthesizer: the AI is asked to repeat the text, the button under its
+// answer is clicked, and the audio it plays is caught on its way in.
+type TTSSpec struct {
+	// Prompt asks the AI to repeat the text word for word; {text} is
+	// substituted (default: DefaultTTSPrompt).
+	Prompt string `json:"prompt,omitempty"`
+	// Menu, when set, is clicked first: it opens the menu that holds Button.
+	Menu string `json:"menu,omitempty"`
+	// Button is the read-aloud control; the last visible match (the newest
+	// answer) is clicked.
+	Button string `json:"button"`
+	// Capture: "response" takes the body of the network response whose URL
+	// matches URLRE (any audio/* response when empty); "mediasource" records
+	// the bytes the page appends to a MediaSource.
+	Capture string `json:"capture"`
+	URLRE   string `json:"url_re,omitempty"`
+	// URLMatch is URLRE, compiled (nil: any audio response).
+	URLMatch *regexp.Regexp `json:"-"`
+	// MIME is the content type to report when the site does not send a
+	// usable one (e.g. "audio/mpeg").
+	MIME string `json:"mime,omitempty"`
+	// MaxChars is the longest text one read-aloud takes (0: no limit known).
+	MaxChars int `json:"max_chars,omitempty"`
+}
+
+// DefaultTTSPrompt makes the AI echo the text that is to be read aloud.
+const DefaultTTSPrompt = "Repeat the text between the markers exactly, word for word, in its own language. " +
+	"Reply with that text only: no quotes, no markers, no comments.\n<<<\n{text}\n>>>"
+
 // Spec is one complete site driver.
 type Spec struct {
 	ID    string `json:"id"`
@@ -165,6 +198,10 @@ type Spec struct {
 	// SingleTab makes all sessions share one tab, for sites that allow only
 	// one at a time.
 	SingleTab bool `json:"single_tab,omitempty"`
+
+	// TTS, when set, lets `wrapi tts` and POST /v1/audio/speech use the
+	// site's read-aloud button.
+	TTS *TTSSpec `json:"tts,omitempty"`
 
 	// Auto lets the driver "auto" choose the site; nil: it never does.
 	Auto *AutoSpec `json:"auto,omitempty"`

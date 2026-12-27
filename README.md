@@ -58,6 +58,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi say "…"`    | ask in the **current conversation** (`-driver X` keeps one running conversation per site; `-` reads stdin) |
 | `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
 | `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`, `-f FILE`) |
+| `wrapi tts "…" [-o FILE] [-driver ID]` | read text aloud with a site's read-aloud button and save the audio (mp3 by default; the format follows `-o`'s extension or `-format`), see [Read aloud](docs/read-aloud.md) |
 | `wrapi digest FILE… -q "…"` | answer a question about files of any size, read part by part over the pool, see [Big inputs](#big-inputs) |
 | `wrapi pipe`       | JSONL bridge: `{"prompt":…}` lines in, result objects out; optional `session`, `driver`, `timeout_s`, `fresh` (`false` continues the session), `followup`. Without a session each line is a one-shot query |
 | `wrapi chain …`    | operation chains: Markdown templates of steps, see [Chains](#chains) |
@@ -1144,6 +1145,7 @@ origins, cross-site requests and unknown `Host` names are refused. With
 |---------------------------|-------------|
 | `GET  /v1/models`         | one model per driver, `auto` and the pool, with their state (`wrapi.status`, `cooldown_s`, `last_error`, `avg_ms`, `today`, `recent_ok` of `recent`) and what `auto` makes of it (`score`, `excluded`; `members` and `tagged` of `auto` are its order now) |
 | `POST /v1/chat/completions` | standard fields (`model`, `messages`, `stream`, `stream_options`, `tools`, `tool_choice`; text content parts are accepted); WRAPI extras: `session` — conversation id, `timeout_s`, `run`, `system`, `role`, `context` ([prompts](#prompts) of a new conversation). Without a session each request flattens the transcript into one fresh query; with a session the conversation continues on the site. |
+| `POST /v1/audio/speech` | OpenAI text-to-speech: `input`, `model`, `voice`, `response_format` (`mp3` default, `opus`, `aac`, `flac`, `wav`, `pcm`; `native` keeps the site's bytes; other formats need ffmpeg), `speed`. `voice` and `speed` are accepted and ignored: the site picks its voice. `model` `wrapi/<driver>` (or the extra field `driver`) picks the site, any other model (`tts-1`, …) means every driver with read-aloud, pool order first, trying the next on failure. The response is the audio; `X-Wrapi-Driver` names the site. See [Read aloud](docs/read-aloud.md) |
 
 `model` is `wrapi` (the default driver), `wrapi/<driver>`, a bare driver id, a
 list of them, `pool`, `auto`, `auto:TAG`, `chain/NAME` or `router/MODEL` (see
@@ -1368,6 +1370,7 @@ How the pieces map to behaviour:
 | `limit_after_answer` | the notice already comes up with the last answer the limit allows, outside of its text (Lumo): that answer is returned, and only a missing one is the limit |
 | `unavailable_re` | matches answers that are a notice of the site ("the model is starting") → HTTP 503 instead of an answer |
 | `declined_re` | matches answers in which the AI declined this one prompt (web results instead of an answer) → the next site of the list, no cooldown; HTTP 502 if none is left |
+| `tts` | read-aloud support for `wrapi tts` and `POST /v1/audio/speech`: `button` (the read-aloud control, last visible match), `menu` (clicked first when the control sits in a menu), `capture` (`mediasource`: the bytes the page appends to a MediaSource; `response`: the body of the network response matching `url_re`, any `audio/*` one when empty), `mime` (content type when the site sends none), `prompt` (makes the AI repeat `{text}`), `max_chars`. See [Read aloud](docs/read-aloud.md) |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
 | `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), and for `openai` also `key_env`, `params`, `no_stream`, `layer`, `gpu` (a model on the local GPU, asked only while the quiet gate is open); `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
 
