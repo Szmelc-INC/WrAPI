@@ -179,14 +179,14 @@ model does not follow the protocol.
 
 | Action | |
 |--------|-|
-| `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text |
-| `@write` `@edit` | replace a file, or exact lines of it |
+| `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used |
+| `@write` `@edit` | replace a file, or exact lines of it; a missed edit says where the lines really are (same lines apart from whitespace, or where its first line is) |
 | `@run` | shell commands in the sandbox |
 | `@plan` | the model's checklist (`- [ ] step`), kept by the harness |
 | `@note` | a note to itself: findings, decisions, what is left |
 | `@ask [SITE]` | a plain question to another AI, without the protocol: a second opinion, research |
 | `@delegate [SITE]` | a subtask for a helper agent in a chat of its own, which returns its summary |
-| `@digest PATH` | a question (body) about a file, directory or glob too large to read: other chats read it in parts, the answers are merged ([map-reduce](#big-inputs)) |
+| `@digest PATH` | a question (body) about a file, directory or glob too large to read, or a line range of a file (`@digest PATH 1-2000`): other chats read it in parts, the answers are merged ([map-reduce](#big-inputs)); over the part limit it says which ranges to digest instead |
 | `@fn NAME` | run one of the [functions](#functions) given with `-fn a,b`; arguments as `key: value` lines or a JSON object |
 | `@done` | finish with a summary |
 

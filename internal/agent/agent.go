@@ -773,11 +773,21 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 	if a.Open == nil {
 		return "", errors.New("@digest is not available in this run")
 	}
+	var inputs []digest.Input
+	off := 0 // the first line of a line range, less one
 	names, err := a.Work.Files(ctx, pattern)
+	if err != nil && rangeArg.MatchString(pattern) {
+		// One file in a line range: "PATH FROM-TO".
+		p, lines, from, to, lerr := a.Work.Lines(ctx, pattern)
+		if lerr != nil {
+			return "", lerr
+		}
+		inputs = append(inputs, digest.Input{Name: fmt.Sprintf("%s lines %d-%d", p, from, to), Text: strings.Join(lines[from-1:to], "\n")})
+		names, err, off = nil, nil, from-1
+	}
 	if err != nil {
 		return "", err
 	}
-	var inputs []digest.Input
 	for _, n := range names {
 		text, err := a.Work.Text(ctx, n)
 		if err != nil {
@@ -848,6 +858,9 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 		},
 	}
 	answer, err := job.Run(ctx, inputs)
+	if tl := (*digest.TooLarge)(nil); errors.As(err, &tl) {
+		return "", tooLarge(pattern, inputs, off, tl)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -950,4 +963,23 @@ func Clip(s string, n int) string {
 		tail -= size
 	}
 	return s[:head] + mark + s[tail:]
+}
+
+// tooLarge turns the part limit of a digest into advice the model can act
+// on: it cannot raise the limit, but it can digest a file in line ranges.
+func tooLarge(pattern string, inputs []digest.Input, off int, tl *digest.TooLarge) error {
+	if len(inputs) != 1 {
+		return fmt.Errorf("%s is too large for one @digest (%d parts, the limit is %d): digest fewer files at a time (a narrower glob or one file)", pattern, tl.Parts, tl.Limit)
+	}
+	n := strings.Count(inputs[0].Text, "\n") + 1
+	// A range that fits, with room for uneven lines.
+	step := max(n*tl.Limit/tl.Parts*8/10, 1)
+	name := inputs[0].Name
+	if off > 0 || strings.Contains(name, " lines ") {
+		name = rangeArg.FindStringSubmatch(pattern)[1]
+	}
+	if step >= n {
+		return fmt.Errorf("%s is too large for one @digest (%d parts, the limit is %d) and its lines are too long to split; @search it for what you need", name, tl.Parts, tl.Limit)
+	}
+	return fmt.Errorf("%s is too large for one @digest (%d parts, the limit is %d): digest it in line ranges of about %d lines, @digest %s %d-%d, then %d-%d and so on", name, tl.Parts, tl.Limit, step, name, off+1, off+step, off+step+1, off+min(2*step, n))
 }

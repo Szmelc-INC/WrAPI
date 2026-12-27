@@ -238,7 +238,7 @@ func (j *Job) parts(inputs []Input) ([]task, error) {
 		}
 	}
 	if j.MaxParts > 0 && len(tasks) > j.MaxParts {
-		return nil, fmt.Errorf("the input needs %d parts, more than the limit of %d (raise it, or narrow the input)", len(tasks), j.MaxParts)
+		return nil, &TooLarge{Parts: len(tasks), Limit: j.MaxParts}
 	}
 	j.mu.Lock()
 	j.stats.Parts = len(tasks)
@@ -527,4 +527,11 @@ func (s DirStore) Prune(age time.Duration) {
 			os.Remove(filepath.Join(s.Dir, e.Name()))
 		}
 	}
+}
+
+// TooLarge is the error of an input that needs more parts than Job.MaxParts.
+type TooLarge struct{ Parts, Limit int }
+
+func (e *TooLarge) Error() string {
+	return fmt.Sprintf("the input needs %d parts, more than the limit of %d (raise it, or narrow the input)", e.Parts, e.Limit)
 }

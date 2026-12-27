@@ -1,0 +1,92 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"wrapi/internal/digest"
+)
+
+// The failures of the agent error journal (T-0381): models copy the protocol's
+// placeholders, put the search pattern in the body and miss edits by
+// whitespace. Each case must either work or say how to do it right.
+func TestToolUX(t *testing.T) {
+	w := workspace(t)
+	text := "l1\nl2\nl3\nl4\nl5\n\tindented x\nl7\n"
+	if err := os.WriteFile(filepath.Join(w.Dir, "RESULTS.md"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for arg, want := range map[string]string{
+		"RESULTS.md FROM-2-3":  "l2\nl3",
+		"RESULTS.md FROM-0-2":  "l1\nl2",
+		"RESULTS.md FROM-6-":   "\tindented x\nl7",
+		"RESULTS.md 2-3":       "l2\nl3",
+		"RESULTS.md lines 2-3": "l2\nl3",
+		"RESULTS.md L2-3":      "l2\nl3",
+		"RESULTS.md 2..3":      "l2\nl3",
+		"RESULTS.md 2 to 3":    "l2\nl3",
+		"RESULTS.md:4":         "l4",
+	} {
+		got, err := w.Do(ctx, Action{Tool: "read", Arg: arg})
+		if err != nil || !strings.HasSuffix(got, want) {
+			t.Errorf("read %q = %q, %v; want …%q", arg, got, err, want)
+		}
+	}
+	_, err := w.Do(ctx, Action{Tool: "read", Arg: "NOPE.md FROM-1-2"})
+	if err == nil || strings.Contains(err.Error(), "statat") || !strings.Contains(err.Error(), "NOPE.md: no such file") || !strings.Contains(err.Error(), "@read PATH 120-180") {
+		t.Errorf("missing file: %v", err)
+	}
+	if _, err := w.Do(ctx, Action{Tool: "read", Arg: "NOPE.md"}); err == nil || !strings.Contains(err.Error(), "@list") {
+		t.Errorf("missing file without range: %v", err)
+	}
+
+	got, err := w.Do(ctx, Action{Tool: "search", Body: "\nindented\n"})
+	if err != nil || !strings.Contains(got, "RESULTS.md") {
+		t.Errorf("search with the pattern in the body = %q, %v", got, err)
+	}
+	if _, err := w.Do(ctx, Action{Tool: "search"}); err == nil || !strings.Contains(err.Error(), "@search REGEX") {
+		t.Errorf("empty search: %v", err)
+	}
+
+	edit := func(old string) error {
+		_, err := w.Do(ctx, Action{Tool: "edit", Arg: "RESULTS.md", Body: editOld + "\n" + old + "\n" + editMid + "\nnew\n" + editNew})
+		return err
+	}
+	if err := edit("    indented x  \nl7"); err == nil || !strings.Contains(err.Error(), "lines 6-7 match them except for whitespace") || !strings.Contains(err.Error(), "@read RESULTS.md 6-7") {
+		t.Errorf("whitespace miss: %v", err)
+	}
+	if err := edit("l4\nl9"); err == nil || !strings.Contains(err.Error(), "first line is at line 4") {
+		t.Errorf("first line hit: %v", err)
+	}
+	if err := edit("zzz"); err == nil || !strings.Contains(err.Error(), "@read RESULTS.md and copy") {
+		t.Errorf("plain miss: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(w.Dir, "RESULTS.md")); string(b) != text {
+		t.Errorf("a failed edit changed the file: %q", b)
+	}
+}
+
+func TestDigestTooLarge(t *testing.T) {
+	in := []digest.Input{{Name: "big.html", Text: strings.Repeat("x\n", 999) + "x"}}
+	err := tooLarge("big.html", in, 0, &digest.TooLarge{Parts: 400, Limit: 300})
+	if !strings.Contains(err.Error(), "@digest big.html 1-600, then 601-1000") {
+		t.Errorf("one file: %v", err)
+	}
+	in[0].Name = "big.html lines 1001-2000"
+	err = tooLarge("big.html 1001-2000", in, 1000, &digest.TooLarge{Parts: 400, Limit: 300})
+	if !strings.Contains(err.Error(), "@digest big.html 1001-1600, then 1601-2000") {
+		t.Errorf("a range: %v", err)
+	}
+	err = tooLarge("docs/*", append(in, in[0]), 0, &digest.TooLarge{Parts: 400, Limit: 300})
+	if !strings.Contains(err.Error(), "fewer files") {
+		t.Errorf("several files: %v", err)
+	}
+	err = tooLarge("one.min.js", []digest.Input{{Name: "one.min.js", Text: "x"}}, 0, &digest.TooLarge{Parts: 400, Limit: 300})
+	if !strings.Contains(err.Error(), "@search") {
+		t.Errorf("one long line: %v", err)
+	}
+}
