@@ -70,6 +70,7 @@ func commands() []command {
 		{gTalk, "prompt", "[VERB] …", "system, role, context, task and soul prompts: list | show | compose | new | path | check | install (see `wrapi prompt --help`)", promptCmd, promptVerbs, false},
 		{gTalk, "search", "[VERB] …", "the web through many engines at once (DuckDuckGo, Bing, Wikipedia, Hacker News, GitHub, arXiv, …): QUERY | engines | fetch URL", searchCmd, searchVerbs, true},
 		{gTalk, "memory", "[VERB] …", "notes as Markdown, found by key words, meaning and SQL: add | search | ls | show ID | rm ID | stats | sql | reindex | path (see `wrapi memory --help`)", memoryCmd, memoryVerbs, true},
+		{gTalk, "mail", "[VERB] …", "disposable e-mail: new | inbox | read ID | wait-otp (one-time codes, verification links) | ls | providers (see `wrapi mail --help`)", mailCmd, mailVerbs, false},
 		{gTalk, "fn", "[VERB] …", "functions, our own tools in any language that agents call as @fn: list | show | test NAME ARGS | path | check", fnCmd, fnVerbs, false},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
@@ -329,6 +330,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "cloud" {
 		cloudHelp(w)
+	}
+	if x.cmd.name == "mail" {
+		mailHelp(w)
 	}
 	if x.cmd.name == "agents" {
 		agentsHelp(w)
