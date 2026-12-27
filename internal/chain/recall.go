@@ -11,6 +11,7 @@ import (
 
 const (
 	notesKept   = 2000      // remembered results a run keeps for {{memory: query}}
+	notesBytes  = 1 << 20   // and their size at most, the oldest go first
 	recallFiles = 400       // files of the directory looked at, at most
 	recallBytes = 256 << 10 // a larger file is left out
 )
@@ -21,8 +22,17 @@ const (
 func (r *Runner) remember(entry string) {
 	r.state.Memory = keepEnd(strings.TrimSpace(r.state.Memory+"\n\n"+entry), memoryLimit)
 	r.state.Notes = append(r.state.Notes, entry)
-	if extra := len(r.state.Notes) - notesKept; extra > 0 {
-		r.state.Notes = append([]string(nil), r.state.Notes[extra:]...)
+	size := 0
+	for _, n := range r.state.Notes {
+		size += len(n)
+	}
+	drop := 0
+	for len(r.state.Notes)-drop > 1 && (len(r.state.Notes)-drop > notesKept || size > notesBytes) {
+		size -= len(r.state.Notes[drop])
+		drop++
+	}
+	if drop > 0 {
+		r.state.Notes = append([]string(nil), r.state.Notes[drop:]...)
 	}
 }
 

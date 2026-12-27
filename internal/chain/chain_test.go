@@ -649,3 +649,20 @@ func TestSummaryShorter(t *testing.T) {
 		t.Fatalf("%q", s.log)
 	}
 }
+
+func TestNotesCapped(t *testing.T) {
+	r := &Runner{state: &State{}}
+	big := strings.Repeat("x", notesBytes/3)
+	for range 5 {
+		r.remember(big)
+	}
+	if n := len(r.state.Notes); n != 3 {
+		t.Fatalf("%d notes kept", n)
+	}
+	for range notesKept + 5 {
+		r.remember("y")
+	}
+	if n := len(r.state.Notes); n != notesKept {
+		t.Fatalf("%d notes kept", n)
+	}
+}
