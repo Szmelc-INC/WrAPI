@@ -272,6 +272,13 @@ A task that begins with one of the verbs (`run`, `start`, `ps`, `log`,
 and …`. For a task too large for one agent there is the chain `solve`:
 a plan, then an agent for each open item, each checked, until the plan is done.
 
+For work without end there is the hive: `wrapi hive init DIR`, tasks into
+`DIR/queue/` (or from a command or a SZTAB tag), `wrapi hive start DIR`. It
+runs up to `pool` agents at once, retries every failure at once on another
+driver, halves its pool while sites fail, and re-reads its `SOUL.md` (goals,
+rules, limits) on every tick, logging each change; a keeper run may tune the
+file itself. See [docs/hive.md](docs/hive.md).
+
 ## Functions
 
 A function is a tool of our own, in any language the machine runs, written
@@ -1650,6 +1657,7 @@ adjust the selectors in `drivers/google-ai-mode.json`.
 ```
 cmd/wrapi/          CLI: server, client, profile manager, completions
 internal/agent/     the agent: protocol, file access, sandbox
+internal/hive/      the hive: SOUL.md, task sources, the self-regulating loop
 internal/chain/     chains: templates, runner, journal
 internal/chunk/     splitting text below a size at headings, paragraphs, lines
 internal/digest/    map-reduce over inputs of any size, resumable
