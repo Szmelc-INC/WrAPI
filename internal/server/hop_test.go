@@ -80,7 +80,9 @@ func TestHopLoopGuard(t *testing.T) {
 		{"plain", "wrapi"}, {"plain", "szmelc-router, WRAPI"}, {"szmelc-router", "szmelc-router"},
 	} {
 		w := ask(tc.model, tc.hop)
-		var e struct{ Error struct{ Message, Code string } }
+		var e struct {
+			Error struct{ Message, Code string }
+		}
 		_ = json.Unmarshal(w.Body.Bytes(), &e)
 		if w.Code != http.StatusLoopDetected || e.Error.Code != "loop" {
 			t.Errorf("%s hop %q: HTTP %d %s, want 508 loop", tc.model, tc.hop, w.Code, w.Body)

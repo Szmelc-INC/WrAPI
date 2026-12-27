@@ -200,6 +200,26 @@ func (c *Client) Drivers(ctx context.Context) ([]Driver, error) {
 	return list, nil
 }
 
+// Routes lists the router/ROUTE drivers: the route aliases of the
+// szmelc-router behind the server, as far as it could read them.
+func (c *Client) Routes(ctx context.Context) ([]string, error) {
+	var out struct {
+		Data []struct {
+			Wrapi Driver `json:"wrapi"`
+		} `json:"data"`
+	}
+	if err := c.Call(ctx, "GET", "/v1/models", nil, &out); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, d := range out.Data {
+		if d.Wrapi.Kind == "router" {
+			ids = append(ids, d.Wrapi.ID)
+		}
+	}
+	return ids, nil
+}
+
 // Pick resolves a driver choice ("" is the default, "a,b" a list in order of
 // preference, "pool" the configured one, "auto" the best of it). Sites that
 // are cooling down go last.
@@ -227,6 +247,9 @@ func pick(all []Driver, spec string) ([]Driver, error) {
 	seen := map[string]bool{}
 	add := func(id string, auto bool) {
 		d, ok := byID[id]
+		if !ok && routed(id) {
+			d, ok = Driver{ID: id, Label: id, Kind: "router"}, true
+		}
 		switch {
 		case !ok || seen[id]:
 			return
@@ -253,6 +276,9 @@ func pick(all []Driver, spec string) ([]Driver, error) {
 			n = driver.AutoID
 		}
 		d, ok := byID[n]
+		if !ok && routed(n) {
+			d, ok = Driver{ID: n}, true
+		}
 		if !ok {
 			return nil, fmt.Errorf("unknown driver %q (see wrapi drivers)", n)
 		}
@@ -277,6 +303,15 @@ func pick(all []Driver, spec string) ([]Driver, error) {
 		return nil, fmt.Errorf("no driver matches %q (see wrapi drivers)", spec)
 	}
 	return append(usable, cooling...), nil
+}
+
+// RouterPrefix starts the drivers that a szmelc-router behind the server
+// answers ("router/fast", "router/groq/MODEL"). /v1/models lists only the
+// router's own routes, so any such name is taken; the server checks it.
+const RouterPrefix = "router/"
+
+func routed(id string) bool {
+	return strings.HasPrefix(id, RouterPrefix) && len(id) > len(RouterPrefix)
 }
 
 // DeleteSession drops a conversation.

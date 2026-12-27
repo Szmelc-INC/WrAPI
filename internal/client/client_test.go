@@ -258,3 +258,34 @@ func TestWithin(t *testing.T) {
 		t.Errorf("sites of a list refused: %v", err)
 	}
 }
+
+func TestPickRouter(t *testing.T) {
+	// /v1/models leaves router routes out of Drivers; pools may name them.
+	all := []Driver{{ID: "a", Default: true}, {ID: "pool", Members: []string{"a", "router/fast"}}}
+	for spec, want := range map[string][]string{
+		"router/fast": {"router/fast"}, "router/groq/llama-3": {"router/groq/llama-3"},
+		"a,router/fast": {"a", "router/fast"}, "pool": {"a", "router/fast"},
+	} {
+		got, err := pick(all, spec)
+		var ids []string
+		for _, d := range got {
+			ids = append(ids, d.ID)
+		}
+		if err != nil || !reflect.DeepEqual(ids, want) {
+			t.Errorf("%q: %q %v", spec, ids, err)
+		}
+	}
+	if _, err := pick(all, "router/"); err == nil {
+		t.Error("bare router/ accepted")
+	}
+	sites, err := Sites(all, "router/fast")
+	if err != nil || !reflect.DeepEqual(sites, []string{"router/fast"}) {
+		t.Fatalf("sites %q %v", sites, err)
+	}
+	if err := Within(all, sites, "router/fast"); err != nil {
+		t.Errorf("own route refused: %v", err)
+	}
+	if err := Within(all, sites, "router/smart"); err == nil {
+		t.Error("a run on router/fast may open router/smart")
+	}
+}

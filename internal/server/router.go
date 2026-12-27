@@ -182,14 +182,13 @@ func unwrapFlusher(w http.ResponseWriter) (http.Flusher, bool) {
 	}
 }
 
-// askRouter asks the router one prompt (no session) and returns the answer
+// askRouter asks the router for the answer to msgs and returns it
 // and the provider/model that gave it.
-func (s *Server) askRouter(ctx context.Context, r *http.Request, model, prompt string) (answer, via string, err error) {
+func (s *Server) askRouter(ctx context.Context, r *http.Request, model string, msgs []map[string]string) (answer, via string, err error) {
 	inner, err := s.routerModel(r, model)
 	if err != nil {
 		return "", "", err
 	}
-	msgs := []map[string]string{{"role": "user", "content": prompt}}
 	body, _ := json.Marshal(map[string]any{"model": inner, "messages": msgs, "stream": false})
 	resp, err := s.routerCall(ctx, r, body)
 	if err != nil {
@@ -231,22 +230,19 @@ func (s *Server) askRouter(ctx context.Context, r *http.Request, model, prompt s
 	return out.Choices[0].Message.Content, via, nil
 }
 
-// promptRouter serves /v1/ask and /v1/say for a "router/<model>" driver.
-func (s *Server) promptRouter(w http.ResponseWriter, r *http.Request, req askRequest, start time.Time) {
-	if req.Session != "" {
-		respondError(w, http.StatusBadRequest, "router models keep no conversation: ask without a session")
-		return
-	}
+// promptRouter serves /v1/ask, /v1/say and /v1/followup for a
+// "router/<model>" driver; WRAPI keeps the conversation, see routerTurn.
+func (s *Server) promptRouter(w http.ResponseWriter, r *http.Request, req askRequest, mode string, start time.Time) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.timeout(req.TimeoutS))
 	defer cancel()
-	answer, via, err := s.askRouter(ctx, r, req.Driver, req.Prompt)
+	answer, via, err := s.routerTurn(ctx, r, req, mode)
 	if err != nil {
 		respondRouterErr(w, err)
 		return
 	}
 	result := map[string]any{
 		"answer": answer, "sources": []any{}, "url": "", "mode": "router", "partial": false,
-		"session": "", "driver": req.Driver, "via": via, "elapsed_ms": time.Since(start).Milliseconds(),
+		"session": req.Session, "driver": req.Driver, "via": via, "elapsed_ms": time.Since(start).Milliseconds(),
 	}
 	if !req.Stream {
 		respondJSON(w, http.StatusOK, result)

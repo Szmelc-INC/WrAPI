@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wrapi/internal/client"
 )
 
 // check is one line of `wrapi doctor`.
@@ -54,6 +55,7 @@ func doctorCmd(x *cli) error {
 		Status  string `json:"status"`
 		Browser string `json:"browser"`
 		Model   string `json:"model"`
+		Router  string `json:"router"` // "": off; absent on servers before router/MODEL
 	}
 	if err := x.get("/health", &health); err != nil {
 		add("server", "fail", "unreachable at "+x.addr+": "+err.Error(), "wrapi daemon start")
@@ -76,6 +78,21 @@ func doctorCmd(x *cli) error {
 				add("drivers", "warn", fmt.Sprintf("%d sites, cooling down: %s", len(drivers), strings.Join(cooling, ", ")), "the pool skips them until they recover")
 			} else {
 				add("drivers", "ok", fmt.Sprintf("%d sites", len(drivers)), "")
+			}
+		}
+		if health.Router == "" {
+			add("router", "ok", "off (no router/MODEL drivers)", "")
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			routes, err := x.api().Routes(ctx)
+			cancel()
+			switch {
+			case err != nil:
+				add("router", "warn", err.Error(), "wrapi daemon logs")
+			case len(routes) == 0:
+				add("router", "warn", "no routes from szmelc-router at "+health.Router+" (down?)", "start szmelc-router, or wrapi serve -router off")
+			default:
+				add("router", "ok", fmt.Sprintf("szmelc-router at %s, %d routes (router/%s …)", health.Router, len(routes), strings.TrimPrefix(routes[0], client.RouterPrefix)), "")
 			}
 		}
 		if *live {
