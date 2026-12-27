@@ -170,3 +170,25 @@ func TestOpenAIErrors(t *testing.T) {
 		t.Fatalf("%s %v", w.Body, err)
 	}
 }
+
+func TestShuffleRest(t *testing.T) {
+	w := func(id string) float64 { return map[string]float64{"b": 1, "c": 3}[id] }
+	// rolls pick by weight: 0.9 of 4 lands in c (1..4), then b is left.
+	rolls := []float64{0.9, 0.1}
+	roll := func() float64 { r := rolls[0]; rolls = rolls[1:]; return r }
+	got := shuffleRest([]string{"a", "b", "c"}, w, roll)
+	if strings.Join(got, "") != "acb" {
+		t.Errorf("got %v, want [a c b]", got)
+	}
+	if got := shuffleRest([]string{"a", "b"}, w, nil); strings.Join(got, "") != "ab" {
+		t.Errorf("two sites: %v", got)
+	}
+	for _, c := range []struct {
+		spec string
+		want bool
+	}{{"pool", true}, {"x, pool", true}, {"a,b", false}, {"", false}} {
+		if poolChoice(c.spec) != c.want {
+			t.Errorf("poolChoice(%q) != %v", c.spec, c.want)
+		}
+	}
+}

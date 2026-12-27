@@ -65,6 +65,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi agent "…"`  | let the AI work on a directory, see [The agent](#the-agent) |
 | `wrapi search …`   | the web through many engines at once: `QUERY`, `engines`, `fetch URL`, see [Tools](#tools-the-web-files-shell-functions-memory) |
 | `wrapi memory …`   | notes as Markdown, found by key words, meaning and SQL: `add`, `search`, `ls`, `show ID`, `rm ID`, `stats`, `sql`, `reindex`, `path`, see [Memory](#memory) |
+| `wrapi mail …`     | disposable e-mail: `new`, `inbox`, `read ID`, `wait-otp` (one-time codes, verification links), `ls`, `rm`, `providers`, see [Mail](#mail) |
 | `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
 | `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
@@ -454,6 +455,7 @@ same parts are on the command line.
 |-------|-----------|---------------------|
 | web | `wrapi_web_search`, `wrapi_web_fetch` | `wrapi search QUERY`, `wrapi search fetch URL` |
 | memory | `wrapi_memory_search`, `wrapi_memory_sql`; `wrapi_memory_add` with `--write` | `wrapi memory …` |
+| mail | `wrapi_mail_inbox`, `wrapi_mail_read`, `wrapi_mail_wait_otp`; `wrapi_mail_new` with `--write` | `wrapi mail …` |
 | files of a project | `wrapi_fs_list`, `wrapi_fs_read`, `wrapi_fs_search`; `wrapi_fs_write` with `--write` | — |
 | shell | `wrapi_shell_run` with `--write`: in the sandbox of `wrapi agent` | — |
 | functions | `wrapi_fn_run` with `--write` | `wrapi fn test NAME ARGS` |
@@ -928,6 +930,41 @@ is not `cache_dir`/`cache_mb`, which are Chromium's HTTP cache.
 `session` event the first time they use a conversation (`wrapi chain log`,
 `wrapi agent log`); `wrapi agent` also prints them as it goes (`--json`:
 `{"type":"session",…}` lines).
+
+## Mail
+
+Disposable mailboxes for sign-ups and tests, and the codes in what
+arrives. Receive only: none of the free providers sends.
+
+```sh
+wrapi mail new                         # an address, made current (auto: the first provider that works)
+wrapi mail new -provider tempmailio --json   # {"provider","address","created"}
+wrapi mail inbox                       # the current mailbox; or: wrapi mail inbox ADDRESS
+wrapi mail read 7                      # one message as text, with its code and links
+wrapi mail wait-otp -from github.com -timeout 3m --json
+                                       # {"code","link","links","id","from","subject",…}; exit 3 on timeout
+wrapi mail ls                          # saved mailboxes, * = current
+wrapi mail providers                   # in the order auto tries them
+```
+
+| Provider | API | Live 2026-12-27 |
+|----------|-----|-----------------|
+| `guerrillamail` | api.guerrillamail.com, session token; boxes idle out after ~1 h | yes |
+| `tempmailio` | temp-mail.io's own free API (temp-mail.org has none) | yes |
+| `mailtm` | api.mail.tm, account + bearer token (mail.gw runs the same) | no domains offered |
+| `1secmail` | www.1secmail.com/api/v1, the address is the key | does not answer |
+
+`wait-otp` takes the newest message that passes `-from`/`-subject` and
+holds a code (nearest a word such as *code*, *verification*, *kod*; years,
+phone numbers, dates and prices skipped) or a link that looks like
+verification (*verify*, *confirm*, *activate*, *token*, …). Messages that
+came before it started count too, so a fast mail is not missed; `-fresh`
+skips them. The provider's own welcome note never counts.
+
+Mailboxes live in `~/.local/state/wrapi/mail/ADDRESS.json` (mode 0600)
+with their password or token, which no command prints. A provider is one
+type implementing `mail.Provider` (`New`, `List`, `Read`; `Send` through
+the optional `mail.Sender`), listed once in `internal/mail/registry.go`.
 
 ## Cloud
 

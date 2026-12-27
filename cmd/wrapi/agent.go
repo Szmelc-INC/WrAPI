@@ -94,6 +94,12 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 		if len(args) == 1 {
 			return v, nil
 		}
+	case "list", "ls", "status":
+		// a lone word like these is a request to list, never a task: a task
+		// would start a run that sends the workspace files to a site
+		if len(args) == 1 {
+			return "ps", nil
+		}
 	case "log", "stop", "rm":
 		if len(args) == 2 && isRun(args[1]) {
 			return v, args[1:]
