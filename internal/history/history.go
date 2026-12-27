@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"wrapi/internal/memory"
 )
 
 // Source is a web page an answer cites.
@@ -521,10 +522,12 @@ func (s *Store) Find(profile, id string) (Conversation, error) {
 
 // Hit is an exchange that matches a search.
 type Hit struct {
-	Conversation string `json:"conversation"`
-	Profile      string `json:"profile"`
-	Turn         int    `json:"turn"` // 1-based
-	Entry        Entry  `json:"entry"`
+	Conversation string   `json:"conversation"`
+	Profile      string   `json:"profile"`
+	Turn         int      `json:"turn"` // 1-based
+	Entry        Entry    `json:"entry"`
+	Score        float64  `json:"score,omitempty"` // Rank only: how well it matches, higher is better
+	Terms        []string `json:"terms,omitempty"` // Rank only: the words of the query it has
 }
 
 // Search finds the exchanges whose prompt, answer or error match re, the
@@ -540,13 +543,46 @@ func (s *Store) Search(profile string, re *regexp.Regexp) ([]Hit, error) {
 		err := each(c.Path, func(e Entry) error {
 			turn++
 			if re.MatchString(e.Prompt) || re.MatchString(e.Answer) || re.MatchString(e.Error) {
-				out = append(out, Hit{c.ID, c.Profile, turn, e})
+				out = append(out, Hit{Conversation: c.ID, Profile: c.Profile, Turn: turn, Entry: e})
 			}
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
+	}
+	return out, nil
+}
+
+// Rank finds the exchanges that best match the words of a query (BM25 over
+// prompt, answer and error of each exchange), the best
+// first; k <= 0 returns all that share a word with it.
+func (s *Store) Rank(profile, query string, k int) ([]Hit, error) {
+	all, err := s.List(profile)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		hits   []Hit
+		chunks []memory.Chunk
+	)
+	for _, c := range all {
+		turn := 0
+		err := each(c.Path, func(e Entry) error {
+			turn++
+			chunks = append(chunks, memory.Chunk{ID: c.ID, Text: e.Prompt + "\n\n" + e.Answer + "\n\n" + e.Error})
+			hits = append(hits, Hit{Conversation: c.ID, Profile: c.Profile, Turn: turn, Entry: e})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	var out []Hit
+	for _, m := range memory.NewIndex(chunks).Search(query, k) {
+		h := hits[m.Chunk]
+		h.Score, h.Terms = m.Score, m.Terms
+		out = append(out, h)
 	}
 	return out, nil
 }

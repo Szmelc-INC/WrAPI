@@ -47,7 +47,9 @@ type Event struct {
 type State struct {
 	Asks   int    `json:"asks"` // messages sent so far
 	Memory string `json:"memory,omitempty"`
-	Frame  *Frame `json:"frame"`
+	// Notes are the remembered results one by one, for {{memory: query}}.
+	Notes []string `json:"notes,omitempty"`
+	Frame *Frame   `json:"frame"`
 }
 
 // Frame is the position in one chain; the chains it uses have their own.
@@ -384,7 +386,7 @@ func (r *Runner) finish(ctx context.Context, c *Chain, s *Step, f *Frame, out st
 		f.Prev = out
 	}
 	if s.Remember && strings.TrimSpace(out) != "" {
-		r.state.Memory = keepEnd(strings.TrimSpace(r.state.Memory+"\n\n"+fmt.Sprintf("[%s, round %d] %s", s.Name, f.Round, out)), memoryLimit)
+		r.remember(fmt.Sprintf("[%s, round %d] %s", s.Name, f.Round, strings.TrimSpace(out)))
 	}
 	r.mu.Unlock()
 	r.event(Event{Type: "result", Chain: c.Name, Step: s.Name, Round: f.Round, OK: ok, Text: out})
@@ -441,6 +443,9 @@ func (r *Runner) filled(c *Chain, f *Frame, item string, n int) func(string) (st
 				return "", err
 			}
 			return p.Text, nil
+		}
+		if query, ok := strings.CutPrefix(name, "memory:"); ok {
+			return r.recall(context.Background(), strings.TrimSpace(query)), nil
 		}
 		if file, ok := strings.CutPrefix(name, "file:"); ok {
 			if r.Work == nil {

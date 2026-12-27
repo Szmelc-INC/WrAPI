@@ -422,6 +422,42 @@ func TestChatAndMemory(t *testing.T) {
 	}
 }
 
+func TestMemoryQuery(t *testing.T) {
+	l := lib(map[string]string{
+		"c": "---\nrounds: 3\n---\n## a\n- remember: yes\n\nA{{round}} {{prev}}\n## b\n\nfound [{{memory: zucchini | nothing}}] [{{memory: unicorn | nothing}}]",
+	})
+	answers := []string{"bread and butter", "", "grilled zucchini", "", "tea", ""}
+	s := &site{reply: func(_, p string) (string, error) {
+		if strings.HasPrefix(p, "found") {
+			return p, nil
+		}
+		a := answers[0]
+		answers = answers[2:]
+		return a, nil
+	}}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "garden.md"), []byte("The zucchini grows in the garden."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := agent.OpenWorkspace(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	r := s.runner(l)
+	r.Work = w
+	if _, err := start(t, s, r, "c", map[string]string{"input": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	last := s.log[len(s.log)-1]
+	if !strings.Contains(last, "[a, round 2] grilled zucchini") || !strings.Contains(last, "[garden.md] The zucchini grows") || strings.Contains(last, "bread") || !strings.HasSuffix(last, "[nothing]") {
+		t.Fatalf("%q", last)
+	}
+	if _, err := Parse("p", "## a\n\n{{memory: two words | x}}"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDirectory(t *testing.T) {
 	l := lib(map[string]string{"d": "## a\n- save: out/{{n}}.md\n- append: log.md\n\nread {{file:in.txt | none}}", "g": "## a\n- save: .git/hooks/x\n\nhi"})
 	s := &site{reply: func(_, p string) (string, error) { return "got " + p, nil }}

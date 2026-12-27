@@ -170,7 +170,7 @@ file, like a chain.
       ULTIMATE-TUI): conversations, runs, prompts and functions; command
       palette, `:` commands, keybinds, help overlay, Markdown rendering.
 - [ ] `wrapi config set KEY VALUE` and a config file for prompts per driver.
-- [ ] Vector-free retrieval over the history (`wrapi history search` ranked
-      by term frequency) to feed `{{memory}}` of long runs.
+- [x] Vector-free retrieval over the history (`wrapi history search --rank`,
+      BM25) and `{{memory: words}}` over the notes and files of a run.
 - [ ] Images and files as attachments for sites that accept uploads.
 - [ ] A web dashboard of runs and conversations on the server.

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"wrapi/internal/history"
+	"wrapi/internal/memory"
 	"wrapi/internal/profile"
 )
 
@@ -58,6 +59,7 @@ func historyCmd(x *cli) error {
 	drv := x.fs.String("driver", "", "list: only conversations on this `driver` (site)")
 	format := x.fs.String("format", "md", "export: md or json")
 	out := x.fs.String("o", "", "export: write to this `file` instead of stdout")
+	rank := x.fs.Bool("rank", false, "search: rank exchanges by the words of the query (BM25, best first) instead of matching a regular expression")
 	older := x.fs.String("older", "", "prune: remove conversations unchanged for this `long` (30d, 2w, 12h); the size cap applies anyway")
 	if err := x.parse(); err != nil {
 		return err
@@ -96,7 +98,10 @@ func historyCmd(x *cli) error {
 		return x.historyShow(h, *prof, rest[0], *limit)
 	case "search", "grep":
 		if len(rest) == 0 {
-			return usageError("usage: wrapi history search REGEX")
+			return usageError("usage: wrapi history search REGEX | --rank WORDS…")
+		}
+		if *rank {
+			return x.historyRank(h, *prof, strings.Join(rest, " "), rows(30))
 		}
 		return x.historySearch(h, *prof, strings.Join(rest, " "), rows(30))
 	case "export":
@@ -286,6 +291,53 @@ func snippet(text string, re *regexp.Regexp, width int) string {
 		s = "…" + s
 	}
 	return history.Clip(s, width)
+}
+
+// historyRank lists the exchanges that best match the words of a query.
+func (x *cli) historyRank(h *history.Store, prof, query string, n int) error {
+	if len(memory.Tokens(query)) == 0 {
+		return usageError("history search --rank: the query has no words to match (only stop words or one letter ones)")
+	}
+	hits, err := h.Rank(prof, query, 0)
+	if err != nil {
+		return err
+	}
+	more := 0
+	if n > 0 && len(hits) > n {
+		more, hits = len(hits)-n, hits[:n]
+	}
+	if x.json {
+		if hits == nil {
+			hits = []history.Hit{}
+		}
+		return printJSON(hits)
+	}
+	if len(hits) == 0 {
+		fmt.Fprintln(os.Stderr, "wrapi: nothing found")
+		return nil
+	}
+	var rows [][]string
+	for _, hit := range hits {
+		words := make([]string, len(hit.Terms))
+		for i, t := range hit.Terms {
+			words[i] = regexp.QuoteMeta(t)
+		}
+		re := regexp.MustCompile(`(?i)` + strings.Join(words, "|"))
+		text, who := snippet(hit.Entry.Prompt, re, 70), paint(cYou, "you")
+		if text == "" {
+			if text = snippet(hit.Entry.Answer, re, 70); text != "" {
+				who = hit.Entry.Driver
+			} else {
+				text, who = snippet(hit.Entry.Error, re, 70), paint(cErr, "error")
+			}
+		}
+		rows = append(rows, []string{paint(cAcc, fmt.Sprintf("%s#%d", hit.Conversation, hit.Turn)), fmt.Sprintf("%.2f", hit.Score), paint(cDim, when(hit.Entry.Time)), who, printable(text)})
+	}
+	table(os.Stdout, []string{"WHERE", "SCORE", "TIME", "WHO", "MATCH"}, rows)
+	if more > 0 {
+		fmt.Fprintln(os.Stderr, paintTo(os.Stderr, cDim, fmt.Sprintf("… and %d more (-n)", more)))
+	}
+	return nil
 }
 
 func (x *cli) historySearch(h *history.Store, prof, expr string, n int) error {

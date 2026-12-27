@@ -103,8 +103,9 @@ const (
 	tagsWeight  = 3
 )
 
-// bm25 ranks chunks by the words of a query (Okapi BM25, k1 = 1.2, b = .75).
-type bm25 struct {
+// Index ranks chunks by the words of a query (Okapi BM25, k1 = 1.2, b = .75).
+// It is built once and searched many times; it does not change.
+type Index struct {
 	chunks []Chunk
 	tf     []map[string]int
 	length []float64
@@ -112,8 +113,9 @@ type bm25 struct {
 	df     map[string]int
 }
 
-func newBM25(chunks []Chunk) *bm25 {
-	b := &bm25{chunks: chunks, df: map[string]int{}}
+// NewIndex indexes chunks by their words.
+func NewIndex(chunks []Chunk) *Index {
+	b := &Index{chunks: chunks, df: map[string]int{}}
 	var total float64
 	for _, c := range chunks {
 		tf := map[string]int{}
@@ -141,9 +143,10 @@ func newBM25(chunks []Chunk) *bm25 {
 	return b
 }
 
-// search returns up to k chunks that best match the words of a query, the
-// best first; only those with a word in common are returned.
-func (b *bm25) search(query string, k int) []Hit {
+// Search returns up to k chunks that best match the words of a query, the
+// best first (k <= 0: all of them); only those with a word in common are
+// returned.
+func (b *Index) Search(query string, k int) []Hit {
 	terms := Tokens(query)
 	const k1, bParam = 1.2, 0.75
 	n := float64(len(b.tf))
@@ -166,7 +169,7 @@ func (b *bm25) search(query string, k int) []Hit {
 		}
 	}
 	slices.SortStableFunc(hits, func(x, y Hit) int { return cmp.Compare(y.Score, x.Score) })
-	if len(hits) > k {
+	if k > 0 && len(hits) > k {
 		hits = hits[:k]
 	}
 	return hits
