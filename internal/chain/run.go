@@ -247,7 +247,7 @@ func (r *Runner) chain(ctx context.Context, c *Chain, f *Frame, path string) (ou
 				return f.Prev, false, err
 			}
 			s := c.Steps[f.Step]
-			if s.When != nil && !s.When.holds(r.value(c, f, s.When.Name)) {
+			if s.When != nil && !s.When.holds(r.value(c, f, s.When.Name), r.looker(c, f)) {
 				r.event(Event{Type: "skip", Chain: c.Name, Step: s.Name, Round: f.Round, OK: true})
 			} else if err := r.step(ctx, c, s, f, path); err != nil {
 				return f.Prev, false, err
@@ -264,7 +264,7 @@ func (r *Runner) chain(ctx context.Context, c *Chain, f *Frame, path string) (ou
 		if c.Output != "" {
 			out = f.Values[c.Output]
 		}
-		met := c.Until != nil && c.Until.holds(r.value(c, f, c.Until.Name))
+		met := c.Until != nil && c.Until.holds(r.value(c, f, c.Until.Name), r.looker(c, f))
 		if met || c.Rounds > 0 && f.Round >= c.Rounds {
 			return out, met || c.Until == nil, nil
 		}
@@ -404,6 +404,11 @@ func keepEnd(text string, n int) string {
 }
 
 // value looks a name up for conditions and references.
+// looker gives the values a condition compares with.
+func (r *Runner) looker(c *Chain, f *Frame) func(string) string {
+	return func(name string) string { return r.value(c, f, name) }
+}
+
 func (r *Runner) value(c *Chain, f *Frame, name string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -660,16 +665,17 @@ func (r *Runner) talk(ctx context.Context, c *Chain, s *Step, f *Frame, label st
 		chat.turns++
 		chat.size += agent.Units(prompt) + agent.Units(reply.Text)
 		problem := ""
+		look := r.looker(c, f)
 		switch {
-		case s.Expect != nil && s.Expect.Name == s.Name && !s.Expect.holds(reply.Text):
-			problem = s.Expect.reminder()
+		case s.Expect != nil && s.Expect.Name == s.Name && !s.Expect.holds(reply.Text, look):
+			problem = s.Expect.reminder(reply.Text, look)
 		case reply.Partial:
 			problem = "Your reply was cut off. Send the complete reply again, shorter if needed."
 		default:
 			return reply.Text, nil
 		}
 		if try++; try > s.Tries {
-			if s.Expect == nil || s.Expect.holds(reply.Text) {
+			if s.Expect == nil || s.Expect.holds(reply.Text, look) {
 				return reply.Text, nil // only cut off: better than nothing
 			}
 			return "", fmt.Errorf("%w: %s It was: %s", ErrExpect, problem, agent.Clip(reply.Text, 300))
