@@ -774,7 +774,7 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 		return "", errors.New("@digest is not available in this run")
 	}
 	var inputs []digest.Input
-	off := 0 // the first line of a line range, less one
+	base, off := "", 0 // the file of a line range and its first line, less one
 	names, err := a.Work.Files(ctx, pattern)
 	if err != nil && rangeArg.MatchString(pattern) {
 		// One file in a line range: "PATH FROM-TO".
@@ -783,7 +783,7 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 			return "", lerr
 		}
 		inputs = append(inputs, digest.Input{Name: fmt.Sprintf("%s lines %d-%d", p, from, to), Text: strings.Join(lines[from-1:to], "\n")})
-		names, err, off = nil, nil, from-1
+		names, err, base, off = nil, nil, p, from-1
 	}
 	if err != nil {
 		return "", err
@@ -859,7 +859,7 @@ func (a *Agent) digest(ctx context.Context, pattern, question string) (string, e
 	}
 	answer, err := job.Run(ctx, inputs)
 	if tl := (*digest.TooLarge)(nil); errors.As(err, &tl) {
-		return "", tooLarge(pattern, inputs, off, tl)
+		return "", tooLarge(pattern, inputs, base, off, tl)
 	}
 	if err != nil {
 		return "", err
@@ -967,7 +967,7 @@ func Clip(s string, n int) string {
 
 // tooLarge turns the part limit of a digest into advice the model can act
 // on: it cannot raise the limit, but it can digest a file in line ranges.
-func tooLarge(pattern string, inputs []digest.Input, off int, tl *digest.TooLarge) error {
+func tooLarge(pattern string, inputs []digest.Input, base string, off int, tl *digest.TooLarge) error {
 	if len(inputs) != 1 {
 		return fmt.Errorf("%s is too large for one @digest (%d parts, the limit is %d): digest fewer files at a time (a narrower glob or one file)", pattern, tl.Parts, tl.Limit)
 	}
@@ -975,8 +975,8 @@ func tooLarge(pattern string, inputs []digest.Input, off int, tl *digest.TooLarg
 	// A range that fits, with room for uneven lines.
 	step := max(n*tl.Limit/tl.Parts*8/10, 1)
 	name := inputs[0].Name
-	if off > 0 || strings.Contains(name, " lines ") {
-		name = rangeArg.FindStringSubmatch(pattern)[1]
+	if base != "" {
+		name = base
 	}
 	if step >= n {
 		return fmt.Errorf("%s is too large for one @digest (%d parts, the limit is %d) and its lines are too long to split; @search it for what you need", name, tl.Parts, tl.Limit)

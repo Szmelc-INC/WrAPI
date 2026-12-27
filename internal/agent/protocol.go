@@ -88,6 +88,8 @@ func parse(reply string) (actions []Action, cut bool) {
 	return actions, cut
 }
 
+var lineRange = regexp.MustCompile(`^\d+-\d*$`)
+
 func parseAction(block []string) (Action, bool) {
 	for len(block) > 0 && strings.TrimSpace(block[0]) == "" {
 		block = block[1:]
@@ -119,9 +121,17 @@ func parseAction(block []string) (Action, bool) {
 		case a.Tool == "digest" && a.Body == "":
 			// "@digest PATH QUESTION" on one line.
 			if p, q, ok := strings.Cut(strings.TrimSpace(m[2]), " "); ok {
-				a.Arg, a.Body = strings.Trim(p, "\"'`"), strings.TrimSpace(q)
+				p = strings.Trim(p, "\"'`")
+				// "@digest PATH 1-2000 QUESTION": the range belongs to the path.
+				if r, rest, ok := strings.Cut(strings.TrimSpace(q), " "); ok && lineRange.MatchString(r) {
+					p, q = p+" "+r, rest
+				}
+				a.Arg, a.Body = p, strings.TrimSpace(q)
 			}
 		}
+	} else if a.Tool == "search" && strings.TrimSpace(a.Arg) == "" {
+		// Models often put the pattern on the next line.
+		a.Arg = firstLine(strings.Join(block[1:], "\n"))
 	}
 	return a, true
 }

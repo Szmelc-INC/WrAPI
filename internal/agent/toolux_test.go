@@ -37,11 +37,11 @@ func TestToolUX(t *testing.T) {
 		}
 	}
 	_, err := w.Do(ctx, Action{Tool: "read", Arg: "NOPE.md FROM-1-2"})
-	if err == nil || strings.Contains(err.Error(), "statat") || !strings.Contains(err.Error(), "NOPE.md: no such file") || !strings.Contains(err.Error(), "@read PATH 120-180") {
+	if err == nil || strings.Contains(err.Error(), "statat") || !strings.Contains(err.Error(), "NOPE.md: no such file") || !strings.Contains(err.Error(), "@list") {
 		t.Errorf("missing file: %v", err)
 	}
-	if _, err := w.Do(ctx, Action{Tool: "read", Arg: "NOPE.md"}); err == nil || !strings.Contains(err.Error(), "@list") {
-		t.Errorf("missing file without range: %v", err)
+	if _, err := w.Do(ctx, Action{Tool: "read", Arg: "NOPE.md first"}); err == nil || !strings.Contains(err.Error(), "@read PATH 120-180") {
+		t.Errorf("missing file, no range: %v", err)
 	}
 
 	got, err := w.Do(ctx, Action{Tool: "search", Body: "\nindented\n"})
@@ -65,6 +65,11 @@ func TestToolUX(t *testing.T) {
 	if err := edit("zzz"); err == nil || !strings.Contains(err.Error(), "@read RESULTS.md and copy") {
 		t.Errorf("plain miss: %v", err)
 	}
+	// Edit 1 adds two lines above; the miss of edit 2 still points at the file on disk.
+	_, err = w.Do(ctx, Action{Tool: "edit", Arg: "RESULTS.md", Body: editOld + "\nl1\n" + editMid + "\nl1\na\nb\n" + editNew + "\n" + editOld + "\n  indented x\n" + editMid + "\nnew\n" + editNew})
+	if err == nil || !strings.Contains(err.Error(), "edit 2:") || !strings.Contains(err.Error(), "@read RESULTS.md 6-6") {
+		t.Errorf("miss after an earlier edit: %v", err)
+	}
 	if b, _ := os.ReadFile(filepath.Join(w.Dir, "RESULTS.md")); string(b) != text {
 		t.Errorf("a failed edit changed the file: %q", b)
 	}
@@ -72,21 +77,32 @@ func TestToolUX(t *testing.T) {
 
 func TestDigestTooLarge(t *testing.T) {
 	in := []digest.Input{{Name: "big.html", Text: strings.Repeat("x\n", 999) + "x"}}
-	err := tooLarge("big.html", in, 0, &digest.TooLarge{Parts: 400, Limit: 300})
+	err := tooLarge("big.html", in, "", 0, &digest.TooLarge{Parts: 400, Limit: 300})
 	if !strings.Contains(err.Error(), "@digest big.html 1-600, then 601-1000") {
 		t.Errorf("one file: %v", err)
 	}
 	in[0].Name = "big.html lines 1001-2000"
-	err = tooLarge("big.html 1001-2000", in, 1000, &digest.TooLarge{Parts: 400, Limit: 300})
+	err = tooLarge("big.html 1001-2000", in, "big.html", 1000, &digest.TooLarge{Parts: 400, Limit: 300})
 	if !strings.Contains(err.Error(), "@digest big.html 1001-1600, then 1601-2000") {
 		t.Errorf("a range: %v", err)
 	}
-	err = tooLarge("docs/*", append(in, in[0]), 0, &digest.TooLarge{Parts: 400, Limit: 300})
+	err = tooLarge("docs/*", append(in, in[0]), "", 0, &digest.TooLarge{Parts: 400, Limit: 300})
 	if !strings.Contains(err.Error(), "fewer files") {
 		t.Errorf("several files: %v", err)
 	}
-	err = tooLarge("one.min.js", []digest.Input{{Name: "one.min.js", Text: "x"}}, 0, &digest.TooLarge{Parts: 400, Limit: 300})
+	err = tooLarge("one.min.js", []digest.Input{{Name: "one.min.js", Text: "x"}}, "", 0, &digest.TooLarge{Parts: 400, Limit: 300})
 	if !strings.Contains(err.Error(), "@search") {
 		t.Errorf("one long line: %v", err)
+	}
+}
+
+func TestParseToolUX(t *testing.T) {
+	acts, _ := parse("```text\n@search\nindented x\n```")
+	if len(acts) != 1 || acts[0].Tool != "search" || acts[0].Arg != "indented x" {
+		t.Errorf("search with the pattern on the next line: %+v", acts)
+	}
+	acts, _ = parse("```text\n@digest big.html 1-2000 what is it about?\n```")
+	if len(acts) != 1 || acts[0].Arg != "big.html 1-2000" || acts[0].Body != "what is it about?" {
+		t.Errorf("digest with a range on one line: %+v", acts)
 	}
 }

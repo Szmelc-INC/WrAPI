@@ -212,7 +212,9 @@ func (w *Workspace) load(p string) (string, error) {
 func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []string, from, to int, err error) {
 	from = 1
 	p, err = w.resolve(arg)
+	ranged := false
 	if m := rangeArg.FindStringSubmatch(arg); m != nil && (err != nil || !exists(filepath.Join(w.Dir, p))) {
+		ranged = true
 		p, err = w.resolve(m[1])
 		from, _ = strconv.Atoi(m[2])
 		to, _ = strconv.Atoi(m[4])
@@ -226,7 +228,7 @@ func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []st
 	text, err := w.loadText(ctx, p)
 	if errors.Is(err, fs.ErrNotExist) {
 		hint := "@list a directory to see its files"
-		if strings.ContainsAny(strings.TrimSpace(arg), " \t") {
+		if !ranged && strings.ContainsAny(strings.TrimSpace(arg), " \t") {
 			hint = "a line range is two numbers: @read PATH 120-180"
 		}
 		return "", nil, 0, 0, fmt.Errorf("%s: no such file (%s)", filepath.ToSlash(p), hint)
@@ -508,6 +510,7 @@ func (w *Workspace) edit(arg, body string) (string, error) {
 	if crlf {
 		text = strings.ReplaceAll(text, "\r\n", "\n")
 	}
+	orig := text // what is on disk: hints point there, not into earlier edits
 	for i, r := range edits {
 		// Whole lines only: "a" must not match inside "bar".
 		src := "\n" + text
@@ -518,7 +521,7 @@ func (w *Workspace) edit(arg, body string) (string, error) {
 		switch n := strings.Count(src, old); n {
 		case 1:
 		case 0:
-			return "", fmt.Errorf("edit %d: the old lines are not in the file (nothing was changed); %s", i+1, missHint(p, text, r.old))
+			return "", fmt.Errorf("edit %d: the old lines are not in the file (nothing was changed); %s", i+1, missHint(p, orig, r.old))
 		default:
 			return "", fmt.Errorf("edit %d: the old lines occur %d times (nothing was changed); include more lines around them", i+1, n)
 		}
