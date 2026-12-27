@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"wrapi/internal/agent"
 	"wrapi/internal/client"
 	"wrapi/internal/digest"
 	"wrapi/internal/files"
@@ -28,8 +29,6 @@ const (
 	digestPatience = 15 * time.Minute
 	// digestMaxParts guards against sending a whole disk by mistake.
 	digestMaxParts = 200
-	// defaultPromptLimit is assumed for sites that do not say.
-	defaultPromptLimit = 8000
 	// summarize is the question when none is given.
 	summarize = "Summarize this: the main points, decisions, figures and open questions."
 )
@@ -140,18 +139,15 @@ func (x *cli) fanOut(ctx context.Context, spec, target string, extra map[string]
 	if err != nil {
 		return nil, err
 	}
-	limits := map[string]int{}
+	var used []client.Driver
 	for _, d := range all {
-		limits[d.ID] = d.MaxPrompt
-	}
-	limit := 0
-	for _, id := range append(slices.Clone(ids), last...) {
-		if n := limits[id]; n > 0 && (limit == 0 || n < limit) {
-			limit = n
+		if slices.Contains(ids, d.ID) || slices.Contains(last, d.ID) {
+			used = append(used, d)
 		}
 	}
+	limit := client.PromptLimit(used)
 	if limit == 0 {
-		limit = defaultPromptLimit
+		limit = agent.DefaultMaxPrompt
 	}
 	ask := func(ctx context.Context, worker int, prompt string) (string, error) {
 		backoff, waited := client.FirstBackoff, time.Duration(0)

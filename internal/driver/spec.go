@@ -101,7 +101,20 @@ type APISpec struct {
 	// "gpu quiet" while the quiet gate ($XDG_RUNTIME_DIR/gpu-gate.json) is
 	// closed, and nothing goes out.
 	GPU bool `json:"gpu,omitempty"`
+	// ContextTokens is the context window the API serves the model with, in
+	// tokens (0: unknown). followup.max_chars and max_context come from it
+	// unless the spec sets them, and a conversation that no longer fits is
+	// refused: Ollama would cut its beginning off without a word.
+	ContextTokens int `json:"context_tokens,omitempty"`
 }
+
+// charsPerToken is a careful estimate: English has about 4 characters a
+// token, code and other languages about 3.
+const charsPerToken = 3
+
+// WindowChars is about how many characters the context window holds
+// (0: unknown).
+func (a *APISpec) WindowChars() int { return a.ContextTokens * charsPerToken }
 
 // TTSCaptures are the ways a read-aloud button's audio can be caught.
 var TTSCaptures = []string{"response", "mediasource"}

@@ -8,6 +8,7 @@
     "home": "https://ollama.com",
     "model": "qwen3.8:27b",
     "concurrency": 1,
-    "gpu": true
+    "gpu": true,
+    "context_tokens": 65536
   }
 }

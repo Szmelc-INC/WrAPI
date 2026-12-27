@@ -200,3 +200,67 @@ func TestOpenAIHops(t *testing.T) {
 		t.Errorf("loopback hop header %q, want szmelc-router,wrapi", got)
 	}
 }
+
+func TestOpenAIContext(t *testing.T) {
+	srv := newOpenAIServer(t, whole(strings.Repeat("a", 100)))
+	e := newTestEngine(t)
+	// 200 tokens: about 600 characters, 300 a message.
+	s := openaiSession(t, e, "ctx", driver.APISpec{Kind: "openai", URL: srv.URL, Model: "m-1", ContextTokens: 200})
+	ask := func(mode string, n int) error {
+		_, err := e.Ask(context.Background(), s, mode, strings.Repeat("x", n), 10*time.Second, nil)
+		return err
+	}
+	err := ask(Fresh, 301)
+	if !errors.Is(err, ErrTooLong) || !strings.Contains(err.Error(), "m-1 takes 300") || !strings.Contains(err.Error(), "api.context_tokens (now 200)") {
+		t.Errorf("a long message: %v", err)
+	}
+	if len(srv.payloads) != 0 {
+		t.Error("a message too long went out")
+	}
+	if err := ask(Fresh, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := ask(Followup, 201); !errors.Is(err, ErrChatFull) {
+		t.Errorf("past the window: %v", err)
+	}
+	if err := ask(Followup, 200); err != nil {
+		t.Errorf("a full window: %v", err)
+	}
+	if err := ask(Fresh, 300); err != nil {
+		t.Errorf("a new conversation: %v", err)
+	}
+}
+
+func TestOpenAITooLong(t *testing.T) {
+	status, msg := 0, ""
+	srv := newOpenAIServer(t, func(w http.ResponseWriter, p map[string]any) {
+		if status == 0 {
+			whole("ok")(w, p)
+			return
+		}
+		w.WriteHeader(status)
+		fmt.Fprintf(w, `{"error":{"message":%q}}`, msg)
+	})
+	e := newTestEngine(t)
+	s := openaiSession(t, e, "long", driver.APISpec{Kind: "openai", URL: srv.URL, Model: "m"})
+	ask := func(mode string) error {
+		_, err := e.Ask(context.Background(), s, mode, "hi", 10*time.Second, nil)
+		return err
+	}
+	status, msg = 400, "This model's maximum context length is 8192 tokens"
+	if err := ask(Fresh); !errors.Is(err, ErrTooLong) || !strings.Contains(err.Error(), "api.context_tokens") {
+		t.Errorf("fresh: %v", err)
+	}
+	msg = "unknown field"
+	if err := ask(Fresh); err == nil || errors.Is(err, ErrTooLong) {
+		t.Errorf("another bad request: %v", err)
+	}
+	status = 0
+	if err := ask(Fresh); err != nil {
+		t.Fatal(err)
+	}
+	status, msg = 413, "Request too large"
+	if err := ask(Followup); !errors.Is(err, ErrChatFull) {
+		t.Errorf("followup: %v", err)
+	}
+}

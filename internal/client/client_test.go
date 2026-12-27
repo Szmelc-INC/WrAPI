@@ -289,3 +289,21 @@ func TestPickRouter(t *testing.T) {
 		t.Error("a run on router/fast may open router/smart")
 	}
 }
+
+func TestPromptLimit(t *testing.T) {
+	for _, c := range []struct {
+		takes []int
+		want  int
+	}{
+		{nil, 0}, {[]int{0, 0}, 0}, {[]int{98304}, 98304}, {[]int{98304, 60000}, 60000},
+		{[]int{98304, 0}, 8000}, {[]int{0, 3000}, 3000},
+	} {
+		var ds []Driver
+		for _, n := range c.takes {
+			ds = append(ds, Driver{MaxPrompt: n})
+		}
+		if got := PromptLimit(ds); got != c.want {
+			t.Errorf("%v: %d, want %d", c.takes, got, c.want)
+		}
+	}
+}

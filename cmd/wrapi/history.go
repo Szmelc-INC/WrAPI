@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"wrapi/internal/client"
 	"wrapi/internal/history"
 	"wrapi/internal/memory"
 	"wrapi/internal/profile"
@@ -490,12 +491,7 @@ func (x *cli) carryOver(ctx context.Context, id, spec string, prompt string) (st
 	if err != nil {
 		return "", err
 	}
-	limit := 0
-	for _, d := range drivers {
-		if d.MaxPrompt > 0 && (limit == 0 || d.MaxPrompt < limit) {
-			limit = d.MaxPrompt
-		}
-	}
+	limit := client.PromptLimit(drivers)
 	if limit == 0 {
 		limit = 12000
 	}

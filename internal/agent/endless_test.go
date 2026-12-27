@@ -268,3 +268,12 @@ func TestRenewalBeforeTheChatOverflows(t *testing.T) {
 		t.Errorf("no turn limit by default: %d", l)
 	}
 }
+
+func TestTaskAboveTheAssumedLimit(t *testing.T) {
+	for limit, want := range map[int]string{0: "api.context_tokens", 8000: "what the site takes"} {
+		a := &Agent{Model: &flaky{}, Work: workspace(t), MaxPrompt: limit}
+		if _, err := a.Run(context.Background(), strings.Repeat("x", 9000)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("limit %d: %v", limit, err)
+		}
+	}
+}

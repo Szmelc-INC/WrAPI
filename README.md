@@ -1446,7 +1446,7 @@ browser, and it answers in about a second. `api.kind` is the wire protocol:
 | kind | protocol | fields |
 |---|---|---|
 | `jimmy` | chatjimmy.ai: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block | `url`, `model`, `system_prompt`, `top_k`, `headers`, `concurrency` |
-| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `no_stream`, `layer`, `gpu` |
+| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `no_stream`, `layer`, `gpu`, `context_tokens` |
 
 ```json
 {"id": "groq-api", "label": "Groq API",
@@ -1470,6 +1470,17 @@ The contract of an `openai` driver:
   login, 5xx a site that is down (500/502/504 tried again three times, 503
   not); health, cool-downs, lists and `pool` treat them as for any site.
   `params` adds fields to every request (`temperature`, `max_tokens`, …).
+- **Context**: `context_tokens` is the context window the model is served
+  with. From it follow, at 3 characters a token, `followup.max_chars` (half
+  the window) and `max_context` (three quarters), unless the driver sets
+  them. A longer message is refused (413) with a hint, a conversation past
+  the window with 422 `chat_full`, instead of being cut silently; so is what
+  the API itself refuses for its length. Without it agents, chains and
+  `digest` assume 8000 characters a message, also for a list of drivers in
+  which one does not say. The bundled `ollama-*` drivers
+  say 65536: serve them with at least that (`OLLAMA_CONTEXT_LENGTH=65536` for
+  `ollama serve`, or `num_ctx` in a Modelfile), or put a copy with your number
+  in the `drivers` directory.
 - **Loops**: `layer` names the Szmelc routing layer behind `url`
   (`szmelc-router`): a request that already went through it is refused (508)
   before anything goes out, and the driver is not listed to that layer.
