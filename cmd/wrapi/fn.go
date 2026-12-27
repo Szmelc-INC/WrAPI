@@ -201,9 +201,9 @@ func (x *cli) fnTest(l *functions.Library, name string, argv []string, dir strin
 		f.Timeout = timeout
 	}
 	// Arguments: one JSON object, or key=value / key: value words.
-	text := strings.Join(argv, "\n")
-	if len(argv) == 1 && strings.HasPrefix(strings.TrimSpace(argv[0]), "{") {
-		text = argv[0]
+	text, err := f.ArgsText(argv)
+	if err != nil {
+		return err
 	}
 	args, err := functions.ParseArgs(text)
 	if err != nil {

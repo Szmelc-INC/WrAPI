@@ -246,7 +246,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	if err != nil {
 		return nil, nil, err
 	}
-	var ids []string // stays empty when the choice is open
+	var ids []string    // stays empty when the choice is open
 	continuing := false // a conversation that has begun, on its site
 	if !req.ephemeral {
 		old, err := s.eng.Find(req.session)
