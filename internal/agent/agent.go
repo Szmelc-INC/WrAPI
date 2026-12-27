@@ -171,6 +171,9 @@ const (
 	// sites that do not say, about 40k tokens: well inside what web chats
 	// keep in mind, before their answers get worse.
 	DefaultChatChars = 160000
+	// DefaultMaxPrompt is the longest message, in UTF-16 units, assumed for
+	// sites that do not say.
+	DefaultMaxPrompt = 8000
 	// DefaultDepth limits helpers of helpers.
 	DefaultDepth = 3
 	// helperSteps is the step limit of a helper.
@@ -205,8 +208,9 @@ func (a *Agent) Run(ctx context.Context, task string) (string, error) {
 // Resume goes on with a task from a saved state, in a new conversation that
 // gets a hand-over; a state without steps starts the task.
 func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
-	if a.MaxPrompt < 1 {
-		a.MaxPrompt = 8000
+	assumed := a.MaxPrompt < 1
+	if assumed {
+		a.MaxPrompt = DefaultMaxPrompt
 	}
 	if a.MaxDepth == 0 {
 		a.MaxDepth = DefaultDepth
@@ -215,6 +219,9 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 	a.fresh()
 	room := a.room()
 	if room < 0 {
+		if assumed {
+			return "", fmt.Errorf("the task is too long: %d characters above the %d a message is assumed to take, because the driver states no limit (put the task in a file and name it, or set api.context_tokens or followup.max_chars in the driver)", -room, a.MaxPrompt)
+		}
 		return "", fmt.Errorf("the task is too long: %d characters above what the site takes in one message (put it in a file and name it)", -room)
 	}
 	var prompt string

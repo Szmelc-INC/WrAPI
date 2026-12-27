@@ -198,12 +198,23 @@ func (m *Conversation) SetRun(id string) { m.Run = id }
 func (m *Conversation) Session() string { return m.session }
 
 // MaxPrompt is the longest message all drivers take (0: unknown).
-func (m *Conversation) MaxPrompt() int {
-	n := 0
-	for _, d := range m.drivers {
-		if d.MaxPrompt > 0 && (n == 0 || d.MaxPrompt < n) {
+func (m *Conversation) MaxPrompt() int { return PromptLimit(m.drivers) }
+
+// PromptLimit is the longest message all of the drivers take (0: none of
+// them says). One that does not say is not trusted with more than
+// agent.DefaultMaxPrompt, however much the others take.
+func PromptLimit(drivers []Driver) int {
+	n, unknown := 0, false
+	for _, d := range drivers {
+		switch {
+		case d.MaxPrompt <= 0:
+			unknown = true
+		case n == 0 || d.MaxPrompt < n:
 			n = d.MaxPrompt
 		}
+	}
+	if unknown {
+		n = min(n, agent.DefaultMaxPrompt)
 	}
 	return n
 }

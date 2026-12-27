@@ -195,7 +195,7 @@ func tooLongHint(spec *driver.Spec) string {
 	if spec.API.ContextTokens > 0 {
 		field = fmt.Sprintf("api.context_tokens (now %d)", spec.API.ContextTokens)
 	}
-	return fmt.Sprintf("send a long input in parts with `wrapi digest`, or, if the model is served with a larger context, raise %s in the driver file %s.json", field, spec.ID)
+	return fmt.Sprintf("send a long input in parts with `wrapi digest`, or, if the model is served with a larger context, raise %s in a copy of the driver in the drivers directory (~/.config/wrapi/drivers/%s.json)", field, spec.ID)
 }
 
 // refused reports whether an answer reads as a refusal, when the engine

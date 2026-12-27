@@ -159,7 +159,7 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 			if len(msgs) > 1 {
 				return "", false, fmt.Errorf("%s: %w (HTTP %d: %s); start a new conversation", spec.Label, ErrChatFull, resp.StatusCode, msg)
 			}
-			return "", false, fmt.Errorf("%s: %w (HTTP %d: %s); send a long input in parts with `wrapi digest`, or set api.context_tokens in the driver file %s.json to what the model takes",
+			return "", false, fmt.Errorf("%s: %w (HTTP %d: %s); send a long input in parts with `wrapi digest`, or set api.context_tokens to what the model takes in a copy of the driver in the drivers directory (~/.config/wrapi/drivers/%s.json)",
 				spec.Label, ErrTooLong, resp.StatusCode, msg, spec.ID)
 		case resp.StatusCode == http.StatusTooManyRequests:
 			return "", false, fmt.Errorf("%s: %w (HTTP 429: %s)", spec.Label, ErrLimit, msg)

@@ -1476,7 +1476,8 @@ The contract of an `openai` driver:
   them. A longer message is refused (413) with a hint, a conversation past
   the window with 422 `chat_full`, instead of being cut silently; so is what
   the API itself refuses for its length. Without it agents, chains and
-  `digest` assume 8000 characters a message. The bundled `ollama-*` drivers
+  `digest` assume 8000 characters a message, also for a list of drivers in
+  which one does not say. The bundled `ollama-*` drivers
   say 65536: serve them with at least that (`OLLAMA_CONTEXT_LENGTH=65536` for
   `ollama serve`, or `num_ctx` in a Modelfile), or put a copy with your number
   in the `drivers` directory.
