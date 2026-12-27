@@ -527,8 +527,10 @@ wrapi chain check my-chain
 ```
 
 Bundled: `draft`, `critique`, `refine`, `plan`, `research`, `summarize`,
-`translate`, `verify`, `council`, `debate`, `build`, `solve` (until its plan
-in `.wrapi/solve/plan.md` is done), and the endless `evolve`, `ideas`, `watch`.
+`translate`, `verify` (the errata only), `fact-check` (the text corrected,
+with its errata: `research+fact-check` gives a checked report), `council`,
+`debate`, `build`, `solve` (until its plan in `.wrapi/solve/plan.md` is done),
+and the endless `evolve`, `ideas`, `watch`.
 
 Your own go to `~/.config/wrapi/chains/NAME.md` (`WRAPI_CHAINS_DIR` adds
 directories), those of a project to `.wrapi/chains/` in it; `run FILE.md` works
