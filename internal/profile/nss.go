@@ -9,6 +9,7 @@ import (
 	"crypto/pbkdf2"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
@@ -119,7 +120,12 @@ func nssUnwrap(der, globalSalt []byte, primary string) ([]byte, error) {
 	if err := unmarshal(der, &w); err != nil {
 		return nil, err
 	}
+	// NSS picks the hash by the length of the salt: newer versions write 48
+	// bytes when a primary password is set.
 	h := sha1.New()
+	if len(globalSalt) == sha512.Size384 {
+		h = sha512.New384()
+	}
 	h.Write(globalSalt)
 	h.Write([]byte(primary))
 	pw := h.Sum(nil)
