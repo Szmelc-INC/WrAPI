@@ -566,6 +566,9 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		if act.Tool == "run" || act.Tool == "test" {
+			a.unchecked = false // whatever came of it, the model sees it
+		}
 		head := strings.TrimSpace("@" + act.Tool + " " + Clip(act.Arg, 200))
 		if err != nil {
 			text = "FAILED: " + err.Error()
@@ -586,11 +589,8 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 			failed = true
 			break
 		}
-		switch {
-		case edits[act.Tool]:
+		if edits[act.Tool] {
 			a.unchecked = true
-		case act.Tool == "run" || act.Tool == "test":
-			a.unchecked = false
 		}
 	}
 	if len(results) == 0 {

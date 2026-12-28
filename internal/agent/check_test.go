@@ -63,6 +63,10 @@ func TestCheckAfterEdits(t *testing.T) {
 	if strings.Contains(p[1], auto) {
 		t.Errorf("%q", p[1])
 	}
+	p = run(good, false, reply("@write f\nbad")+"\n"+reply("@test"), reply("@list"))
+	if strings.Contains(p[1], auto) || !strings.Contains(p[1], "RESULT @test FAILED") || strings.Contains(p[2], auto) {
+		t.Errorf("%q", p[1:])
+	}
 	// A failed action comes first; the check follows with the next reply.
 	p = run(good, false, reply("@write f\nbad")+"\n"+reply("@read nope"), reply("@list"))
 	if strings.Contains(p[1], auto) || !strings.Contains(p[2], auto+" FAILED") {
