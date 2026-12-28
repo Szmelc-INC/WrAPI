@@ -215,7 +215,8 @@ model; put a quicker one in `.wrapi/check.sh`, or turn this off with `-no-check`
 text it reads, so:
 
 - files are confined to the directory; `..` and symlinks do not lead out.
-  `.git` and files that usually hold secrets (`.env`, keys, …) are off limits;
+  `.git` and files that usually hold secrets (`.env`, keys, …) are off limits.
+  `@list` and `@read` also take absolute paths in a `-ro DIR`, read-only;
 - commands run in bubblewrap: no network, no home directory, no environment
   variables, only the directory is writable (`.git` read-only), with a time
   limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off;
