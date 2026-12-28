@@ -185,6 +185,7 @@ model does not follow the protocol.
 | `@patch` | a unified diff of one or more files, all of it or nothing; a hunk goes where its old lines are (wrong line numbers and counts do not matter), an error names the hunk that does not fit; it creates files but does not delete or rename them |
 | `@undo` | take back the last `@write`, `@edit` or `@patch`, again for the one before; not what commands changed |
 | `@run` | shell commands in the sandbox |
+| `@test` | the project's check in the sandbox: `.wrapi/check.sh`, else `make check` or `make test`, `go vet` and `go test`, `cargo test`, `npm test` or `pytest`, whichever the directory has |
 | `@plan` | the model's checklist (`- [ ] step`), kept by the harness |
 | `@note` | a note to itself: findings, decisions, what is left |
 | `@ask [SITE]` | a plain question to another AI, without the protocol: a second opinion, research |
@@ -203,6 +204,12 @@ An action is a fenced block: `@tool argument` on the first line, the raw body
 below. There is no JSON to escape, which such models often get wrong;
 only code fences inside a body are written as `@@@`.
 Messages stay below each site's limit and long results are shortened.
+
+**Checks run by themselves.** After every reply that changed files without
+running anything, the agent runs the project's check (`@test`, at most a minute)
+and sends the result back at once. One that cannot work in the sandbox (missing
+programs or packages, no network, too slow) runs once and is then left to the
+model; put a quicker one in `.wrapi/check.sh`, or turn this off with `-no-check`.
 
 **Limits on what it can do.** The model is a web AI and may act on hostile
 text it reads, so:

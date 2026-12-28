@@ -36,6 +36,7 @@ func TestUndo(t *testing.T) {
 	do("edit", "a", "<<<<\ntwo\n====\nthree\n>>>>", "")
 	do("patch", "", "--- a/a\n+++ b/a\n@@ -1 +1 @@\n-three\n+four\n--- /dev/null\n+++ b/x/y/b\n@@ -0,0 +1 @@\n+b", "")
 	do("edit", "a", "<<<<\nnope\n====\nx\n>>>>", "not in the file") // no checkpoint
+	do("undo", "a", "", "takes no argument")
 	if out := do("undo", "", "", ""); !strings.Contains(out, "x/y/b (removed") || !strings.Contains(out, "2 earlier") {
 		t.Errorf("%q", out)
 	}

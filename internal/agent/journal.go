@@ -33,6 +33,7 @@ type Record struct {
 	Patience  time.Duration  `json:"patience"` // 0: no limit
 	ReadOnly  bool           `json:"read_only,omitempty"`
 	NoRun     bool           `json:"no_run,omitempty"`
+	NoCheck   bool           `json:"no_check,omitempty"` // no automatic @test
 	Net       bool           `json:"net,omitempty"`
 	RO        []string       `json:"ro,omitempty"`
 	Runner    []string       `json:"runner,omitempty"`    // runs the commands instead of bubblewrap

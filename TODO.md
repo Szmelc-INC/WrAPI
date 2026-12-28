@@ -165,9 +165,10 @@ file, like a chain.
 - [x] `@patch`: unified diffs, applied with context matching and a clear
       error naming the hunk that does not fit.
 - [x] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
-- [ ] `@diff` and `@status` (read-only git), `@test` (the project's check,
-      `.wrapi/check.sh` or detected from the project).
-- [ ] A check after each round of edits, its failure sent back at once.
+- [ ] `@diff` and `@status` (read-only git).
+- [x] `@test` (the project's check, `.wrapi/check.sh` or detected from the
+      project).
+- [x] A check after each round of edits, its failure sent back at once.
 - [ ] Roles `coder`, `reviewer`, `tester` used by the `build` chain.
 
 ## Backlog
