@@ -161,7 +161,7 @@ type Store struct {
 	// which can name the endpoint.
 	MeaningOff string
 	MeaningErr error
-	NoSQL    bool // leaves the SQLite catalog out even where sqlite3 is
+	NoSQL      bool // leaves the SQLite catalog out even where sqlite3 is
 
 	sql      string // the sqlite3 command; "" when it is not installed
 	noFTS    bool   // the sqlite3 there has no FTS5
