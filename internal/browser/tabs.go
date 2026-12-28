@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,67 @@ var profileOps = []Op{
 			}
 			_, err := env.Profiles.Use(a.Str("name"))
 			return env.Engine.BrowserState(), err
+		}},
+	{Area: "profiles", Verb: "copy", About: "copy a profile with all its logins; one in use closes its browser for a moment", Args: []Arg{arg("name", "string!", "name"), arg("to", "string!", "name of the copy")},
+		run: func(_ context.Context, env *Env, a Args) (any, error) {
+			dir, err := env.Profiles.Path(a.Str("name"))
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", engine.ErrNotFound, err)
+			}
+			var p string
+			err = env.Engine.WhileClosed(dir, func() (err error) { p, err = env.Profiles.Copy(a.Str("name"), a.Str("to")); return err })
+			return map[string]any{"copied": a.Str("name"), "to": a.Str("to"), "path": p}, err
+		}},
+	{Area: "profiles", Verb: "export", About: "write a profile with all its logins to a .zip (or .tar.gz); as secret as your passwords", Danger: true,
+		Args: []Arg{arg("name", "string!", "name"), arg("file", "path!", "the archive to write"), arg("cache", "boolean", "with the caches that rebuild themselves"), arg("force", "boolean", "replace the file")},
+		run: func(_ context.Context, env *Env, a Args) (any, error) {
+			dir, err := env.Profiles.Path(a.Str("name"))
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", engine.ErrNotFound, err)
+			}
+			file := a.Str("file")
+			if err := env.Engine.WhileClosed(dir, func() error { return profile.ExportFile(dir, file, a.Bool("cache"), a.Bool("force")) }); err != nil {
+				return nil, err
+			}
+			in, err := os.Stat(file)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"exported": a.Str("name"), "file": file, "size_bytes": in.Size()}, nil
+		}},
+	{Area: "profiles", Verb: "import", About: "make a profile from an export, or from a profile of another browser: its directory, or a .zip or .tar.gz of it",
+		Args: []Arg{arg("name", "string!", "name of the new profile"), arg("source", "file!", "archive or directory, e.g. ~/.config/chromium or ~/.mozilla/firefox"), arg("from_profile", "string", `which profile of the browser (default "Default")`),
+			arg("only", "string", "kinds, comma-separated: "+strings.Join(profile.AllKinds, ", ")), arg("domains", "string", "only the cookies and passwords of these sites, comma-separated"), arg("cache", "boolean", "with the caches"), arg("force", "boolean", "replace the profile of that name; it is kept as a backup"), arg("use", "boolean", "switch to it")},
+		run: func(_ context.Context, env *Env, a Args) (any, error) {
+			kinds, err := profile.ParseKinds(a.Str("only"), a.Bool("cache"))
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrArgs, err)
+			}
+			o := profile.BrowserImport{Src: a.Str("source"), FromProfile: a.Str("from_profile"), Kinds: kinds, Force: a.Bool("force")}
+			for _, d := range strings.Split(a.Str("domains"), ",") {
+				if d = strings.TrimSpace(d); d != "" {
+					o.Domains = append(o.Domains, d)
+				}
+			}
+			t, _, err := env.Profiles.ImportAny(a.Str("name"), o)
+			if err != nil || !a.Bool("use") {
+				return t, err
+			}
+			if err := env.Switch(a.Str("name")); err != nil {
+				return t, err
+			}
+			_, err = env.Profiles.Use(a.Str("name"))
+			return t, err
+		}},
+	{Area: "profiles", Verb: "clean", About: "drop the caches that rebuild themselves; logins stay", Args: []Arg{arg("name", "string!", "name")},
+		run: func(_ context.Context, env *Env, a Args) (any, error) {
+			dir, err := env.Profiles.Path(a.Str("name"))
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", engine.ErrNotFound, err)
+			}
+			var freed int64
+			err = env.Engine.WhileClosed(dir, func() (err error) { freed, err = profile.Clean(dir); return err })
+			return map[string]any{"cleaned": a.Str("name"), "freed_bytes": freed}, err
 		}},
 	{Area: "profiles", Verb: "rename", About: "rename a profile that is not in use", Args: []Arg{arg("name", "string!", "name"), arg("to", "string!", "new name")},
 		run: func(_ context.Context, env *Env, a Args) (any, error) {
@@ -188,7 +250,10 @@ func onTab(fn func(ctx context.Context, env *Env, p pw.Page, a Args) (any, error
 				v   any
 				err error
 			}
-			// A page may answer never; the caller's patience ends sooner.
+			// A page may answer never; the caller's patience ends sooner, and so
+			// may the browser.
+			ctx, cancel := env.Engine.WhileOpen(ctx)
+			defer cancel()
 			done := make(chan result, 1)
 			go func() {
 				v, err := fn(ctx, env, p, a)
@@ -199,7 +264,7 @@ func onTab(fn func(ctx context.Context, env *Env, p pw.Page, a Args) (any, error
 				out = r.v
 				return r.err
 			case <-ctx.Done():
-				return ctx.Err()
+				return context.Cause(ctx)
 			}
 		})
 		return out, err

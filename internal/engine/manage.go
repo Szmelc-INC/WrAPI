@@ -18,6 +18,9 @@ import (
 // has neither extensions nor chrome:// pages.
 var ErrNoManage = errors.New("not possible: the browser runs headless or without extensions (use the mode virtual)")
 
+// ErrClosed means that the browser closed or crashed under a call.
+var ErrClosed = errors.New("the browser closed; it starts again with the next request")
+
 // ErrScript marks JavaScript that failed on its page.
 var ErrScript = errors.New("the script failed")
 
@@ -38,7 +41,7 @@ func await[T any](ctx context.Context, stop func(), fn func() (T, error)) (T, er
 	case <-ctx.Done():
 		stop()
 		var zero T
-		return zero, ctx.Err()
+		return zero, context.Cause(ctx)
 	}
 }
 
@@ -66,9 +69,28 @@ func (e *Engine) UseBrowser(ctx context.Context, fn func(bctx pw.BrowserContext)
 	return fn(bctx)
 }
 
+// WhileOpen ends ctx when the running browser does: some calls would wait for
+// its answer forever, and nobody could start it again meanwhile.
+func (e *Engine) WhileOpen(ctx context.Context) (context.Context, context.CancelFunc) {
+	e.mu.Lock()
+	gone := e.gone
+	e.mu.Unlock()
+	ctx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-gone:
+			cancel(ErrClosed)
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { cancel(nil) }
+}
+
 // WithPage opens a page at url, runs fn on it and closes it.
 func (e *Engine) WithPage(ctx context.Context, url string, fn func(page pw.Page) error) error {
 	return e.UseBrowser(ctx, func(bctx pw.BrowserContext) error {
+		ctx, cancel := e.WhileOpen(ctx)
+		defer cancel()
 		page, err := e.newPage(bctx)
 		if err != nil {
 			return err

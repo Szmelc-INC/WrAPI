@@ -2,6 +2,7 @@
 /data/
 *.png
 *.html
+!/internal/engine/companion/*.html
 /.claude/
 /FREE-AGENTS.md
 /FREE-CLOUD.md

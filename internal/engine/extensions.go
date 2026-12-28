@@ -140,8 +140,9 @@ func (e *Engine) prepareExtensions() ([]string, error) {
 	return x.enabled(), nil
 }
 
-// loadExtensions loads what the command line did not: Google's own builds of
-// Chrome ignore --load-extension. The caller holds life for writing.
+// loadExtensions loads the extensions over DevTools and not by the command
+// line: Google's own builds of Chrome ignore --load-extension, and what came
+// that way cannot be uninstalled. The caller holds life for writing.
 func (e *Engine) loadExtensions(bctx pw.BrowserContext, dirs []string) error {
 	b := bctx.Browser()
 	if b == nil {
@@ -208,6 +209,8 @@ func (e *Engine) BrowserCDP(ctx context.Context, method string, params map[strin
 		if params == nil {
 			params = map[string]any{}
 		}
+		ctx, cancel := e.WhileOpen(ctx)
+		defer cancel()
 		out, err = await(ctx, func() {}, func() (any, error) { return cdp.Send(method, params) })
 		return err
 	})

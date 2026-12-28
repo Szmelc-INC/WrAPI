@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -167,9 +166,13 @@ type Engine struct {
 	placeMu    sync.Mutex // serializes window placement, guards windowMode
 	windowMode string
 
+	gone      chan struct{} // closed when the running browser is
 	cdp       pw.CDPSession // to the browser itself; nil when it cannot be managed
 	unmanaged string        // why not
 	extMu     sync.Mutex    // serializes changes of the extensions
+
+	keepMu sync.Mutex // guards kept and the file of the session cookies
+	kept   string     // profile and content of that file as last written
 
 	quit chan struct{} // closed by Close
 }
@@ -273,6 +276,7 @@ func Start(cfg Config) (*Engine, error) {
 	if cfg.IdleTab > 0 {
 		go e.reapTabs(cfg.IdleTab)
 	}
+	go e.rememberLoop()
 	return e, nil
 }
 
@@ -283,10 +287,14 @@ func (e *Engine) Drivers() *driver.Registry { return e.drivers }
 // writing (or is the constructor).
 func (e *Engine) launch() error {
 	e.mu.Lock()
-	dir := e.dir
+	dir, ran := e.dir, e.gone != nil
 	e.mu.Unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	// After a crash its processes may take a moment to go.
+	for i := 0; i < 50 && ran && profile.InUse(dir); i++ {
+		time.Sleep(100 * time.Millisecond)
 	}
 	if profile.InUse(dir) {
 		return fmt.Errorf("%s: %w", dir, profile.ErrInUse)
@@ -320,7 +328,7 @@ func (e *Engine) launch() error {
 		if extensions, err = e.prepareExtensions(); err != nil {
 			return fmt.Errorf("extensions: %w", err)
 		}
-		args = append(args, "--enable-unsafe-extension-debugging", "--load-extension="+strings.Join(extensions, ","))
+		args = append(args, "--enable-unsafe-extension-debugging")
 		drop = append(drop, "--disable-extensions")
 	}
 	opts := pw.BrowserTypeLaunchPersistentContextOptions{
@@ -365,7 +373,8 @@ func (e *Engine) launch() error {
 	e.mu.Lock()
 	old := e.display
 	e.ctx, e.alive, e.stopped, e.display = ctx, true, false, d
-	e.cdp, e.unmanaged = nil, ""
+	gone := make(chan struct{})
+	e.gone, e.cdp, e.unmanaged = gone, nil, ""
 	e.mu.Unlock()
 	old.stop()
 	if extensions != nil {
@@ -378,6 +387,7 @@ func (e *Engine) launch() error {
 		}
 	}
 	ctx.OnClose(func(pw.BrowserContext) {
+		close(gone)
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		if e.ctx == ctx && e.alive {
@@ -385,6 +395,7 @@ func (e *Engine) launch() error {
 			log.Printf("browser closed; it restarts with the next request")
 		}
 	})
+	e.recall(ctx, dir)
 	if on == onDesktop {
 		e.placeMu.Lock()
 		e.placeWindow()
@@ -395,6 +406,7 @@ func (e *Engine) launch() error {
 
 // closeBrowser ends Chromium, letting it flush its databases.
 func (e *Engine) closeBrowser() {
+	e.remember()
 	e.mu.Lock()
 	ctx, d := e.ctx, e.display
 	open := e.alive

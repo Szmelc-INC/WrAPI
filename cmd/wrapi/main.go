@@ -55,7 +55,7 @@ const (
 var (
 	windowModes   = []string{"virtual", "workspace", "mini", "visible"}
 	shells        = []string{"bash", "zsh", "fish"}
-	profileVerbs  = []string{"list", "current", "use", "new", "link", "rename", "rm", "export", "import", "clean", "path"}
+	profileVerbs  = []string{"list", "current", "use", "new", "link", "copy", "rename", "rm", "export", "import", "clean", "path"}
 	browserVerbs  = append([]string{"status", "start", "stop", "restart"}, browser.Areas()...)
 	driverExample = []string{"google-ai", "meta-ai"}
 )
@@ -84,7 +84,7 @@ func commands() []command {
 		{gSessions, "rm", "ID", "delete a conversation", rmCmd, nil, false},
 		{gSessions, "history", "[VERB] …", "every exchange, kept on disk: list | show ID | search REGEX | export ID | fork ID[#N] | rewind ID [K] | rm ID | prune | stats | path", historyCmd, historyVerbs, false},
 
-		{gProfiles, "profile", "VERB …", "manage browser profiles (see `wrapi profile --help`)", profileCmd, profileVerbs, false},
+		{gProfiles, "profile", "VERB …", "everything the browser remembers (logins, solved checks, caches), in profiles to switch, copy, export and import; also `wrapi cache` (see `wrapi profile --help`)", profileCmd, profileVerbs, false},
 
 		{gBrowser, "drivers", "[VERB]", "list site drivers (* marks the default); --rank: as `auto` would try them, and why; catalog | show ID: every site, live and planned, categorized and summarized", driversCmd, []string{"catalog", "show", "--rank", "--routes", "--json"}, false},
 		{gBrowser, "login", "DRIVER", "open a site's login page and wait for the login", loginCmd, driverExample, false},
@@ -124,7 +124,7 @@ func commands() []command {
 }
 
 // aliases keep older spellings working.
-var aliases = map[string]string{"reset": "clear", "ls": "sessions", "profiles": "profile"}
+var aliases = map[string]string{"reset": "clear", "ls": "sessions", "profiles": "profile", "cache": "profile"}
 
 // cli is one invocation of a command.
 type cli struct {
@@ -160,6 +160,9 @@ func main() {
 	if name == "help" {
 		if len(args) > 0 {
 			name, args = args[0], []string{"--help"}
+			if a, ok := aliases[name]; ok {
+				name = a
+			}
 		} else {
 			usage()
 			return

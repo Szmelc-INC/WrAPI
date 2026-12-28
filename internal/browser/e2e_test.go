@@ -13,6 +13,7 @@ import (
 
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
+	"wrapi/internal/profile"
 )
 
 const learnPage = `<!doctype html><meta charset=utf-8><title>Chat</title><nav id=side></nav><main><div id=log></div></main>
@@ -37,12 +38,26 @@ func TestManage(t *testing.T) {
 	}))
 	defer site.Close()
 	dir := t.TempDir()
-	e, err := engine.Start(engine.Config{Profile: "a", ProfileDir: filepath.Join(dir, "profile"), WindowMode: engine.ModeVirtual})
+	store, err := profile.Open(filepath.Join(dir, "profiles"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := store.Create("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.Start(engine.Config{Profile: "a", ProfileDir: home, WindowMode: engine.ModeVirtual})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	env := &Env{Engine: e}
+	env := &Env{Engine: e, Profiles: store, Switch: func(name string) error {
+		p, err := store.Path(name)
+		if err != nil {
+			return err
+		}
+		return e.SwitchProfile(name, p)
+	}}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
 	do := func(cmd string, args map[string]any) string {
@@ -125,6 +140,12 @@ func TestManage(t *testing.T) {
 		t.Errorf("learning a chat: %v", err)
 	}
 
+	do("cookies set", map[string]any{"domain": "plain.test", "name": "plain", "value": "1", "insecure": true})
+	do("cookies set", map[string]any{"domain": "host.test", "name": "__Host-sid", "value": "1", "http_only": true})
+	do("cookies set", map[string]any{"domain": ".below.test", "name": "below", "value": "1"})
+	do("cookies set", map[string]any{"domain": "gone.test", "name": "gone", "value": "1"})
+	do("cookies rm", map[string]any{"domain": "gone.test", "yes": true})
+
 	// A new start brings back what was installed, as it was.
 	if err := e.StopBrowser(); err != nil {
 		t.Fatal(err)
@@ -140,6 +161,37 @@ func TestManage(t *testing.T) {
 	has(do("tabs eval", map[string]any{"tab": "p.html", "js": "async () => (await chrome.storage.local.get('k')).k"}), "kept")
 	has(do("tabs eval", map[string]any{"tab": "p.html", "js": "navigator.webdriver"}), "false")
 	has(do("bookmarks list", nil), "example.org")
+	// Logins in session cookies too, whatever kind they are.
+	for want, c := range map[string]string{`"name":"plain"`: "plain.test", `"name":"__Host-sid"`: "host.test", `"name":"below"`: ".below.test"} {
+		has(do("cookies list", map[string]any{"domain": strings.TrimPrefix(c, ".")}), want)
+	}
+	has(do("cookies list", map[string]any{"domain": "host.test"}), `"domain":"host.test"`)
+	if c := do("cookies list", map[string]any{"domain": "gone.test"}); c != "[]" {
+		t.Errorf("a deleted cookie came back: %s", c)
+	}
+	// A crash: nobody closes the browser, only what was kept is left.
+	e.Remember()
+	start := time.Now()
+	if _, err := e.BrowserCDP(ctx, "Browser.crash", nil); err == nil || time.Since(start) > 10*time.Second {
+		t.Errorf("a call into a crash: %v after %s", err, time.Since(start))
+	}
+	has(do("cookies list", map[string]any{"domain": "plain.test"}), `"name":"plain"`)
+
+	// Copy, export and import of the profile that is in use, and switching.
+	do("profiles copy", map[string]any{"name": "a", "to": "b"})
+	arc := filepath.Join(dir, "a.zip")
+	do("profiles export", map[string]any{"name": "a", "file": arc, "yes": true})
+	do("profiles import", map[string]any{"name": "c", "source": arc})
+	for _, p := range []string{"b", "c", "a"} {
+		do("profiles use", map[string]any{"name": p})
+		has(do("profiles current", nil), `"profile":"`+p+`"`)
+		has(do("cookies list", map[string]any{"domain": "plain.test"}), `"name":"plain"`)
+		has(do("passwords list", nil), "example.org")
+		has(do("bookmarks list", nil), "example.org")
+		if p != "a" { // what happens in one stays out of the others
+			do("cookies rm", map[string]any{"domain": "plain.test", "yes": true})
+		}
+	}
 	do("ext rm", map[string]any{"ext": "demo"})
 	if l := do("ext list", nil); l != "[]" {
 		t.Errorf("after rm: %s", l)

@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
@@ -49,7 +50,8 @@ func sqlExec(t *testing.T, db, script string) {
 
 const cookieSchema = `CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
 CREATE TABLE cookies(creation_utc INTEGER NOT NULL DEFAULT 0, host_key TEXT NOT NULL, name TEXT NOT NULL,
-  value TEXT NOT NULL DEFAULT '', encrypted_value BLOB NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '/', %s
+  value TEXT NOT NULL DEFAULT '', encrypted_value BLOB NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '/',
+  expires_utc INTEGER NOT NULL DEFAULT 13500000000000000, has_expires INTEGER NOT NULL DEFAULT 1, is_persistent INTEGER NOT NULL DEFAULT 1, %s
   UNIQUE(host_key, name, path));
 `
 
@@ -292,5 +294,38 @@ func TestExportBrowser(t *testing.T) {
 	}
 	if out.Account != "me@example.com" {
 		t.Errorf("account %q", out.Account)
+	}
+}
+
+// Somebody zips the directory of another browser: it is read like the
+// directory, whatever it is wrapped in.
+func TestImportZippedBrowser(t *testing.T) {
+	userData, _ := browserFixture(t)
+	sqlExec(t, filepath.Join(userData, "Default", "Cookies"), "UPDATE cookies SET is_persistent=0, has_expires=0, expires_utc=0 WHERE host_key='.example.com';")
+	s := newStore(t)
+	for name, root := range map[string]string{"whole": filepath.Dir(userData), "inside": userData, "profile": filepath.Join(userData, "Default")} {
+		file := filepath.Join(t.TempDir(), "browser.zip")
+		f, err := os.Create(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zip.NewWriter(f)
+		if err := z.AddFS(os.DirFS(root)); err != nil {
+			t.Fatal(err)
+		}
+		z.Close()
+		f.Close()
+		tr, own, err := s.ImportAny(name, BrowserImport{Src: file, Keyring: fakeKeyring{"thorium": "keyring-pw"}, KeyringApp: "thorium"})
+		if err != nil || own {
+			t.Fatalf("%s: own %v, %v", name, own, err)
+		}
+		if tr.Cookies != 4 || tr.Passwords != 2 || tr.Recrypted != 3 {
+			t.Errorf("%s: %+v", name, tr)
+		}
+		grepTree(t, tr.Target, "stranger")
+		// A login in a session cookie survives Chromium's next start.
+		if n, err := sqlRows(filepath.Join(tr.Target, "Default", "Cookies"), "SELECT count(*) FROM cookies WHERE is_persistent=0 OR expires_utc < 13000000000000000"); err != nil || n[0][0] != "0" {
+			t.Errorf("%s: session cookies left: %v %v", name, n, err)
+		}
 	}
 }

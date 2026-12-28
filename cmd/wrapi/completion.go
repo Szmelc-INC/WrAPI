@@ -10,7 +10,7 @@ import (
 )
 
 // profileNameVerbs take an existing profile name as their next argument.
-var profileNameVerbs = []string{"use", "rename", "rm", "export", "clean", "path"}
+var profileNameVerbs = []string{"use", "copy", "rename", "rm", "export", "clean", "path"}
 
 func completionCmd(x *cli) error {
 	if err := x.parse(); err != nil {

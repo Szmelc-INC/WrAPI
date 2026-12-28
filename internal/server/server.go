@@ -1037,7 +1037,7 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, engine.ErrLoop):
 		status, code = http.StatusLoopDetected, "loop"
-	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrUnavailable), errors.Is(err, engine.ErrGPUQuiet):
+	case errors.Is(err, engine.ErrStopped), errors.Is(err, engine.ErrClosed), errors.Is(err, engine.ErrUnavailable), errors.Is(err, engine.ErrGPUQuiet):
 		status = http.StatusServiceUnavailable
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, engine.ErrNoAnswer), errors.Is(err, pw.ErrTimeout):
 		status = http.StatusGatewayTimeout

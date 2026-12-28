@@ -2,10 +2,12 @@ package profile
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -43,14 +45,26 @@ func fill(t *testing.T, dir string) {
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
+// bring imports an archive and returns the name of the backup.
+func bring(s *Store, name, src string, cache, force bool) (string, error) {
+	t, _, err := s.ImportAny(name, BrowserImport{Src: src, Kinds: map[string]bool{KindCache: cache}, Force: force})
+	return t.Backup, err
+}
+
 func TestExportImportRoundTrip(t *testing.T) {
+	for _, ext := range []string{".tar.gz", ".zip"} {
+		t.Run(ext, func(t *testing.T) { roundTrip(t, ext) })
+	}
+}
+
+func roundTrip(t *testing.T, ext string) {
 	s := newStore(t)
 	dir, err := s.Create("a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	fill(t, dir)
-	arc := filepath.Join(t.TempDir(), "a.tar.gz")
+	arc := filepath.Join(t.TempDir(), "a"+ext)
 	if err := ExportFile(dir, arc, false, false); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +74,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	if fi, _ := os.Stat(arc); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("archive mode %v", fi.Mode())
 	}
-	if _, err := s.Import("b", arc, false, false); err != nil {
+	if _, err := bring(s, "b", arc, false, false); err != nil {
 		t.Fatal(err)
 	}
 	b := filepath.Join(s.Root, "b")
@@ -75,20 +89,35 @@ func TestExportImportRoundTrip(t *testing.T) {
 			t.Fatalf("%s should not be exported", p)
 		}
 	}
-	// With cache, from a directory.
-	if _, err := s.Import("c", dir, true, false); err != nil {
+	if left, _ := filepath.Glob(filepath.Join(b, "wrapi-*")); len(left) > 0 {
+		t.Fatalf("the mark of the archive stayed: %v", left)
+	}
+	// With cache.
+	full := filepath.Join(t.TempDir(), "full"+ext)
+	if err := ExportFile(dir, full, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bring(s, "c", full, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(filepath.Join(s.Root, "c", "Default", "Cache", "x")) {
 		t.Fatal("cache was not kept")
 	}
 	// Replacing keeps a backup.
-	if _, err := s.Import("b", arc, false, false); err == nil {
+	if _, err := bring(s, "b", arc, false, false); err == nil {
 		t.Fatal("import replaced a profile without force")
 	}
-	bak, err := s.Import("b", arc, false, true)
+	bak, err := bring(s, "b", arc, false, true)
 	if err != nil || !exists(filepath.Join(s.Root, bak, "Local State")) {
 		t.Fatalf("backup %q: %v", bak, err)
+	}
+	// A copy has the logins and leaves the original alone.
+	c, err := s.Copy("a", "copy")
+	if err != nil || !exists(filepath.Join(c, "Default", "Cookies")) || exists(filepath.Join(c, "Default", "Cache")) || !exists(filepath.Join(dir, "Default", "Cookies")) {
+		t.Fatalf("copy %q: %v", c, err)
+	}
+	if _, err := s.Copy("a", "b"); err == nil {
+		t.Fatal("a copy replaced a profile")
 	}
 }
 
@@ -140,11 +169,43 @@ func TestExtractRejectsHostileArchives(t *testing.T) {
 	}
 }
 
+func TestExtractRejectsHostileZips(t *testing.T) {
+	pack := func(name string, mode fs.FileMode, size int) []byte {
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		h := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		h.SetMode(mode)
+		w, err := z.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(make([]byte, size))
+		z.Close()
+		return b.Bytes()
+	}
+	for name, b := range map[string][]byte{
+		"parent": pack("../evil", 0o600, 1), "nested": pack("a/../../evil", 0o600, 1), "absolute": pack("/tmp/evil", 0o600, 1),
+		"windows": pack(`..\evil`, 0o600, 1), "symlink": pack("l", 0o777|fs.ModeSymlink, 1), "bomb": pack("b", 0o600, 1<<20), "garbage": []byte("PK\x03\x04"),
+	} {
+		root := t.TempDir()
+		dst := filepath.Join(root, "in")
+		if err := os.Mkdir(dst, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractZip(bytes.NewReader(b), int64(len(b)), dst, true, 1024); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+		if exists(filepath.Join(root, "evil")) {
+			t.Errorf("%s escaped", name)
+		}
+	}
+}
+
 func TestImportRejectsNonProfile(t *testing.T) {
 	s := newStore(t)
 	src := t.TempDir()
 	write(t, filepath.Join(src, "photo.jpg"), "x")
-	if _, err := s.Import("x", src, false, false); err == nil {
+	if _, err := bring(s, "x", src, false, false); err == nil {
 		t.Fatal("accepted")
 	}
 	if l, _ := s.List(); len(l) != 0 {
