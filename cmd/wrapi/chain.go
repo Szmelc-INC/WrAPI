@@ -530,7 +530,7 @@ func (x *cli) chainStart(ctx context.Context, j *chain.Journal, rec chain.Record
 		defer r.Work.Close()
 		r.Work.RO = rec.RO
 		r.Functions = functionLibrary(rec.Dir)
-		box := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Timeout: 5 * time.Minute}
+		box := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Timeout: 5 * time.Minute, NoCache: sandboxCacheOff()}
 		if err := box.Check(ctx); err != nil {
 			fmt.Fprintf(os.Stderr, "wrapi: %v; steps cannot run commands\n", err)
 		} else {

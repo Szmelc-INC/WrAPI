@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -95,7 +96,8 @@ var cacheEnv = [][2]string{
 // CacheDir is the cache directory of the commands run in dir: one per
 // directory, so that what one workspace's commands leave there reaches no
 // other workspace, and it lasts from one command, and one run, to the next.
-// It lives outside the directory and is not part of the work.
+// It lives outside the directory and is not part of the work. Each call marks
+// the cache as used, which keeps pruneCaches away from it.
 func CacheDir(dir string) (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
@@ -111,7 +113,68 @@ func CacheDir(dir string) (string, error) {
 	if err := os.MkdirAll(p, 0o700); err != nil {
 		return "", err
 	}
+	// Writes deeper down do not change the time of the directory itself.
+	now := time.Now()
+	if err := os.Chtimes(p, now, now); err != nil {
+		return "", err
+	}
 	return p, nil
+}
+
+const (
+	// cacheKeep is how long the cache of a directory outlives its last command.
+	cacheKeep = 30 * 24 * time.Hour
+	// pruned begins the names of caches on their way out. One that is still
+	// there belongs to a process that ended too early: the next one removes it.
+	pruned = ".pruned-"
+)
+
+// pruneOnce prunes once per process, beside the command that asked for it:
+// removing a big cache takes a while.
+var pruneOnce sync.Once
+
+// pruneCaches removes the caches in base that no command has used since
+// before. It is housekeeping: what cannot be removed stays.
+func pruneCaches(base string, before time.Time) {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		info, err := e.Info() // of the entry itself, not of a symlink's target
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		p := filepath.Join(base, e.Name())
+		if !strings.HasPrefix(e.Name(), pruned) {
+			if !info.ModTime().Before(before) {
+				continue
+			}
+			// Out of the way first: a command that starts now gets a new,
+			// empty cache instead of one that vanishes under it.
+			to := filepath.Join(base, pruned+e.Name())
+			if os.Rename(p, to) != nil {
+				continue
+			}
+			p = to
+		}
+		removeTree(p)
+	}
+}
+
+// removeTree removes a directory, read-only directories in it included.
+func removeTree(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
+	}
+	// WalkDir follows no symlinks, and calls this before it reads a directory.
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	os.RemoveAll(dir)
 }
 
 func (s *Sandbox) args(dir string, readOnly, net bool, mask []string, cache string) []string {
@@ -227,6 +290,7 @@ func (s *Sandbox) exec(ctx context.Context, dir string, readOnly bool, mask []st
 			if cache, err = CacheDir(s.place(dir)); err != nil {
 				return "", 0, fmt.Errorf("cache directory: %w", err)
 			}
+			pruneOnce.Do(func() { go pruneCaches(filepath.Dir(cache), time.Now().Add(-cacheKeep)) })
 		}
 		a = s.args(dir, readOnly, j.net && s.Net, mask, cache)
 	}
