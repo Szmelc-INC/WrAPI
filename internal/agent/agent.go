@@ -196,7 +196,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @write, @edit, @patch, @undo, @run, @test, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @status, @diff, @write, @edit, @patch, @undo, @run, @test, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -550,7 +550,7 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 	// Reads of one reply share the message that carries the results.
 	reads := 0
 	for _, act := range actions {
-		if act.Tool == "read" || act.Tool == "map" {
+		if act.Tool == "read" || act.Tool == "map" || act.Tool == "diff" {
 			reads++
 		}
 	}
@@ -630,6 +630,8 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 	case "map":
 		text, _, err := a.Work.Map(ctx, act.Arg, min(a.page, mapUnits))
 		return text, err
+	case "diff":
+		return a.Work.Diff(ctx, act.Arg, min(a.page, mapUnits))
 	case "patch":
 		text, paths, err := a.Work.Patch(act.Arg, act.Body)
 		a.touch(paths...)
