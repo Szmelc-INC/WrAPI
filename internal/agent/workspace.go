@@ -187,10 +187,14 @@ func policy(base, p string) error {
 func (w *Workspace) reader(arg string) (root *os.Root, p, name string, done func(), err error) {
 	done = func() {}
 	if dir, rel, ok := w.roPath(arg); ok {
-		if err := policy(dir, rel); err != nil {
+		base := dir // a -ro dir may itself be a symlink
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			base = real
+		}
+		if err := policy(base, rel); err != nil {
 			return nil, "", "", done, err
 		}
-		r, err := os.OpenRoot(dir)
+		r, err := os.OpenRoot(base)
 		if err != nil {
 			return nil, "", "", done, err
 		}
