@@ -108,6 +108,7 @@ func (a *Action) fill(name string, in map[string]any) (argMap, error) {
 			args[k] = v
 		}
 	}
+	functions.Scalars(decl, args)
 	if err := functions.CheckArgs(name, decl, args); err != nil {
 		return argMap{}, fmt.Errorf("%w: %w", ErrArgs, err)
 	}

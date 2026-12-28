@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"wrapi/internal/driver"
 )
 
 // Store is a directory of wrappers, one NAME.json each.
@@ -158,4 +160,17 @@ func (s *Spec) Masked() *Spec {
 		c.Actions[n] = &b
 	}
 	return &c
+}
+
+// Drivers are the drivers of all wrappers of that type.
+func (s Store) Drivers() (out []*driver.Spec) {
+	specs, _ := s.Load()
+	for _, w := range specs {
+		if w.Is(TypeDriver) {
+			if d, err := w.DriverSpec(); err == nil {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }

@@ -156,8 +156,11 @@ const DefaultTTSPrompt = "Repeat the text between the markers exactly, word for 
 
 // Spec is one complete site driver.
 type Spec struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	// Wrapped marks the driver of a wrapper (package wrapper), which may come
+	// and go while the server runs.
+	Wrapped bool   `json:"-"`
+	ID      string `json:"id"`
+	Label   string `json:"label"`
 
 	// API, when set, replaces the browser: the fields that describe a web
 	// page (start, followup selectors, the scripts) are not used.

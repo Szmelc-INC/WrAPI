@@ -75,6 +75,9 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi drivers`    | list site drivers; `--rank` shows them as `auto` would try them now, and why, see [The best site](#the-best-site-auto) |
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
 | `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
+| `wrapi browser AREA VERB` | manage it: extensions, bookmarks, history, passwords, cookies, cache, accounts, profiles, settings, tabs, DevTools, see [Managing the browser](#managing-the-browser) |
+| `wrapi ext …`      | the same as `wrapi browser ext`: `search`, `add ID\|ZIP\|CRX\|DIR`, `list`, `update`, `enable`, `disable`, `rm` |
+| `wrapi add SOURCE`, `wrapi x ID …`, `wrapi wrap …` | wrap any site, API, program or script into the local API, and call it, see [Wrappers](#wrappers) |
 | `wrapi window [MODE]` | show or change where the browser lives: `virtual` \| `workspace` \| `mini` \| `visible` |
 | `wrapi cloud [VERB]` | free cloud, compute and hosting: `providers`, `show ID`, `tunnel [PORT]`, see [Cloud](#cloud) |
 | `wrapi daemon [VERB]` | background service: `start`, `stop`, `restart`, `status`, `logs`, `enable`, `disable`, `is-active`, `install`, `uninstall` (most also work without `daemon`) |
@@ -507,6 +510,7 @@ same parts are on the command line.
 | files of a project | `wrapi_fs_list`, `wrapi_fs_read`, `wrapi_fs_search`; `wrapi_fs_write` with `--write` | — |
 | shell | `wrapi_shell_run` with `--write`: in the sandbox of `wrapi agent` | — |
 | functions | `wrapi_fn_list`; `wrapi_fn_run` with `--write` | `wrapi fn list`, `wrapi fn test NAME ARGS` |
+| wrappers | `wrapi_wrap_list`; `wrapi_wrap_run` with `--write` | `wrapi wrap list`, `wrapi x ID ARGS` |
 | chains | `wrapi_chain_*` | `wrapi chain …` |
 
 The tools of a project directory are there when the MCP server is started
@@ -1246,6 +1250,143 @@ target that turns out to be a WRAPI server answering without a token (another
 port, a LAN address) is refused too. Account-based
 deploys (static sites, containers) come next.
 
+## Wrappers
+
+A wrapper makes anything callable a part of the local API: a site, a request,
+a program, a script, JavaScript on a page. One command, live at once:
+
+```sh
+wrapi add https://chat.example.com                 # a chat site: one more AI
+wrapi add https://api.example.com/v1 --key-env KEY # an OpenAI-compatible API
+wrapi add shop https://example.com/openapi.json    # one action per operation
+wrapi add video -- yt-dlp -J '{url}'               # a program; {url} is an argument
+wrapi add report.py --arg 'day (string): which day' # a script
+wrapi add title https://example.com --js '() => document.title'
+wrapi add find --var q=cats --result 'items[*].title' 'curl "https://example.com/api?q=cats"'
+
+wrapi x video https://youtu.be/…                   # call it
+curl -X POST 127.0.0.1:8787/v1/w/video -d '{"url": "https://youtu.be/…"}'
+```
+
+**Types** (`--type`, several with commas) say where a wrapper shows up. They
+mix freely, and every action can be called whatever the types are:
+
+| Type | Becomes |
+|------|---------|
+| `driver` | one more AI: `--driver ID` for `ask`, `say`, agents, chains and lists, `"model": "wrapi/ID"` for OpenAI clients. Any action with a text argument (`prompt`, or the first one) can answer: `wrapi add mybot --type driver -- ./bot '{prompt}'`. An argument `messages (array)` gets the whole conversation; without it, earlier messages are put before the prompt |
+| `cloud` | one more entry of `wrapi cloud` |
+| `custom`, or any word of your own | something to call, in its own terms |
+
+**Sources.** Without `--type`, WRAPI finds out what a URL is:
+
+- *A chat site.* WRAPI finds the composer, sends two short messages whose
+  answers it knows, sees where they show up, writes a [driver](#drivers-adding-any-siteai)
+  and keeps it only when a third question is answered through it (a quarter to
+  one minute). It does not log in, accept terms or solve captchas; log in first
+  (`wrapi browser accounts login URL`, `wrapi window visible`) where a site asks
+  for it. Sites it cannot read take a hand-written driver.
+- *An OpenAI-compatible API*: `--model` (default: its first) and `--key-env`.
+- *An OpenAPI 3 or Swagger 2 document* (JSON; a URL or a file).
+- *Any other page*: an action that returns its title, text and links, or what
+  `--js` returns. The page opens in WRAPI's browser, logged in as it is.
+- *A curl command*, as "Copy as cURL" of DevTools gives it (`-` or `--curl -`
+  reads stdin). `{name}` in it is an argument; `--var name=value` makes one of a
+  value that is in it, with the value as the default. `--browser` drops the
+  pasted cookies and sends those of WRAPI's browser. `wrapi browser dev network
+  TAB --reload` lists the requests of a page as such commands.
+- *A program* after `--`, or *a script* (sh, python, js, lua, ruby, perl, awk):
+  arguments also come as a JSON object on stdin and as `ARG_<NAME>`.
+
+`--arg "name (type, required): what it is"` declares or describes an argument,
+`--result` picks a part of a JSON result, `--action NAME` adds another action to
+a wrapper that is there (`wrapi x ID/ACTION`), `--force` replaces, `--dry` only
+shows. Output that is JSON stays JSON.
+
+**The file.** A wrapper is `~/.config/wrapi/wrappers/ID.json`; edits count with
+the next request, and a broken file is reported by `wrapi wrap list` and left
+out. An action has exactly one of `http`, `exec` and `page`:
+
+```jsonc
+{
+  "id": "shop", "types": ["custom", "cloud"], "about": "…",
+  "actions": {
+    "find": {
+      "args": [{"name": "q", "type": "string", "required": true}, {"name": "n", "type": "integer", "default": 10}],
+      "http": {"url": "https://example.com/api?q={q}&n={n}", "headers": {"Authorization": "Bearer ${SHOP_KEY}"}, "browser": false},
+      "result": "items[*].title", "timeout_s": 30
+    },
+    "stock": {"exec": {"lang": "python", "code": "…"}},           // or "argv": ["prog", "{x}"]
+    "price": {"page": {"url": "https://example.com/{id}", "wait": ".price", "js": "a => document.querySelector('.price').innerText"}}
+  },
+  "answers": "find",   // the action behind type driver (default: main, or the only one)
+  "driver": {}         // or a whole driver spec
+}
+```
+
+- **Arguments never become code**: they are escaped in URLs, stay values in
+  JSON, stay on one line in headers and are single words for a program.
+  `${NAME}` is filled in from the server's environment before they are put in.
+- **Programs run with your rights, outside the sandbox** (functions run in it).
+  Adding and removing wrappers therefore needs the [admin key](#the-admin-key);
+  calling one does not.
+- An id cannot be that of a driver that is there. Files are readable by you
+  only, and keys in headers are not shown; `${NAME}` keeps them out altogether.
+
+## Managing the browser
+
+`wrapi browser AREA VERB` manages the Chromium that WRAPI runs, live. Every
+command is `POST /v1/browser/AREA/VERB` as well, with the arguments as JSON.
+`wrapi browser help AREA` explains them; `GET /v1/browser/ops` lists them.
+
+| Area | Verbs |
+|------|-------|
+| `ext` (also `wrapi ext`) | `list`, `search WORDS` (Chrome Web Store), `add SOURCE`, `update`, `enable`, `disable`, `rm`, `open` (its options as a tab) |
+| `bookmarks` | `list`, `tree`, `add URL TITLE FOLDER`, `edit`, `rm`, `export`, `import` (the HTML file of every browser) |
+| `history` | `list WORDS DAYS`, `top`, `closed`, `add`, `rm`, `clear` |
+| `passwords` | `list`, `show SITE`, `add SITE USER -`, `rm`, `import`, `export` (CSV of browsers and password managers) |
+| `cookies` | `list`, `get`, `set`, `rm`, `clear`, `export`, `import` (cookies.txt, or JSON) |
+| `cache` | `size`, `clear` (logins stay), `site DOMAIN` (everything it stored) |
+| `accounts` | `list`, `login URL`, `logout SITE` |
+| `profiles` | `list`, `current`, `new`, `use`, `rename`, `rm`; for export and import see [Profiles](#profiles-and-cache) |
+| `settings` | `list WORDS`, `get`, `set`: Chromium's own settings |
+| `tabs` | `list`, `open`, `close`, `goto`, `reload`, `front`, `read`, `html`, `eval`, `click`, `type`, `shot`, `pdf` |
+| `dev` | `console`, `network`, `cdp` (raw DevTools protocol), `chrome` (any `chrome.*` API), `page` (JavaScript on `chrome://` pages), `fetch`, `version` |
+
+```sh
+wrapi ext search ublock                    # then: wrapi ext add ID
+wrapi ext add ./my-extension.zip           # or a .crx, a directory, an address
+printf %s "$PW" | wrapi browser passwords add example.org me -
+wrapi browser tabs open example.org        # prints the tab's id, t3
+wrapi browser tabs shot t3 -o page.png
+wrapi browser dev network t3 --reload match=api
+wrapi browser dev chrome readingList.query '[{}]'
+```
+
+- Values go in order or as `name=value`; `-` reads one from stdin, `-o FILE`
+  writes the result to a file, `--json` prints JSON.
+- What cannot be undone or shows secrets asks for `--yes` (`"yes": true`).
+- **Extensions** are kept in the profile (`wrapi-extensions/`) and loaded with
+  every start; their data stays. A package of the store is taken only with a
+  valid signature of its publisher for that id. Local ones get an id from their
+  `key` or name. Manifest V2 no longer runs in Chromium. An extension sees what
+  its permissions allow, the AI sites included: install what you trust. One that
+  changes pages (dark mode, ad blockers) can confuse a driver.
+- WRAPI loads a small extension of its own, which gives it `chrome.bookmarks`,
+  `chrome.history` and so on. It touches no page. `extensions: "off"`
+  (`serve -extensions off`) runs without any; then, and in headless mode, only
+  tabs, cookies and profiles can be managed (HTTP 501 for the rest).
+- MCP clients get the wrappers (`wrapi_wrap_list`, with `--write`
+  `wrapi_wrap_run`) but not this: they read web pages, which must not get at
+  your passwords.
+
+### The admin key
+
+These commands, and adding or removing wrappers, need the key in
+`~/.local/state/wrapi/admin.key` as the header `X-Wrapi-Admin`. The server makes
+the file, only you can read it, and `wrapi` sends it by itself to a server on
+this machine (elsewhere: `WRAPI_ADMIN_KEY`). A sandboxed agent with network access or
+the other end of a tunnel does not have it.
+
 ## Profiles and cache
 
 A profile is a Chromium user-data directory: cookies, logins (WhatsApp
@@ -1307,7 +1448,7 @@ it is signed in to.
   IndexedDB, service workers), `history`, `bookmarks`, `settings` (everything
   else), `sessions`, `extensions`, `cache`, or `all`. The default is all but
   `sessions` (the first start would reopen the source's tabs), `extensions`
-  (WRAPI's browser runs with `--disable-extensions`) and `cache` (`--cache`
+  (WRAPI keeps its own, see [Managing the browser](#managing-the-browser)) and `cache` (`--cache`
   adds it, also from `~/.cache/<browser>`, where Linux Chromium keeps it).
 - `--domains a.com,b.org` keeps only those sites (and their subdomains):
   cookies and passwords by row, IndexedDB by origin. Stores that mix all
@@ -1378,7 +1519,7 @@ display name. Firefox may be running. `--only` and `--domains` work as above.
 one](#the-best-site-auto) at the moment.
 
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
-`cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `functions` (see [Functions](#functions)), `history` (`on`/`off`), `history_dir`,
+`cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `extensions` (`on`/`off`), `functions` (see [Functions](#functions)), `history` (`on`/`off`), `history_dir`,
 `history_mb`, `hl`, `memory_dir`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
 `prompts_dir`, `proxy`, `refusal_local` (see [Refusals](#refusals-the-local-model)), `router` and `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `searxng_url` (see [Tools](#tools-the-web-files-shell-functions-memory)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
@@ -1501,6 +1642,9 @@ checks. Use it for sites without a login, or a profile of its own.
 | `POST /v1/reset?session=ID` | clear a session page |
 | `POST /v1/login` | `{"driver"}` — open the login page, report `logged_in` |
 | `GET/POST /v1/browser` | state / `{"action": "start\|stop\|restart"}` |
+| `POST /v1/browser/AREA/VERB`, `GET /v1/browser/ops` | [manage the browser](#managing-the-browser) (admin key) / list the operations |
+| `POST /v1/w/ID`, `POST /v1/w/ID/ACTION` | call a [wrapper](#wrappers): the body is the object of its arguments; `{"wrapper", "action", "result", "elapsed_ms"}`, or with `?raw=1` the bare result |
+| `GET/POST /v1/wrappers`, `GET/DELETE /v1/wrappers/ID` | list / add (`{"id", "types", "url"\|"curl"\|"cmd"\|"code"\|"js"\|"openapi"\|"spec", …}`; admin key) / show / remove (admin key) |
 | `POST /v1/profile` | `{"name"}` — switch to a registered profile |
 | `GET  /v1/window`, `POST /v1/window` | inspect / re-place the browser window (`{"mode": "mini"}`) |
 | `GET  /v1/screenshot?session=ID`, `GET /v1/page.html?session=ID` | debug |
@@ -1561,6 +1705,9 @@ time). In-REPL commands:
   build-verified on a Nix machine yet.
 
 ## Drivers: adding any site/AI
+
+The fast way is [`wrapi add URL`](#wrappers), which writes the driver of a chat
+site by itself. This section is about writing one by hand.
 
 **The catalog.** `wrapi drivers catalog` lists every site WRAPI knows — the
 live ones, the one being written and the ones waiting for an account —
@@ -1879,6 +2026,10 @@ internal/mcp/       MCP server over stdio
 internal/cloud/     free-cloud catalog (providers.json, compiled in) and tunnels
 drivers/            bundled site drivers (JSON, compiled in)
 internal/driver/    driver specs and registry
+internal/wrapper/   wrappers: spec, store, runner, and what makes one of a URL, curl, OpenAPI, …
+internal/browser/   the table of browser management operations
+internal/crx/       extensions: Chrome Web Store, .crx signatures, unpacking
+internal/admin/     the key of the management endpoints
 internal/engine/    browser lifecycle, sessions, asking, Markdown, window placement per desktop
 internal/history/   the history of every exchange: store, caps, search, export
 internal/profile/   profile store, export/import

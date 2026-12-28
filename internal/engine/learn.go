@@ -36,12 +36,14 @@ const (
 )
 
 // refuseJS answers cookie dialogs with the refusing choice, never another.
-const refuseJS = `() => { const re = /^(reject( all)?( cookies)?|decline( all)?( cookies)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?(necessary|essential)( cookies)? only|deny( all)?|odrzuć( wszystkie)?|alle ablehnen|nur notwendige.*|tout refuser)$/i; for (const b of document.querySelectorAll('button, [role=button]')) if (b.getClientRects().length && re.test((b.innerText || '').trim())) { b.click(); return 'refused cookies'; } return null; }`
+const refuseJS = `() => { const re = /^(reject( (all|non-essential|optional))?( cookies)?|decline( all)?( cookies)?|refuse( all)?|(accept |allow )?only (necessary|essential)( cookies)?|(use |allow |accept )?(necessary|essential)( cookies)?( only)?|deny( all)?|odrzuć( wszystkie)?|alle ablehnen|nur notwendige.*|tout refuser)$/i; for (const b of document.querySelectorAll('button, [role=button]')) if (b.getClientRects().length && re.test((b.innerText || '').trim())) { b.click(); return 'refused cookies'; } return null; }`
 
 type composer struct {
 	Selector string `json:"selector"`
 	Mode     string `json:"mode"`
 	Login    bool   `json:"login"`
+
+	covered bool // it takes no click, only the focus
 }
 
 type learned struct {
@@ -87,7 +89,7 @@ func (e *Engine) LearnChat(ctx context.Context, id, label, url string) (json.Raw
 		_ = page.WaitForLoadState(pw.PageWaitForLoadStateOptions{State: pw.LoadStateNetworkidle, Timeout: pw.Float(5000)})
 		send, stop := "", ""
 		for i, t := range learnTurns {
-			button, err := learnSend(ctx, page, call, box, t.ask)
+			button, err := learnSend(ctx, page, call, &box, t.ask)
 			if err != nil {
 				return err
 			}
@@ -104,6 +106,7 @@ func (e *Engine) LearnChat(ctx context.Context, id, label, url string) (json.Raw
 			// The composer may be another one once the chat has begun.
 			var again composer
 			if err := call("findComposer", nil, &again); err == nil && again.Selector != "" && i == 0 {
+				again.covered = box.covered
 				box = again
 			}
 		}
@@ -123,7 +126,7 @@ func (e *Engine) LearnChat(ctx context.Context, id, label, url string) (json.Raw
 		if err != nil {
 			return err
 		}
-		follow := map[string]any{"input_selector": box.Selector, "input_mode": box.Mode, "focus_click": true}
+		follow := map[string]any{"input_selector": box.Selector, "input_mode": box.Mode, "focus_click": !box.covered}
 		if send != "" {
 			follow["send_button"] = send
 		}
@@ -143,10 +146,14 @@ func (e *Engine) LearnChat(ctx context.Context, id, label, url string) (json.Raw
 
 // learnSend writes a message and sends it, with Enter or else with a button,
 // whose selector it returns.
-func learnSend(ctx context.Context, page pw.Page, call func(string, any, any) error, box composer, text string) (button string, err error) {
+func learnSend(ctx context.Context, page pw.Page, call func(string, any, any) error, box *composer, text string) (button string, err error) {
 	field := page.Locator(box.Selector).First()
-	if err := field.Click(pw.LocatorClickOptions{Timeout: pw.Float(5000)}); err != nil {
-		return "", fmt.Errorf("%w: the field %s cannot be clicked, something may cover it: %w", ErrNoChat, box.Selector, err)
+	if box.covered || field.Click(pw.LocatorClickOptions{Timeout: pw.Float(4000)}) != nil {
+		// A banner may cover it; writing does not need the click.
+		if err := field.Focus(pw.LocatorFocusOptions{Timeout: pw.Float(4000)}); err != nil {
+			return "", fmt.Errorf("%w: the field %s cannot be used", ErrNoChat, box.Selector)
+		}
+		box.covered = true
 	}
 	if box.Mode == "fill" {
 		err = field.Fill(text)

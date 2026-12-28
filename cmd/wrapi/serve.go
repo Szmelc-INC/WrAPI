@@ -155,7 +155,7 @@ func serveCmd(x *cli) error {
 	e, err := engine.Start(engine.Config{
 		Profile: name, ProfileDir: dir, WindowMode: *mode, Workspace: *workspace,
 		MiniWidth: *miniW, MiniHeight: *miniH, HL: *hl,
-		DriverDirs: []string{filepath.Join(configDir(), "drivers"), *driversDir}, DefaultDriver: *defaultDriver,
+		DriverDirs: []string{filepath.Join(configDir(), "drivers"), *driversDir}, DefaultDriver: *defaultDriver, Wrapped: wrapperStore().Drivers(),
 		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB, IdleTab: *idleTab, Proxy: *proxy, NoExtensions: *extensions == "off",
 	})
 	if err != nil {

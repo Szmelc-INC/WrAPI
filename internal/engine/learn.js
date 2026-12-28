@@ -83,7 +83,8 @@ const look = want => {
 const derive = ({ composer, turns }) => {
   const asks = turns.map(t => flat(t[0])), wants = turns.map(t => t[1]);
   const box = document.querySelector(composer);
-  const text = el => flat(el.innerText);
+  // Some sites keep the message in a read-only field.
+  const text = el => flat([el.localName === 'textarea' ? el.value : el.innerText, ...[...el.querySelectorAll('textarea')].map(t => t.value)].join(' '));
   // Titles of conversations in a sidebar repeat the messages.
   const aside = el => el.closest('nav, aside, [role=navigation], title, script, style, dialog') || box && (box.contains(el) || el.contains(box));
   const leaf = (has, not) => [...document.body.querySelectorAll('*')].filter(el => seen(el) && !aside(el) && has(text(el)) && !not(text(el)))

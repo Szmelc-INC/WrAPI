@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"wrapi/internal/browser"
 	"wrapi/internal/driver"
 	"wrapi/internal/prompts"
 )
@@ -51,6 +52,13 @@ const listPrompts = `wrapi prompt list --no-color 2>/dev/null | awk 'NR>1 { prin
 // listFunctions lists the names of functions for `wrapi fn show|test`.
 const listFunctions = `wrapi fn list --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
 
+// listWrappers lists the names of wrappers for `wrapi x` and `wrapi wrap
+// show|run|rm`.
+const listWrappers = `wrapi wrap list --no-color 2>/dev/null | awk 'NR>1 { print $1 }'`
+
+// wrapNameVerbs take the name of a wrapper.
+var wrapNameVerbs = []string{"show", "run", "rm", "path"}
+
 // listProfiles lists profile names without depending on JSON tooling.
 const listProfiles = `wrapi profile list --no-color 2>/dev/null | awk 'NR>1 { sub(/^[* ] +/, ""); print $1 }'`
 
@@ -91,6 +99,13 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = prompt ] && [ \"${COMP_WORDS[2]}\" = install ]; then\n    words=\"%s\"\n", packNames)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = memory ] && { [ \"${COMP_WORDS[2]}\" = show ] || [ \"${COMP_WORDS[2]}\" = rm ]; }; then\n    words=$(%s)\n", listMemory)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = fn ]; then\n    case ${COMP_WORDS[2]} in\n      show|test) words=$(%s) ;;\n    esac\n", listFunctions)
+		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 2 ] && [ \"${COMP_WORDS[1]}\" = x ]; then\n    words=$(%s)\n", listWrappers)
+		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = wrap ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n    esac\n", strings.Join(wrapNameVerbs, "|"), listWrappers)
+		b.WriteString("  elif [ \"$COMP_CWORD\" -eq 3 ] && [ \"${COMP_WORDS[1]}\" = browser ]; then\n    case ${COMP_WORDS[2]} in\n")
+		for _, a := range browser.Areas() {
+			fmt.Fprintf(&b, "      %s) words=\"%s\" ;;\n", a, strings.Join(browserAreaVerbs(a), " "))
+		}
+		b.WriteString("    esac\n")
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -ge 3 ] && [ \"${COMP_WORDS[1]}\" = history ]; then\n    case ${COMP_WORDS[2]} in\n      %s) words=$(%s) ;;\n    esac\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		fmt.Fprintf(&b, "  elif [ \"$COMP_CWORD\" -eq 2 ]; then\n    case ${COMP_WORDS[1]} in\n      help) words=\"%s\" ;;\n", strings.Join(names, " "))
 		for _, c := range cmds {
@@ -119,6 +134,12 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == prompt && $words[3] == install ]]; then\n    compadd -- %s\n    return\n  fi\n", packNames)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == memory && $words[3] == (show|rm) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listMemory)
 		fmt.Fprintf(&b, "  if (( CURRENT == 4 )) && [[ $words[2] == fn && $words[3] == (show|test) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", listFunctions)
+		fmt.Fprintf(&b, "  if (( CURRENT == 3 )) && [[ $words[2] == x ]] || (( CURRENT == 4 )) && [[ $words[2] == wrap && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(wrapNameVerbs, "|"), listWrappers)
+		b.WriteString("  if (( CURRENT == 4 )) && [[ $words[2] == browser ]]; then\n    case $words[3] in\n")
+		for _, a := range browser.Areas() {
+			fmt.Fprintf(&b, "      %s) compadd %s; return ;;\n", a, strings.Join(browserAreaVerbs(a), " "))
+		}
+		b.WriteString("    esac\n  fi\n")
 		fmt.Fprintf(&b, "  if (( CURRENT >= 4 )) && [[ $words[2] == history && $words[3] == (%s) ]]; then\n    compadd -- ${(f)\"$(%s)\"}\n    return\n  fi\n", strings.Join(historyIDVerbs, "|"), listHistory)
 		b.WriteString("  if (( CURRENT == 3 )); then\n    case $words[2] in\n")
 		fmt.Fprintf(&b, "      help) compadd %s; return ;;\n", strings.Join(names, " "))
@@ -146,6 +167,12 @@ func completion(shell string) (string, error) {
 		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from prompt; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from install' -f -a '%s'\n", packNames)
 		fmt.Fprintf(&b, "function __wrapi_memory\n  %s\nend\n", listMemory)
 		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from memory; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show rm' -f -a '(__wrapi_memory)'\n")
+		fmt.Fprintf(&b, "function __wrapi_wrappers\n  %s\nend\n", listWrappers)
+		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from x; and test (count (commandline -opc)) -eq 2' -f -a '(__wrapi_wrappers)'\n")
+		fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from wrap; and __fish_seen_subcommand_from %s; and test (count (commandline -opc)) -eq 3' -f -a '(__wrapi_wrappers)'\n", strings.Join(wrapNameVerbs, " "))
+		for _, a := range browser.Areas() {
+			fmt.Fprintf(&b, "complete -c wrapi -n '__fish_seen_subcommand_from browser; and __fish_seen_subcommand_from %s; and test (count (commandline -opc)) -eq 3' -f -a '%s'\n", a, strings.Join(browserAreaVerbs(a), " "))
+		}
 		fmt.Fprintf(&b, "function __wrapi_functions\n  %s\nend\n", listFunctions)
 		b.WriteString("complete -c wrapi -n '__fish_seen_subcommand_from fn; and test (count (commandline -opc)) -eq 3; and __fish_seen_subcommand_from show test' -f -a '(__wrapi_functions)'\n")
 		fmt.Fprintf(&b, "function __wrapi_history\n  %s\nend\n", listHistory)

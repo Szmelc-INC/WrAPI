@@ -154,6 +154,7 @@ func (o *Op) Run(ctx context.Context, env *Env, args map[string]any) (any, error
 		}
 		decl[i] = a
 	}
+	functions.Scalars(decl, args)
 	if err := functions.CheckArgs(o.Area+" "+o.Verb, decl, args); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrArgs, err)
 	}

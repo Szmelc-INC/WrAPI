@@ -228,6 +228,20 @@ func CheckArgs(name string, decl []Arg, args map[string]any) error {
 	return (&Function{Name: name, Args: decl}).check(args)
 }
 
+// Scalars turns numbers and booleans given for text arguments into text, in
+// place: {"page": 2} is as good as {"page": "2"}.
+func Scalars(decl []Arg, args map[string]any) {
+	for _, a := range decl {
+		if v, ok := args[a.Name]; ok && a.Type == "string" {
+			switch v.(type) {
+			case json.Number, float64, int, bool:
+				b, _ := json.Marshal(v)
+				args[a.Name] = string(b)
+			}
+		}
+	}
+}
+
 // Interpreter is the program that runs a language, and the extension of its
 // code files.
 func Interpreter(lang string) (argv []string, ext string, ok bool) {

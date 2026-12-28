@@ -362,6 +362,14 @@ func (a *Action) arg(name string) *Arg {
 
 // DriverSpec is the wrapper as a driver of the engine.
 func (s *Spec) DriverSpec() (*driver.Spec, error) {
+	d, err := s.driverSpec()
+	if err == nil {
+		d.Wrapped = true
+	}
+	return d, err
+}
+
+func (s *Spec) driverSpec() (*driver.Spec, error) {
 	if len(s.Driver) > 0 {
 		var m map[string]any
 		if err := json.Unmarshal(s.Driver, &m); err != nil {

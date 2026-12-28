@@ -118,8 +118,9 @@ type Config struct {
 	ProfileDir    string
 	DriverDirs    []string // extra driver directories, later ones win
 	DefaultDriver string
-	WindowMode    string // virtual | workspace | mini | visible | headless
-	Workspace     int    // dedicated workspace number
+	Wrapped       []*driver.Spec // drivers of wrappers
+	WindowMode    string         // virtual | workspace | mini | visible | headless
+	Workspace     int            // dedicated workspace number
 	MiniWidth     int
 	MiniHeight    int
 	HL            string        // hl= URL parameter (UI language)
@@ -245,7 +246,7 @@ func (s *Session) Turns() int {
 // Start launches the persistent browser context and places its window
 // according to cfg.WindowMode.
 func Start(cfg Config) (*Engine, error) {
-	registry, err := driver.Load(cfg.DefaultDriver, cfg.DriverDirs...)
+	registry, err := driver.LoadWith(cfg.Wrapped, cfg.DefaultDriver, cfg.DriverDirs...)
 	if err != nil {
 		return nil, err
 	}

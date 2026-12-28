@@ -39,12 +39,11 @@ func (s *Server) admin(next http.HandlerFunc) http.HandlerFunc {
 
 // wrappers is what the store held when it was read last.
 type wrappers struct {
-	mu      sync.Mutex
-	stamp   string
-	byID    map[string]*wrapper.Spec
-	order   []*wrapper.Spec
-	broken  []wrapper.Broken
-	drivers map[string]bool // ids this package put into the registry
+	mu     sync.Mutex
+	stamp  string
+	byID   map[string]*wrapper.Spec
+	order  []*wrapper.Spec
+	broken []wrapper.Broken
 }
 
 func (s *Server) wrapperRoutes() {
@@ -91,24 +90,20 @@ func (s *Server) syncWrappers() {
 		byID[w.ID] = w
 		order = append(order, w)
 	}
-	for id := range s.wrap.drivers {
-		if !drivers[id] {
-			s.drivers.Remove(id)
+	for _, d := range s.drivers.Specs() {
+		if d.Wrapped && !drivers[d.ID] {
+			s.drivers.Remove(d.ID)
 		}
 	}
 	for _, b := range broken {
 		log.Printf("wrapper %s: %s", b.File, b.Error)
 	}
-	s.wrap.stamp, s.wrap.byID, s.wrap.order, s.wrap.broken, s.wrap.drivers = stamp, byID, order, broken, drivers
+	s.wrap.stamp, s.wrap.byID, s.wrap.order, s.wrap.broken = stamp, byID, order, broken
 }
 
 // driverFree reports an error when a driver that is no wrapper has the id.
-// The caller holds wrap.mu.
 func (s *Server) driverFree(id string) error {
-	if s.wrap.drivers[id] {
-		return nil
-	}
-	if _, err := s.drivers.Get(id); err == nil {
+	if d, err := s.drivers.Get(id); err == nil && !d.Wrapped {
 		return fmt.Errorf("a driver called %s %w; choose another name", id, wrapper.ErrExists)
 	}
 	return nil

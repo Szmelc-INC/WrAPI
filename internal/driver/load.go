@@ -31,6 +31,12 @@ type Registry struct {
 // later directory replaces one with the same id. Missing directories are
 // skipped.
 func Load(preferred string, dirs ...string) (*Registry, error) {
+	return LoadWith(nil, preferred, dirs...)
+}
+
+// LoadWith is Load with specs that are no files of their own; one whose id is
+// taken is left out.
+func LoadWith(more []*Spec, preferred string, dirs ...string) (*Registry, error) {
 	r := &Registry{byID: map[string]*Spec{}}
 	if err := r.add(drivers.FS); err != nil {
 		return nil, fmt.Errorf("bundled drivers: %w", err)
@@ -41,6 +47,11 @@ func Load(preferred string, dirs ...string) (*Registry, error) {
 		}
 		if err := r.add(os.DirFS(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("drivers dir %s: %w", dir, err)
+		}
+	}
+	for _, s := range more {
+		if r.byID[s.ID] == nil {
+			r.byID[s.ID] = s
 		}
 	}
 	r.reorder()

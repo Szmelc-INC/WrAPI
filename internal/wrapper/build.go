@@ -237,18 +237,52 @@ func (a *Action) substitute(vars map[string]string) (found bool) {
 		return names[i] < names[j]
 	})
 	a.templates(func(s string) string {
+		// The host of an address is never an argument.
+		host := ""
+		if m := hostRE.FindString(s); m != "" {
+			host, s = m, s[len(m):]
+		}
 		for _, n := range names {
 			v := vars[n]
 			// In a URL the value is escaped, one way or the other.
 			for _, form := range []string{v, url.QueryEscape(v), url.PathEscape(v)} {
-				if form != "" && strings.Contains(s, form) {
-					s, found = strings.ReplaceAll(s, form, "{"+n+"}"), true
+				var hit bool
+				if s, hit = replaceWhole(s, form, "{"+n+"}"); hit {
+					found = true
 				}
 			}
 		}
-		return s
+		return host + s
 	})
 	return found
+}
+
+var hostRE = regexp.MustCompile(`^https?://[^/?#]*`)
+
+// replaceWhole replaces old where it stands by itself: "7" is not found in
+// "17" or "7up".
+func replaceWhole(s, old, with string) (out string, found bool) {
+	word := func(c byte) bool { return c >= '0' && c <= '9' || c|32 >= 'a' && c|32 <= 'z' }
+	hex := func(c byte) bool { return c >= '0' && c <= '9' || c|32 >= 'a' && c|32 <= 'f' }
+	var b strings.Builder
+	for old != "" {
+		i := strings.Index(s, old)
+		if i < 0 {
+			break
+		}
+		end := i + len(old)
+		// The end of an escape such as %20 is no part of a word.
+		escaped := i >= 3 && s[i-3] == '%' && hex(s[i-2]) && hex(s[i-1])
+		inside := i > 0 && word(s[i-1]) && word(old[0]) && !escaped || end < len(s) && word(s[end]) && word(old[len(old)-1])
+		if inside {
+			b.WriteString(s[:i+1])
+			s = s[i+1:]
+			continue
+		}
+		b.WriteString(s[:i] + with)
+		s, found = s[end:], true
+	}
+	return b.String() + s, found
 }
 
 var idCut = regexp.MustCompile(`[^a-z0-9]+`)
