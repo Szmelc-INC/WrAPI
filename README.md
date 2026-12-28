@@ -1160,6 +1160,45 @@ MCP: `wrapi_sms_numbers`, `wrapi_sms_inbox` (read-only) and, with write
 access and a project directory (not home, not `/`), `wrapi_upload` for a
 file inside that directory.
 
+## Media
+
+`wrapi media` makes pictures, video clips, music and speech with free tiers
+and saves the **file**. It runs in the command itself: no daemon, no browser.
+
+```sh
+wrapi media image "a tin robot feeding pigeons" -o robot.jpg --width 768 --height 512
+wrapi media speech "Cześć!" --provider hf-edge-tts --voice "pl-PL-ZofiaNeural - pl-PL (Female)"
+wrapi media music "calm piano melody" -o piano.wav
+wrapi media video "a red fox walking in snow" --seconds 2 --json   # {"file","bytes","provider","mime",…}
+wrapi media providers                  # who makes what, limits, which keys are set
+```
+
+| Provider | Makes | Needs | Free limit | Live 2026-12-28 |
+|----------|-------|-------|------------|-----------------|
+| `pollinations` | image | - | none published | yes, 1 to 3 s |
+| `gemini` | speech | `GEMINI_API_KEY` | free tier, speech models only | yes, 3 s |
+| `cloudflare` | image, speech | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY` | 10,000 neurons/day over all models | yes |
+| `hf-edge-tts` | speech | - | none published | yes, 11 s |
+| `hf-musicgen` | music | - | none published | yes, 145 s (CPU) |
+| `hf-flux`, `hf-ltx`, `hf-qwen-tts` | image, video, speech | - | ZeroGPU, anonymous: 2 GPU min/day and a few runs, shared | the Spaces answered the same calls by hand; anonymous runs ended after 3 |
+| `horde` | image | - | none, but anonymous jobs wait up to an hour | accepts jobs, no picture seen yet |
+
+`auto` (the default) tries them top to bottom, skips the ZeroGPU ones after
+the first that says the allowance is used up, and never picks `horde`: name
+it with a long `--timeout`. The type is read from the content, so an error
+page is never saved as a picture. A path without an extension gets the right
+one. Prompts go to third parties: nothing private. The `hf-*` providers are
+other people's public Spaces and may change or vanish.
+
+`WRAPI_HF_TOKEN` raises the ZeroGPU limit (5 min/day on a free account), but
+the Space's code can read it, which is why `HF_TOKEN` is not used by itself:
+make a token with no permissions. Free tiers without a driver (Suno, Kling,
+Krea, ElevenLabs, …) are in `wrapi cloud providers -category video` (`image`,
+`music`, `speech`). Providers live in `internal/media/registry.go`.
+
+MCP: `wrapi_media`, with write access and a project directory (not home, not
+`/`); it never overwrites a file.
+
 ## Cloud
 
 WRAPI's second pillar wraps **free cloud, compute and hosting** offers the
