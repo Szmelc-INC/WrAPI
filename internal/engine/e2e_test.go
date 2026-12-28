@@ -89,13 +89,16 @@ const guestSpec = `{
  "extract_js": "() => chat({user: '.me', ai: '.ai', skip: '.no', sources: '.ai a'})"
 }`
 
-// TestChatSite drives a real Chromium; set WRAPI_E2E=1 to run it.
+// TestChatSite drives a real Chromium; set WRAPI_E2E=1 to run it. A question
+// takes seconds (an answer counts once it stopped growing for some polls), so
+// the modes, and in each the conversations that share nothing, run at once.
 func TestChatSite(t *testing.T) {
 	if os.Getenv("WRAPI_E2E") == "" {
 		t.Skip("WRAPI_E2E is not set")
 	}
 	for _, mode := range []string{ModeHeadless, ModeVirtual} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			if mode == ModeVirtual && !VirtualAvailable() {
 				t.Skip("Xvfb is not installed")
 			}
@@ -185,6 +188,9 @@ func testChatSite(t *testing.T, mode string) {
 		if r.URL.Path == "/sent" {
 			var m struct{ Chat, Text string }
 			_ = json.NewDecoder(r.Body).Decode(&m)
+			if strings.Contains(r.Referer(), "?guest") {
+				return
+			}
 			mu.Lock()
 			sent = append(sent, m)
 			mu.Unlock()
@@ -223,66 +229,192 @@ func testChatSite(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	ask := func(driver, mode, prompt string, onDelta func(string)) (string, error) {
-		s, err := e.Session("s-"+driver, driver)
+	// askIn asks in the conversation id, ask in the one named after the driver.
+	// The time limit covers the queue for a shared tab, and clicks take about a
+	// second in a background tab of a window: 12 s were not enough for both.
+	askIn := func(t *testing.T, id, driver, mode, prompt string, onDelta func(string)) (string, error) {
+		t.Helper()
+		s, err := e.Session(id, driver)
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return "", err
 		}
-		a, err := e.Ask(context.Background(), s, mode, prompt, 12*time.Second, onDelta)
+		a, err := e.Ask(context.Background(), s, mode, prompt, 40*time.Second, onDelta)
 		if err != nil {
 			return "", err
 		}
 		return a.Answer, nil
 	}
-	want := func(got string, err error, want string) {
+	ask := func(t *testing.T, driver, mode, prompt string, onDelta func(string)) (string, error) {
+		t.Helper()
+		return askIn(t, "s-"+driver, driver, mode, prompt, onDelta)
+	}
+	want := func(t *testing.T, got string, err error, want string) {
 		t.Helper()
 		if err != nil || got != want {
 			t.Fatalf("got %q, %v; want %q", got, err, want)
 		}
 	}
 
-	// The answer equals the stale one on screen: it must still be the new one.
-	a, err := ask("fake", Fresh, "say alpha", nil)
-	want(a, err, "ALPHA")
-	// Line breaks must not split the message.
-	a, err = ask("fake", Auto, "first\nsecond", nil)
-	want(a, err, "first\nsecond")
-	var streamed strings.Builder
-	a, err = ask("fake", Auto, "rich", func(d string) { streamed.WriteString(d) })
-	want(a, err, "Hi **bold** $O(n)$ $x^2$ [link](https://example.com/)\n\n$$a+b$$\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n```sh\na\n\nb\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
-	// The site replaced "Al" while streaming; nothing of the final text may
-	// be missing.
-	if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {
-		t.Fatalf("streamed %q", s)
-	}
-	// A linked term is text, other things that act as buttons are not.
-	a, err = ask("fake", Auto, "term", nil)
-	want(a, err, "**Riga** is it.")
-	// A site that stays busy while its answer grows streams it in parts.
-	var parts []string
-	a, err = ask("fake", Auto, "grow", func(d string) { parts = append(parts, d) })
-	want(a, err, "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11")
-	if len(parts) < 3 || strings.Join(parts, "") != a {
-		t.Fatalf("busy answer streamed as %q", parts)
-	}
-	// Concurrent requests share the tab one after another.
-	var wg sync.WaitGroup
-	for _, p := range []string{"one", "two", "three"} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if a, err := ask("fake", Fresh, p, nil); err != nil || a != p {
-				t.Errorf("%s: %q %v", p, a, err)
+	// Every part has its own tabs, so they run at once.
+	t.Run("tabs", func(t *testing.T) {
+		t.Run("chat", func(t *testing.T) {
+			t.Parallel()
+			// The answer equals the stale one on screen: it must still be the new one.
+			a, err := ask(t, "fake", Fresh, "say alpha", nil)
+			want(t, a, err, "ALPHA")
+			// Line breaks must not split the message.
+			a, err = ask(t, "fake", Auto, "first\nsecond", nil)
+			want(t, a, err, "first\nsecond")
+			var streamed strings.Builder
+			a, err = ask(t, "fake", Auto, "rich", func(d string) { streamed.WriteString(d) })
+			want(t, a, err, "Hi **bold** $O(n)$ $x^2$ [link](https://example.com/)\n\n$$a+b$$\n\n- one\n  - deep\n- two\n\n```python\ndef f():\n    return 1\n```\n\n```sh\na\n\nb\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |")
+			// The site replaced "Al" while streaming; nothing of the final text may
+			// be missing.
+			if s := streamed.String(); !strings.HasSuffix(s, "| 1 | 2 |") {
+				t.Fatalf("streamed %q", s)
 			}
-		}()
-	}
-	wg.Wait()
-
-	if _, err := ask("out", Fresh, "x", nil); !errors.Is(err, ErrLoggedOut) {
-		t.Fatalf("logged out: %v", err)
-	}
-	if _, err := ask("wrong", Fresh, "secret", nil); err == nil {
-		t.Fatal("typed into a chat that is not the AI one")
+			// A linked term is text, other things that act as buttons are not.
+			a, err = ask(t, "fake", Auto, "term", nil)
+			want(t, a, err, "**Riga** is it.")
+			// A site that stays busy while its answer grows streams it in parts.
+			var parts []string
+			a, err = ask(t, "fake", Auto, "grow", func(d string) { parts = append(parts, d) })
+			want(t, a, err, "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11")
+			if len(parts) < 3 || strings.Join(parts, "") != a {
+				t.Fatalf("busy answer streamed as %q", parts)
+			}
+			// Concurrent requests share the tab one after another.
+			var wg sync.WaitGroup
+			for _, p := range []string{"one", "two", "three"} {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if a, err := ask(t, "fake", Fresh, p, nil); err != nil || a != p {
+						t.Errorf("%s: %q %v", p, a, err)
+					}
+				}()
+			}
+			wg.Wait()
+		})
+		t.Run("logged out", func(t *testing.T) {
+			t.Parallel()
+			if _, err := ask(t, "out", Fresh, "x", nil); !errors.Is(err, ErrLoggedOut) {
+				t.Fatalf("logged out: %v", err)
+			}
+		})
+		t.Run("wrong chat", func(t *testing.T) {
+			t.Parallel()
+			s, err := e.Session("s-wrong", "wrong")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// It waits for the right chat until the time is up.
+			if _, err := e.Ask(context.Background(), s, Fresh, "secret", 12*time.Second, nil); err == nil {
+				t.Fatal("typed into a chat that is not the AI one")
+			}
+		})
+		t.Run("guest", func(t *testing.T) {
+			t.Parallel()
+			// Every fresh question starts an empty conversation; follow-ups stay in it.
+			guestTurns := func(want int) {
+				t.Helper()
+				s, err := e.Find("s-guest")
+				if err != nil {
+					t.Fatal(err)
+				}
+				html, err := e.PageHTML(context.Background(), s)
+				if n := strings.Count(html, `<div class="me"`); err != nil || n != want {
+					t.Fatalf("%d turns on the page, %v; want %d", n, err, want)
+				}
+			}
+			a, err := ask(t, "guest", Fresh, "one", nil)
+			want(t, a, err, "one")
+			a, err = ask(t, "guest", Auto, "two", nil)
+			want(t, a, err, "two")
+			guestTurns(2)
+			// Enter and the first click are ignored: the message is sent anyway, once.
+			a, err = ask(t, "guest", Auto, "too late", nil)
+			want(t, a, err, "too late")
+			guestTurns(3)
+			a, err = ask(t, "guest", Fresh, "three", nil)
+			want(t, a, err, "three")
+			guestTurns(1)
+			// Asking for a login after the first message is not a timeout.
+			if _, err := ask(t, "guest", Auto, "gate", nil); !errors.Is(err, ErrLoggedOut) {
+				t.Fatalf("gate: %v", err)
+			}
+			a, err = ask(t, "guest", Fresh, "four", nil)
+			want(t, a, err, "four")
+		})
+		t.Run("quota", func(t *testing.T) {
+			t.Parallel()
+			if _, err := askIn(t, "s-quota", "guest", Fresh, "quota", nil); !errors.Is(err, ErrLimit) {
+				t.Fatalf("quota: %v", err)
+			}
+		})
+		t.Run("ai mode limit", func(t *testing.T) {
+			t.Parallel()
+			// Google shows its notice where the answer goes: never an answer.
+			if _, err := ask(t, "glimit", Fresh, "aimodetext", nil); !errors.Is(err, ErrLimit) {
+				t.Fatalf("AI Mode limit in the answer: %v", err)
+			}
+			if _, err := ask(t, "glimit", Fresh, "aimode", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Come back at 22:20 CET") {
+				t.Fatalf("AI Mode limit: %v", err)
+			}
+		})
+		t.Run("lumo limit", func(t *testing.T) {
+			t.Parallel()
+			// Lumo takes no turn at its limit: the notice, not "not submitted", and
+			// only its title.
+			if _, err := ask(t, "llimit", Fresh, "lumoquota", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Lumo 2.0 Max limit") || strings.Contains(err.Error(), "free account") {
+				t.Fatalf("Lumo limit: %v", err)
+			}
+		})
+		t.Run("notice", func(t *testing.T) {
+			t.Parallel()
+			// A notice of the site is not an answer.
+			if _, err := askIn(t, "s-notice", "guest", Fresh, "botwall", nil); !errors.Is(err, ErrBlocked) {
+				t.Fatalf("bot check: %v", err)
+			}
+			if _, err := askIn(t, "s-notice", "guest", Fresh, "starting up, come back", nil); !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("notice: %v", err)
+			}
+		})
+		t.Run("delete", func(t *testing.T) {
+			t.Parallel()
+			// Deleting a conversation while it waits for its answer closes its tab
+			// for good, for the waiting request and for one queued behind it.
+			doomed, err := e.Session("doomed", "guest")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var waiting sync.WaitGroup
+			for range 2 {
+				waiting.Add(1)
+				go func() {
+					defer waiting.Done()
+					_, _ = e.Ask(context.Background(), doomed, Fresh, "slow", 12*time.Second, nil)
+				}()
+			}
+			time.Sleep(500 * time.Millisecond)
+			if err := e.DeleteSession("doomed"); err != nil {
+				t.Fatal(err)
+			}
+			waiting.Wait()
+			if _, err := e.Ask(context.Background(), doomed, Fresh, "x", 12*time.Second, nil); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("a deleted conversation took a prompt: %v", err)
+			}
+			if doomed.tab.page != nil {
+				t.Fatal("the tab of a deleted conversation is open")
+			}
+			if err := e.Reset("no-such"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("reset of an unknown conversation: %v", err)
+			}
+		})
+	})
+	if t.Failed() {
+		return
 	}
 	mu.Lock()
 	if len(sent) != 8 || sent[1].Text != "first\nsecond" {
@@ -307,14 +439,18 @@ func testChatSite(t *testing.T, mode string) {
 	if profile.InUse(filepath.Join(root, "a")) {
 		t.Fatal("profile still held after stop")
 	}
-	if _, err := ask("fake", Fresh, "x", nil); !errors.Is(err, ErrStopped) {
+	if _, err := ask(t, "fake", Fresh, "x", nil); !errors.Is(err, ErrStopped) {
 		t.Fatalf("while stopped: %v", err)
 	}
 	if err := e.StartBrowser(); err != nil {
 		t.Fatal(err)
 	}
-	a, err = ask("fake", Auto, "back", nil)
-	want(a, err, "back")
+	a, err := ask(t, "fake", Auto, "back", nil)
+	want(t, a, err, "back")
+	// The conversation died with its tab: no silent continuation in an empty one.
+	if _, err := ask(t, "guest", Followup, "lost", nil); err == nil {
+		t.Fatal("continued a conversation that is gone")
+	}
 
 	// Each profile has its own conversations.
 	if err := e.SwitchProfile("b", filepath.Join(root, "b")); err != nil {
@@ -323,8 +459,8 @@ func testChatSite(t *testing.T, mode string) {
 	if n := len(e.Sessions()); n != 0 {
 		t.Fatalf("%d sessions in the new profile", n)
 	}
-	a, err = ask("fake", Fresh, "in b", nil)
-	want(a, err, "in b")
+	a, err = ask(t, "fake", Fresh, "in b", nil)
+	want(t, a, err, "in b")
 	if err := e.SwitchProfile("a", filepath.Join(root, "a")); err != nil {
 		t.Fatal(err)
 	}
@@ -333,104 +469,13 @@ func testChatSite(t *testing.T, mode string) {
 		t.Fatalf("conversation lost: %v", err)
 	}
 
-	// Every fresh question starts an empty conversation; follow-ups stay in it.
-	guestTurns := func(want int) {
-		t.Helper()
-		s, err := e.Find("s-guest")
-		if err != nil {
-			t.Fatal(err)
-		}
-		html, err := e.PageHTML(context.Background(), s)
-		if n := strings.Count(html, `<div class="me"`); err != nil || n != want {
-			t.Fatalf("%d turns on the page, %v; want %d", n, err, want)
-		}
-	}
-	a, err = ask("guest", Fresh, "one", nil)
-	want(a, err, "one")
-	a, err = ask("guest", Auto, "two", nil)
-	want(a, err, "two")
-	guestTurns(2)
-	// Enter and the first click are ignored: the message is sent anyway, once.
-	a, err = ask("guest", Auto, "too late", nil)
-	want(a, err, "too late")
-	guestTurns(3)
-	a, err = ask("guest", Fresh, "three", nil)
-	want(a, err, "three")
-	guestTurns(1)
-	// Asking for a login after the first message is not a timeout.
-	if _, err := ask("guest", Auto, "gate", nil); !errors.Is(err, ErrLoggedOut) {
-		t.Fatalf("gate: %v", err)
-	}
-	if _, err := ask("guest", Fresh, "quota", nil); !errors.Is(err, ErrLimit) {
-		t.Fatalf("quota: %v", err)
-	}
-	// Google shows its notice where the answer goes: never an answer.
-	if _, err := ask("glimit", Fresh, "aimodetext", nil); !errors.Is(err, ErrLimit) {
-		t.Fatalf("AI Mode limit in the answer: %v", err)
-	}
-	if _, err := ask("glimit", Fresh, "aimode", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Come back at 22:20 CET") {
-		t.Fatalf("AI Mode limit: %v", err)
-	}
-	// Lumo takes no turn at its limit: the notice, not "not submitted", and
-	// only its title.
-	if _, err := ask("llimit", Fresh, "lumoquota", nil); !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "Lumo 2.0 Max limit") || strings.Contains(err.Error(), "free account") {
-		t.Fatalf("Lumo limit: %v", err)
-	}
-	// A notice of the site is not an answer.
-	if _, err := ask("guest", Fresh, "botwall", nil); !errors.Is(err, ErrBlocked) {
-		t.Fatalf("bot check: %v", err)
-	}
-	if _, err := ask("guest", Fresh, "starting up, come back", nil); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("notice: %v", err)
-	}
-	// Deleting a conversation while it waits for its answer closes its tab
-	// for good, for the waiting request and for one queued behind it.
-	doomed, err := e.Session("doomed", "guest")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var waiting sync.WaitGroup
-	for range 2 {
-		waiting.Add(1)
-		go func() {
-			defer waiting.Done()
-			_, _ = e.Ask(context.Background(), doomed, Fresh, "slow", 12*time.Second, nil)
-		}()
-	}
-	time.Sleep(500 * time.Millisecond)
-	if err := e.DeleteSession("doomed"); err != nil {
-		t.Fatal(err)
-	}
-	waiting.Wait()
-	if _, err := e.Ask(context.Background(), doomed, Fresh, "x", 12*time.Second, nil); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a deleted conversation took a prompt: %v", err)
-	}
-	if doomed.tab.page != nil {
-		t.Fatal("the tab of a deleted conversation is open")
-	}
-	if err := e.Reset("no-such"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("reset of an unknown conversation: %v", err)
-	}
-	a, err = ask("guest", Fresh, "four", nil)
-	want(a, err, "four")
-	// The conversation died with its tab: no silent continuation in an empty one.
-	if err := e.StopBrowser(); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.StartBrowser(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ask("guest", Followup, "lost", nil); err == nil {
-		t.Fatal("continued a conversation that is gone")
-	}
-
 	// A vanished browser comes back with the next request.
 	e.mu.Lock()
 	ctx := e.ctx
 	e.mu.Unlock()
 	_ = ctx.Close()
-	a, err = ask("fake", Auto, "again", nil)
-	want(a, err, "again")
+	a, err = ask(t, "fake", Auto, "again", nil)
+	want(t, a, err, "again")
 
 	// The virtual display comes and goes with its browser, and is private.
 	if d := e.display; mode == ModeVirtual {
@@ -458,6 +503,6 @@ func testChatSite(t *testing.T, mode string) {
 	if _, err := e.Ask(cctx, s, Fresh, "cancelled", 12*time.Second, nil); err == nil {
 		t.Fatal("cancelled request succeeded")
 	}
-	a, err = ask("fake", Fresh, "after cancel", nil)
-	want(a, err, "after cancel")
+	a, err = ask(t, "fake", Fresh, "after cancel", nil)
+	want(t, a, err, "after cancel")
 }
