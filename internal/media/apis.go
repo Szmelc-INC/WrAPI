@@ -22,8 +22,9 @@ func or[T comparable](v, def T) T {
 }
 
 // pollinations is the classic keyless image endpoint. It caches by address,
-// so the seed is always sent.
-func pollinations(base string) func(context.Context, Request) ([]byte, error) {
+// so the seed is always sent. When full it asks to come back in 10 seconds
+// (retry), which is done once.
+func pollinations(base string, retry time.Duration) func(context.Context, Request) ([]byte, error) {
 	return func(ctx context.Context, r Request) ([]byte, error) {
 		q := url.Values{
 			"width": {strconv.Itoa(or(r.Width, 1024))}, "height": {strconv.Itoa(or(r.Height, 1024))},
@@ -32,7 +33,17 @@ func pollinations(base string) func(context.Context, Request) ([]byte, error) {
 		if r.Model != "" {
 			q.Set("model", r.Model)
 		}
-		return fetch(ctx, "GET", base+"/prompt/"+url.PathEscape(r.Prompt)+"?"+q.Encode(), nil, nil)
+		u := base + "/prompt/" + url.PathEscape(r.Prompt) + "?" + q.Encode()
+		b, err := fetch(ctx, "GET", u, nil, nil)
+		if errors.Is(err, ErrBusy) {
+			select {
+			case <-ctx.Done():
+				return nil, err
+			case <-time.After(retry):
+			}
+			b, err = fetch(ctx, "GET", u, nil, nil)
+		}
+		return b, err
 	}
 }
 
@@ -46,12 +57,15 @@ const (
 // as the audio itself.
 func workersAI(base string) func(context.Context, Request) ([]byte, error) {
 	return func(ctx context.Context, r Request) ([]byte, error) {
-		model, body := or(r.Model, "@cf/black-forest-labs/flux-1-schnell"), map[string]any{"prompt": r.Prompt, "seed": r.Seed}
+		model, body := or(r.Model, "@cf/black-forest-labs/flux-1-schnell"), map[string]any{"prompt": r.Prompt} // flux-1-schnell refuses a seed or a size
 		if r.Kind == Speech {
 			model, body = or(r.Model, "@cf/deepgram/aura-1"), map[string]any{"text": r.Prompt}
 			if r.Voice != "" {
 				body["speaker"] = r.Voice
 			}
+		}
+		if r.Kind == Image && (or(r.Width, 1024) != 1024 || or(r.Height, 1024) != 1024) {
+			return nil, errors.New("makes 1024x1024 pictures only")
 		}
 		if !strings.HasPrefix(model, "@cf/") || strings.ContainsAny(model, "?#") || strings.Contains(model, "..") {
 			return nil, fmt.Errorf("bad model %q (want @cf/…)", model)

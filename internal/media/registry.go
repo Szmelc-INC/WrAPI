@@ -13,11 +13,6 @@ func Providers() []Provider {
 	const zeroNote = "a public Space of a third party; $" + hfToken + " raises the limit"
 	return []Provider{
 		{
-			ID: "pollinations", Label: "Pollinations", Kinds: []Kind{Image},
-			Limits: "no key, no published quota", Note: "one model (sana)",
-			make: pollinations("https://image.pollinations.ai"),
-		},
-		{
 			ID: "gemini", Label: "Gemini API speech", Kinds: []Kind{Speech},
 			Limits: "free tier on the speech models only", Note: "free-tier text may be used by Google",
 			Env:  []string{geminiKey},
@@ -25,9 +20,14 @@ func Providers() []Provider {
 		},
 		{
 			ID: "cloudflare", Label: "Cloudflare Workers AI", Kinds: []Kind{Image, Speech},
-			Limits: "10,000 neurons/day over all models", Note: "speech: English (aura-1)",
+			Limits: "10,000 neurons/day over all models", Note: "images: 1024x1024 only, --seed is ignored; speech: English (aura-1)",
 			Env:  []string{cfAccount, cfKey},
 			make: workersAI("https://api.cloudflare.com/client/v4"),
+		},
+		{
+			ID: "pollinations", Label: "Pollinations", Kinds: []Kind{Image},
+			Limits: "no key, no published quota", Note: "one model (sana), with a watermark",
+			make: pollinations("https://image.pollinations.ai", 10*time.Second),
 		},
 		{
 			ID: "hf-edge-tts", Label: "Edge voices (Space innoai/Edge-TTS)", Kinds: []Kind{Speech},

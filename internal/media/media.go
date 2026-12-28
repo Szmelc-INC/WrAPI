@@ -79,6 +79,8 @@ var (
 	ErrQuota = errors.New("free allowance used up")
 	// ErrKey is a missing or rejected API key.
 	ErrKey = errors.New("API key needed")
+	// ErrBusy is a service that is full right now.
+	ErrBusy = errors.New("busy")
 )
 
 // maxFile caps what one provider may send.

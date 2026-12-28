@@ -146,7 +146,7 @@
    "runs": "hosted model playground and API", "limits": "retired July 30 2026", "url": "https://github.com/marketplace/models"},
 
   {"id": "pollinations", "label": "Pollinations", "category": "image", "account": "none", "status": "active", "backend": "media",
-   "runs": "images over a plain URL, no key", "limits": "no published quota; one model (sana)", "caveat": "the newer gen.pollinations.ai API (video, audio, more models) needs a key", "url": "https://pollinations.ai"},
+   "runs": "images over a plain URL, no key", "limits": "no published quota; one model (sana), watermarked", "caveat": "the newer gen.pollinations.ai API (video, audio, more models) needs a key", "url": "https://pollinations.ai"},
   {"id": "ai-horde", "label": "AI Horde", "category": "image", "account": "none", "status": "active", "backend": "media",
    "runs": "images on volunteers' GPUs", "limits": "no quota; anonymous jobs go last (about 40 min on 2026-12-28)", "url": "https://aihorde.net"},
   {"id": "krea", "label": "Krea", "category": "image", "account": "account", "status": "active",
@@ -176,7 +176,7 @@
   {"id": "azure-speech", "label": "Azure AI Speech (F0)", "category": "speech", "account": "card", "status": "active",
    "runs": "speech and transcription API", "limits": "500,000 neural characters/mo", "caveat": "whether F0 alone needs a card is unconfirmed", "url": "https://azure.microsoft.com/pricing/details/cognitive-services/speech-services/"},
   {"id": "amazon-polly", "label": "Amazon Polly", "category": "speech", "account": "card", "status": "active",
-   "runs": "speech API", "limits": "5M Standard characters/mo; Neural 1M/mo for 12 months", "caveat": "over the limit it bills", "url": "https://aws.amazon.com/polly/pricing/"},
+   "runs": "speech API", "limits": "5M Standard characters/mo; Neural 1M/mo for 12 months", "caveat": "over the limit it bills; whether signing up needs a card is unconfirmed", "url": "https://aws.amazon.com/polly/pricing/"},
   {"id": "cloudflare-cron", "label": "Cloudflare Workers Cron / Workflows / Queues", "category": "automation", "account": "account", "status": "active",
    "runs": "scheduled crons, durable workflows, queues", "limits": "shares Workers quota; 10,000 queue ops/day; 3,000 workflow steps/day", "url": "https://developers.cloudflare.com/workers/configuration/cron-triggers/"},
   {"id": "activepieces", "label": "Activepieces", "category": "automation", "account": "account", "status": "active",

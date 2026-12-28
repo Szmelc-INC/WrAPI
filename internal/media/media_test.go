@@ -142,13 +142,18 @@ func TestSpace(t *testing.T) {
 }
 
 func TestPollinations(t *testing.T) {
+	calls := 0
 	u := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls++; calls == 1 { // full, then free
+			w.WriteHeader(503)
+			return
+		}
 		if r.URL.Path != "/prompt/a/b? c" || r.URL.Query().Get("seed") != "9" || r.URL.Query().Get("width") != "64" {
 			t.Errorf("asked for %s", r.URL)
 		}
 		io.WriteString(w, jpeg)
 	})
-	if b, err := pollinations(u)(context.Background(), Request{Prompt: "a/b? c", Seed: 9, Width: 64}); err != nil || string(b) != jpeg {
+	if b, err := pollinations(u, time.Millisecond)(context.Background(), Request{Prompt: "a/b? c", Seed: 9, Width: 64}); err != nil || string(b) != jpeg {
 		t.Fatalf("%q %v", b, err)
 	}
 }
@@ -161,6 +166,10 @@ func TestWorkersAI(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer k3y" {
 			t.Error("no key sent")
 		}
+		// As the live API does: anything it does not know is refused.
+		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "seed") {
+			t.Errorf("sent a seed: %s", b)
+		}
 		w.WriteHeader(status)
 		switch {
 		case status != 200:
@@ -172,7 +181,7 @@ func TestWorkersAI(t *testing.T) {
 		}
 	})
 	gen := workersAI(u)
-	if b, err := gen(context.Background(), Request{Kind: Image, Prompt: "x"}); err != nil || string(b) != jpeg {
+	if b, err := gen(context.Background(), Request{Kind: Image, Prompt: "x", Seed: 5}); err != nil || string(b) != jpeg {
 		t.Errorf("image %q %v", b, err)
 	}
 	if b, err := gen(context.Background(), Request{Kind: Speech, Prompt: "x"}); err != nil || string(b) != mp3 {
@@ -180,6 +189,9 @@ func TestWorkersAI(t *testing.T) {
 	}
 	if _, err := gen(context.Background(), Request{Kind: Image, Model: "@cf/../../x"}); err == nil {
 		t.Error("path in the model accepted")
+	}
+	if _, err := gen(context.Background(), Request{Kind: Image, Prompt: "x", Width: 512}); err == nil {
+		t.Error("a size it cannot make was accepted")
 	}
 	for code, want := range map[int]error{429: ErrQuota, 401: ErrKey} {
 		status = code

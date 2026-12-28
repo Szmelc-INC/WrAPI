@@ -61,6 +61,8 @@ func send(ctx context.Context, method, u string, head map[string]string, body an
 		return nil, fmt.Errorf("%w (%s)", ErrQuota, msg)
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return nil, fmt.Errorf("%w (%s)", ErrKey, msg)
+	case http.StatusServiceUnavailable:
+		return nil, fmt.Errorf("%w (%s)", ErrBusy, msg)
 	}
 	return nil, errors.New(msg)
 }
