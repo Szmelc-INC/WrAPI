@@ -440,6 +440,10 @@ func testChatSite(t *testing.T, mode string) {
 	}
 	a, err := ask(t, "fake", Auto, "back", nil)
 	want(t, a, err, "back")
+	// The conversation died with its tab: no silent continuation in an empty one.
+	if _, err := ask(t, "guest", Followup, "lost", nil); err == nil {
+		t.Fatal("continued a conversation that is gone")
+	}
 
 	// Each profile has its own conversations.
 	if err := e.SwitchProfile("b", filepath.Join(root, "b")); err != nil {
@@ -456,17 +460,6 @@ func testChatSite(t *testing.T, mode string) {
 	s, err := e.Find("s-fake")
 	if err != nil || s.Turns() == 0 {
 		t.Fatalf("conversation lost: %v", err)
-	}
-
-	// The conversation died with its tab: no silent continuation in an empty one.
-	if err := e.StopBrowser(); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.StartBrowser(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ask(t, "guest", Followup, "lost", nil); err == nil {
-		t.Fatal("continued a conversation that is gone")
 	}
 
 	// A vanished browser comes back with the next request.
