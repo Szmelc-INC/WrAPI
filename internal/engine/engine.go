@@ -374,6 +374,7 @@ func (e *Engine) launch() error {
 	old := e.display
 	e.ctx, e.alive, e.stopped, e.display = ctx, true, false, d
 	gone := make(chan struct{})
+	ended := sync.OnceFunc(func() { close(gone) })
 	e.gone, e.cdp, e.unmanaged = gone, nil, ""
 	e.mu.Unlock()
 	old.stop()
@@ -387,7 +388,7 @@ func (e *Engine) launch() error {
 		}
 	}
 	ctx.OnClose(func(pw.BrowserContext) {
-		close(gone)
+		ended()
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		if e.ctx == ctx && e.alive {
