@@ -83,7 +83,6 @@ func TestImportFirefoxPasswords(t *testing.T) {
 		"logins.json":      {map[string]string{"key4.db": "json-key4.sql", "logins.json": "logins.json"}, "", wantLogins},
 		"primary password": {map[string]string{"key4.db": "primary-key4.sql", "logins.db": "logins.sql"}, "main pass ł", wantLogins},
 		"3DES":             {map[string]string{"key4.db": "legacy-key4.sql", "logins.json": "legacy-logins.json"}, "old master", legacy},
-		"stale json":       {map[string]string{"key4.db": "rust-key4.sql", "logins.db": "logins.sql", "logins.json": "legacy-logins.json"}, "", wantLogins},
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := firefoxFixture(t, filepath.Join(t.TempDir(), "x.default"), c.files)
@@ -103,15 +102,26 @@ func TestImportFirefoxPasswords(t *testing.T) {
 	}
 }
 
-func TestImportFirefoxPrefPicksStore(t *testing.T) {
-	src := firefoxFixture(t, filepath.Join(t.TempDir(), "p"), map[string]string{
-		"key4.db": "json-key4.sql", "logins.db": "logins.sql", "logins.json": "logins.json"})
-	write(t, filepath.Join(src, "prefs.js"), `user_pref("signon.storage.rust.enabled", false);`+"\n")
-	tr, err := newStore(t).ImportBrowser("f", BrowserImport{Src: src})
-	if err != nil || tr.Lost != 0 {
-		t.Fatalf("%+v, %v", tr, err)
+func TestImportFirefoxActiveStore(t *testing.T) {
+	const enabled = `user_pref("signon.storage.rust.enabled", true);` + "\n"
+	legacy := map[string]string{"https://old.example.com/|0|olduser": "oldpass"}
+	for _, c := range []struct {
+		prefs, key, primary string
+		want                map[string]string
+	}{
+		{enabled + `user_pref("signon.storage.rust.active", true);` + "\n", "rust-key4.sql", "", wantLogins},
+		{enabled, "legacy-key4.sql", "old master", legacy}, // the move has not happened yet
+		{"", "legacy-key4.sql", "old master", legacy},
+	} {
+		src := firefoxFixture(t, filepath.Join(t.TempDir(), "p"), map[string]string{
+			"key4.db": c.key, "logins.db": "logins.sql", "logins.json": "legacy-logins.json"})
+		write(t, filepath.Join(src, "prefs.js"), c.prefs)
+		tr, err := newStore(t).ImportBrowser("f", BrowserImport{Src: src, PrimaryPassword: c.primary})
+		if err != nil || tr.Lost != 0 {
+			t.Fatalf("%q: %+v, %v", c.prefs, tr, err)
+		}
+		sameLogins(t, savedLogins(t, tr.Target), c.want)
 	}
-	sameLogins(t, savedLogins(t, tr.Target), wantLogins)
 }
 
 func TestImportFirefoxLocked(t *testing.T) {

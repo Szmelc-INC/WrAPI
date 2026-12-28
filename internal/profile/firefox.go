@@ -436,36 +436,29 @@ func firefoxPasswords(src, work, dst, primary string, keep func(string) bool, t 
 	return nil
 }
 
-var rustLoginsPref = regexp.MustCompile(`(?m)^user_pref\("signon\.storage\.rust\.enabled",\s*(true|false)\);`)
+// rustLoginsActive is set by Firefox itself while logins.db is the store in
+// use (signon.storage.rust.enabled only asks for the move).
+var rustLoginsActive = regexp.MustCompile(`(?m)^user_pref\("signon\.storage\.rust\.active",\s*true\);`)
 
 // firefoxLogins reads the store of logins the profile uses. Only one is
 // read: the other is a stale copy that may still hold deleted logins.
 func firefoxLogins(src, work string, t *Transfer) ([]firefoxLogin, error) {
 	hasDB, hasJSON := present(filepath.Join(src, "logins.db")), present(filepath.Join(src, "logins.json"))
 	prefs, _ := os.ReadFile(filepath.Join(src, "prefs.js"))
-	pref := ""
-	if m := rustLoginsPref.FindSubmatch(prefs); m != nil {
-		pref = string(m[1])
-	}
-	if hasDB && (pref != "false" || !hasJSON) {
-		list, used, err := loginsDB(src, work, t)
-		// Without any row, not even a deleted one, logins.json was never
-		// moved into it.
-		if err != nil || used || !hasJSON {
-			return list, err
-		}
-	}
-	if hasJSON {
+	switch {
+	case hasDB && (!hasJSON || rustLoginsActive.Match(prefs)):
+		return loginsDB(src, work, t)
+	case hasJSON:
 		return loginsJSON(src, t)
 	}
 	warnOnce(t, "the source has no saved logins")
 	return nil, nil
 }
 
-func loginsDB(src, work string, t *Transfer) (list []firefoxLogin, used bool, err error) {
+func loginsDB(src, work string, t *Transfer) (list []firefoxLogin, err error) {
 	db, _, err := workCopy(src, work, "logins.db", t)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	// loginsL: local and changed logins; loginsM: the last synced state.
 	const q = "SELECT hex(origin), hex(httpRealm), hex(formActionOrigin), hex(usernameField), hex(passwordField), hex(secFields), " +
@@ -473,14 +466,10 @@ func loginsDB(src, work string, t *Transfer) (list []firefoxLogin, used bool, er
 	for _, from := range [][2]string{{"is_deleted", "loginsL"}, {"is_overridden", "loginsM"}} {
 		rows, err := sqlRows(db, fmt.Sprintf(q, from[0], from[1]))
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		for _, r := range rows {
-			if len(r) != 11 {
-				continue
-			}
-			used = true
-			if r[10] != "0" {
+			if len(r) != 11 || r[10] != "0" {
 				continue
 			}
 			s := func(i int) string { return string(unhex(r[i])) }
@@ -489,7 +478,7 @@ func loginsDB(src, work string, t *Transfer) (list []firefoxLogin, used bool, er
 				created: n(6), used: n(7), changed: n(8), times: n(9)})
 		}
 	}
-	return list, used, nil
+	return list, nil
 }
 
 func loginsJSON(src string, t *Transfer) ([]firefoxLogin, error) {
