@@ -75,7 +75,7 @@ func commands() []command {
 		{gTalk, "search", "[VERB] …", "the web through many engines at once (DuckDuckGo, Bing, Wikipedia, Hacker News, GitHub, arXiv, …): QUERY | engines | fetch URL", searchCmd, searchVerbs, true},
 		{gTalk, "memory", "[VERB] …", "notes as Markdown, found by key words, meaning and SQL: add | search | ls | show ID | rm ID | stats | sql | reindex | path (see `wrapi memory --help`)", memoryCmd, memoryVerbs, true},
 		{gTalk, "mail", "[VERB] …", "disposable e-mail: new | inbox | read ID | wait-otp (one-time codes, verification links) | ls | providers (see `wrapi mail --help`)", mailCmd, mailVerbs, false},
-		{gTalk, "fn", "[VERB] …", "functions, our own tools in any language that agents call as @fn: list | show | test NAME ARGS | path | check", fnCmd, fnVerbs, false},
+		{gTalk, "fn", "[VERB] …", "functions, our own tools in any language that agents call as @fn and chains as \"do: fn\": list | show | test NAME ARGS | new NAME | path | check", fnCmd, fnVerbs, false},
 
 		{gSessions, "new", "", "start a conversation, make it current, print its id", newCmd, nil, false},
 		{gSessions, "clear", "", "reset the current conversation", clearCmd, nil, false},
@@ -402,7 +402,7 @@ const defaultAddr = "127.0.0.1:8787"
 // settings are the config file keys; each is also an environment variable
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
-	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url", "searxng_url",
+	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url", "functions", "searxng_url",
 	"history", "history_dir", "history_mb", "hl", "idle_tab", "memory_dir", "mini_height", "mini_width", "mode",
 	"pool", "profile", "profile_dir", "profiles_dir", "prompts_dir", "proxy", "refusal_local", "router", "router_token", "system",
 	"timeout", "token", "workspace",
@@ -457,6 +457,13 @@ func loadConfig() error {
 		}
 		env := "WRAPI_" + strings.ToUpper(k)
 		if os.Getenv(env) == "" {
+			if list, ok := v.([]any); ok { // ["a", "b"] is a,b
+				words := make([]string, len(list))
+				for i, w := range list {
+					words[i] = fmt.Sprint(w)
+				}
+				v = strings.Join(words, ",")
+			}
 			os.Setenv(env, fmt.Sprint(v))
 			fromFile[k] = true
 		}

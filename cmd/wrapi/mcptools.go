@@ -14,6 +14,10 @@ import (
 	"wrapi/internal/websearch"
 )
 
+// mcpNet reports whether what runs in the sandbox for an MCP client may use
+// the network: whoever starts the server decides, not the model.
+func mcpNet() bool { return os.Getenv("WRAPI_MCP_NET") == "1" }
+
 // toolArgs decodes the arguments of a call.
 func toolArgs(c mcp.Call, v any) error {
 	if err := json.Unmarshal(c.Args, v); err != nil {
@@ -203,7 +207,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 			return nil, err
 		}
 		work.ReadOnly = !write
-		work.Sandbox = &agent.Sandbox{Net: os.Getenv("WRAPI_MCP_NET") == "1"}
+		work.Sandbox = &agent.Sandbox{Net: mcpNet()}
 		return work, nil
 	}
 	act := func(ctx context.Context, tool, arg, body string) (string, error) {
@@ -252,6 +256,14 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 				return act(ctx, "search", a.Query, "")
 			},
 		},
+		mcp.Tool{
+			Name: "wrapi_fn_list", ReadOnly: true,
+			Description: "List the user's functions: tools in any language that run in the sandbox (wrapi_fn_run, when the server allows changes; @fn of an agent; \"do: fn\" of a chain), with their arguments and needs.",
+			Schema:      schema(nil, map[string]any{}),
+			Run: func(ctx context.Context, c mcp.Call) (string, error) {
+				return describeFunctions(functionLibrary(dir)), nil
+			},
+		},
 	)
 	if !write {
 		return tools
@@ -283,13 +295,16 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 		},
 		mcp.Tool{
 			Name:        "wrapi_fn_run",
-			Description: "Run one of the user's functions (wrapi fn list): tools in any language, in the sandbox.",
+			Description: "Run one of the user's functions (wrapi_fn_list): tools in any language, in the sandbox.",
 			Schema: schema([]string{"name"}, map[string]any{
-				"name": prop("string", "the function (wrapi fn list)"),
-				"args": prop("string", "its arguments: one JSON object, or key=value words"),
+				"name": prop("string", "the function (wrapi_fn_list)"),
+				"args": map[string]any{"type": []string{"object", "string"}, "description": "its arguments: a JSON object, or text with one key=value per line"},
 			}),
 			Run: func(ctx context.Context, c mcp.Call) (string, error) {
-				var a struct{ Name, Args string }
+				var a struct {
+					Name string
+					Args json.RawMessage
+				}
 				if err := toolArgs(c, &a); err != nil {
 					return "", err
 				}
@@ -297,7 +312,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 				if err != nil {
 					return "", err
 				}
-				in, err := functions.ParseArgs(orDefault(a.Args, "{}"))
+				in, err := fnRunArgs(f, a.Args)
 				if err != nil {
 					return "", err
 				}
@@ -313,4 +328,55 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 			},
 		},
 	)
+}
+
+// fnRunArgs reads the arguments of wrapi_fn_run: an object, or a text with
+// an object or a line per argument.
+func fnRunArgs(f *functions.Function, raw json.RawMessage) (map[string]any, error) {
+	text := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(text, `"`) {
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, err
+		}
+		text = strings.TrimSpace(text)
+	}
+	if text == "" || text == "null" {
+		return map[string]any{}, nil
+	}
+	if !strings.HasPrefix(text, "{") {
+		var lines []string
+		for _, l := range strings.Split(text, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		var err error
+		if text, err = f.ArgsText(lines); err != nil {
+			return nil, err
+		}
+	}
+	return functions.ParseArgs(text)
+}
+
+// describeFunctions lists functions for a model.
+func describeFunctions(l *functions.Library) string {
+	list, bad := l.List()
+	var b strings.Builder
+	for _, f := range list {
+		b.WriteString(f.Signature())
+		if len(f.Needs) > 0 {
+			b.WriteString(" [needs " + strings.Join(f.Needs, ", ") + "]")
+		}
+		b.WriteString("\n")
+		for _, a := range f.Args {
+			if a.About != "" {
+				fmt.Fprintf(&b, "   %s: %s\n", a.Name, a.About)
+			}
+		}
+	}
+	for _, x := range bad {
+		fmt.Fprintf(&b, "(broken: %v)\n", x.Err)
+	}
+	b.WriteString("(* marks required arguments)\n")
+	return b.String()
 }

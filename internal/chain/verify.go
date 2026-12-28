@@ -1,10 +1,14 @@
 package chain
 
-import "fmt"
+import (
+	"fmt"
+
+	"wrapi/internal/functions"
+)
 
 // Verify checks a request against its chain before it runs: the inputs, and
-// what the chain needs.
-func Verify(l *Library, c *Chain, rec Record) error {
+// what the chain and its functions need.
+func Verify(l *Library, fns *functions.Library, c *Chain, rec Record) error {
 	if _, err := newFrame(c, rec.Inputs); err != nil {
 		return err
 	}
@@ -15,5 +19,5 @@ func Verify(l *Library, c *Chain, rec Record) error {
 	case write && !rec.Write:
 		return fmt.Errorf("%s saves files: allow it (-write)", c.Name)
 	}
-	return nil
+	return l.checkFunctions(c, fns, rec)
 }

@@ -132,7 +132,7 @@ func agentCmd(x *cli) error {
 	readOnly := x.fs.Bool("read-only", false, "do not change anything in the directory")
 	noRun := x.fs.Bool("no-run", false, "do not run commands")
 	network := x.fs.Bool("net", false, "let commands use the network, local services included")
-	fns := x.fs.String("fn", "", "offer these functions to the AI as @fn: `names` (a,b; see wrapi fn list); they run in the sandbox")
+	fns := x.fs.String("fn", "", "offer these functions to the AI as @fn: `names` (a,b; see wrapi fn list); they run in the sandbox (default: the setting functions)")
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	runner := x.fs.String("runner", "", "run commands as `COMMAND` -- argv… instead of in bubblewrap, e.g. in a container that has the directory mounted; split at spaces, no quoting")
@@ -287,6 +287,9 @@ func agentCmd(x *cli) error {
 			}
 			fnNames = append(fnNames, f.Name)
 		}
+	}
+	if !set["fn"] && !*noRun && len(run) == 0 {
+		fnNames = defaultFunctions(functionLibrary(work.Dir), os.Getenv("WRAPI_FUNCTIONS"), agent.Record{Net: *network, ReadOnly: *readOnly})
 	}
 	rec := agent.Record{
 		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
@@ -861,4 +864,26 @@ func printable(s string) string {
 		return string(r[:99]) + "…"
 	}
 	return string(r)
+}
+
+// defaultFunctions are the functions of the setting that fit the run. One
+// that is broken or missing is reported; it does not stop a run that never
+// asked for it.
+func defaultFunctions(l *functions.Library, names string, rec agent.Record) []string {
+	var out []string
+	for _, n := range splitList(names) {
+		f, err := l.Get(n)
+		if err == nil {
+			err = f.Installed()
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "wrapi: setting functions: %v\n", err)
+			continue
+		}
+		if f.Need(functions.NeedNet) && !rec.Net || f.Need(functions.NeedWrite) && rec.ReadOnly || slices.Contains(out, f.Name) {
+			continue
+		}
+		out = append(out, f.Name)
+	}
+	return out
 }

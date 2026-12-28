@@ -30,7 +30,7 @@ func TestMCPToolkit(t *testing.T) {
 			t.Errorf("%s is missing from %v", want, names)
 		}
 	}
-	for _, not := range []string{"wrapi_memory_add", "wrapi_fs_list", "wrapi_shell_run", "wrapi_fn_run"} {
+	for _, not := range []string{"wrapi_memory_add", "wrapi_fs_list", "wrapi_shell_run", "wrapi_fn_list", "wrapi_fn_run"} {
 		if contains(names, not) {
 			t.Errorf("%s must not be there in that state", not)
 		}
@@ -47,7 +47,7 @@ func TestMCPToolkit(t *testing.T) {
 	os.WriteFile(filepath.Join(proj, "notes.txt"), []byte("zucchini grows\n"), 0o644)
 	tools := x.mcpToolkit(proj, true)
 	names = toolNames(tools)
-	for _, want := range []string{"wrapi_memory_add", "wrapi_fs_list", "wrapi_fs_read", "wrapi_fs_search", "wrapi_fs_write", "wrapi_shell_run", "wrapi_fn_run"} {
+	for _, want := range []string{"wrapi_memory_add", "wrapi_fs_list", "wrapi_fs_read", "wrapi_fs_search", "wrapi_fs_write", "wrapi_shell_run", "wrapi_fn_list", "wrapi_fn_run"} {
 		if !contains(names, want) {
 			t.Errorf("%s is missing from %v", want, names)
 		}
