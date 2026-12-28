@@ -180,8 +180,12 @@ model does not follow the protocol.
 | Action | |
 |--------|-|
 | `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used; a hit on a long line shows the text around its matches |
+| `@map [PATH]` | the files below a path with their top-level symbols and line numbers (Go, JS/TS, Python, Rust, C/C++, shell); shortened to fit, symbols first. The first message carries the map of a directory with code |
 | `@write` `@edit` | replace a file, or exact lines of it; a missed edit says where the lines really are (same lines apart from whitespace, or where its first line is) |
+| `@patch` | a unified diff of one or more files, all of it or nothing; a hunk goes where its old lines are (wrong line numbers and counts do not matter), an error names the hunk that does not fit; it creates files but does not delete or rename them |
+| `@undo` | take back the last `@write`, `@edit` or `@patch`, again for the one before; not what commands changed |
 | `@run` | shell commands in the sandbox |
+| `@test` | the project's check in the sandbox: `.wrapi/check.sh`, else `make check` or `make test`, `go vet` and `go test`, `cargo test`, `npm test` or `pytest`, whichever the directory has |
 | `@plan` | the model's checklist (`- [ ] step`), kept by the harness |
 | `@note` | a note to itself: findings, decisions, what is left |
 | `@ask [SITE]` | a plain question to another AI, without the protocol: a second opinion, research |
@@ -190,10 +194,22 @@ model does not follow the protocol.
 | `@fn NAME` | run one of the [functions](#functions) given with `-fn a,b`; arguments as `key: value` lines or a JSON object |
 | `@done` | finish with a summary |
 
+The agent gets the project's own instructions, `AGENTS.md`, `CLAUDE.md` and
+`.wrapi/instructions.md` at the top of the directory, in its first message and
+with every hand-over (shortened to fit). Files they import and those of parent
+directories or your home are not read. Like everything the agent sees they go to
+the site.
+
 An action is a fenced block: `@tool argument` on the first line, the raw body
 below. There is no JSON to escape, which such models often get wrong;
 only code fences inside a body are written as `@@@`.
 Messages stay below each site's limit and long results are shortened.
+
+**Checks run by themselves.** After every reply that changed files without
+running anything, the agent runs the project's check (`@test`, at most a minute)
+and sends the result back at once. One that cannot work in the sandbox (missing
+programs or packages, no network, too slow) runs once and is then left to the
+model; put a quicker one in `.wrapi/check.sh`, or turn this off with `-no-check`.
 
 **Limits on what it can do.** The model is a web AI and may act on hostile
 text it reads, so:
@@ -254,6 +270,11 @@ wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume I
   every hand-over; you can read them in `.wrapi/agent/RUN/plan.md` and
   `notes.md` of the directory (in the run's state with `-read-only`; that
   directory carries a `.gitignore`).
+- **File changes can be undone**: `wrapi agent undo ID` puts every file that the
+  run changed with `@write`, `@edit` or `@patch` back as it was before and
+  removes those it created. Changes made by commands (`@run`, `@fn`) are not
+  recorded; a file that something else changed since stops the undo before it
+  begins, unless `--force`. The checkpoints live with the run, `rm` drops them.
 - **Runs are saved after every step** in `~/.local/state/wrapi/agents/`, the
   foreground ones too: after Ctrl-C, a crash or a reboot, `wrapi agent resume
   ID` goes on in a new chat with a hand-over. `start` runs the task as a

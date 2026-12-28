@@ -76,7 +76,7 @@ func (a *Agent) pause(m Model, err error, backoff time.Duration) (time.Duration,
 // Event reports progress.
 type Event struct {
 	Time   time.Time `json:"time"`
-	Type   string    `json:"type"` // action | result | note | wait | handover | done | session | move
+	Type   string    `json:"type"` // action | result | note | wait | handover | done | session | move | undo
 	Step   int       `json:"step"`
 	Depth  int       `json:"depth,omitempty"` // of a helper (@delegate)
 	Action *Action   `json:"action,omitempty"`
@@ -148,12 +148,17 @@ type Agent struct {
 	// Functions are our own tools the model may call with @fn; they run in
 	// the sandbox of the workspace, so they need one.
 	Functions []*functions.Function
+	// NoCheck keeps the project's check from running by itself after edits.
+	NoCheck bool
 
 	st    State
 	turns int // messages in the current conversation
 	size  int // characters of the current conversation
 	page  int // units a @read shows at most
-	evMu  sync.Mutex
+	// unchecked: files changed since the last check or command; checkOff:
+	// the check does not work here; failedOnce: it failed in this run.
+	unchecked, checkOff, failedOnce bool
+	evMu                            sync.Mutex
 }
 
 var (
@@ -191,7 +196,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @write, @edit, @patch, @undo, @run, @test, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -230,7 +235,17 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		prompt = a.intro(st.Task, Clip(listing, min(room, 1500)), "")
+		listing = Clip(listing, min(room, 1500))
+		room -= Units(listing) + 50
+		more := a.Work.instructions(min(room/3, firstInstructions))
+		room -= Units(more)
+		// A map of a directory without code says no more than the listing.
+		if n := min(room/2, firstMap); n >= 300 {
+			if m, source, err := a.Work.Map(ctx, ".", n); err == nil && source {
+				more += "MAP (@map .):\n" + m + "\n"
+			}
+		}
+		prompt = a.intro(st.Task, listing, more)
 	} else {
 		prompt = a.handover("the run was interrupted and goes on in a new chat")
 	}
@@ -265,7 +280,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		problem := ""
 		switch {
 		case reply.Partial || cut:
-			problem = "Your reply arrived incomplete and nothing was done. Write @@@ instead of three backticks inside a body; build large files in several steps. " + askAgain
+			problem = "Your reply arrived incomplete and nothing was done. Write @@@ instead of three backticks inside a body (in a diff on unchanged lines too, or leave those lines out); build large files in several steps. " + askAgain
 		case len(actions) == 0:
 			problem = "Your reply contained no action. " + askAgain
 		}
@@ -299,6 +314,18 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		}
 		confused, hops = 0, 0
 		if len(actions) == 1 && actions[0].Tool == "done" {
+			// Edits before a failed action may be unchecked still.
+			if head, text, ok := a.checkEdits(ctx, step); ok && strings.HasSuffix(head, "FAILED") {
+				prompt = "@done was ignored: look at this first.\nRESULT " + head + "\n" + Clip(text, a.MaxPrompt-Units(nextAction)-200) + "\n\n" + nextAction
+				a.st.Pending = prompt
+				if err := a.save(); err != nil {
+					return "", err
+				}
+				continue
+			}
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			a.st.Summary = strings.TrimSpace(actions[0].Body)
 			if err := a.save(); err != nil {
 				return "", err
@@ -469,6 +496,7 @@ func (a *Agent) handover(why string) string {
 	room := a.room()
 	var b strings.Builder
 	fmt.Fprintf(&b, "This task continues earlier work (%s). Your plan, your notes and what was done so far follow; check the files rather than trusting them.\n", why)
+	b.WriteString(a.Work.instructions(min(room/6, firstInstructions)))
 	if a.st.Plan != "" {
 		b.WriteString("YOUR PLAN:\n" + Clip(a.st.Plan, room/5) + "\n")
 	}
@@ -518,11 +546,11 @@ func keepEnd(s string, n int) string {
 func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (string, error) {
 	type result struct{ head, text string }
 	var results []result
-	note := ""
+	note, failed := "", false
 	// Reads of one reply share the message that carries the results.
 	reads := 0
 	for _, act := range actions {
-		if act.Tool == "read" {
+		if act.Tool == "read" || act.Tool == "map" {
 			reads++
 		}
 	}
@@ -536,6 +564,9 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 		text, err := a.do(ctx, act)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if act.Tool == "run" || act.Tool == "test" {
+			a.unchecked = false // whatever came of it, the model sees it
 		}
 		head := strings.TrimSpace("@" + act.Tool + " " + Clip(act.Arg, 200))
 		if err != nil {
@@ -554,11 +585,23 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 			if rest := len(actions) - i - 1; rest > 0 {
 				note = fmt.Sprintf("The %d action(s) after the failed one were not carried out. ", rest)
 			}
+			failed = true
 			break
+		}
+		if edits[act.Tool] {
+			a.unchecked = true
 		}
 	}
 	if len(results) == 0 {
 		return note + askAgain, nil
+	}
+	if !failed {
+		if head, text, ok := a.checkEdits(ctx, step); ok {
+			results = append(results, result{head, text})
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 	}
 	budget := a.MaxPrompt - Units(note+nextAction) - 100
 	var b strings.Builder
@@ -584,6 +627,13 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 		return a.delegate(ctx, act.Arg, act.Body)
 	case "read":
 		return a.read(ctx, act.Arg)
+	case "map":
+		text, _, err := a.Work.Map(ctx, act.Arg, min(a.page, mapUnits))
+		return text, err
+	case "patch":
+		text, paths, err := a.Work.Patch(act.Arg, act.Body)
+		a.touch(paths...)
+		return text, err
 	case "digest":
 		return a.digest(ctx, act.Arg, act.Body)
 	case "fn":
@@ -710,7 +760,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 	helper := &Agent{
 		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns, ChatChars: a.ChatChars,
 		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
-		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions,
+		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions, NoCheck: a.NoCheck,
 	}
 	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)
 	a.touch(helper.st.Touched...)

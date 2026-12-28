@@ -10,6 +10,7 @@ package agent
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,13 +24,15 @@ type Action struct {
 var (
 	fenceLine  = regexp.MustCompile("^([ \\t]*)(`{3,}|~{3,})[ \\t]*([\\w+#.-]*)[ \\t]*$")
 	innerFence = regexp.MustCompile(`(?m)^([ \t>]*)@@@([\w+#.-]*[ \t]*)$`)
+	// In a diff the stand-in follows the sign of the line.
+	diffFence  = regexp.MustCompile(`(?m)^([ \t>+-]*)@@@([\w+#.-]*[ \t]*)$`)
 	actionLine = regexp.MustCompile(`^@([a-z]+)(?:[ \t]+(.*?))?[ \t]*$`)
 )
 
 // tools maps each tool to whether it takes a body.
 var tools = map[string]bool{
-	"list": false, "read": false, "search": false,
-	"write": true, "edit": true, "run": true, "done": true,
+	"list": false, "read": false, "search": false, "map": false, "undo": false, "test": false,
+	"write": true, "edit": true, "patch": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 	"fn": true,
 }
@@ -72,7 +75,12 @@ func parse(reply string) (actions []Action, cut bool) {
 	}
 	// An empty body next to loose text: the site ended the block too early.
 	for _, a := range actions {
-		if (a.Tool == "write" || a.Tool == "edit") && a.Body == "" && strings.TrimSpace(strings.Join(outside, "")) != "" {
+		loose := strings.TrimSpace(strings.Join(outside, "")) != ""
+		if (a.Tool == "write" || a.Tool == "edit" || a.Tool == "patch") && a.Body == "" && loose {
+			cut = true
+		}
+		// A fence among the context lines ends a patch in the middle.
+		if a.Tool == "patch" && (fence != "" || slices.ContainsFunc(outside, diffLine)) && patchCut(a.Body) {
 			cut = true
 		}
 	}
@@ -88,6 +96,11 @@ func parse(reply string) (actions []Action, cut bool) {
 	return actions, cut
 }
 
+// diffLine reports whether loose text looks like a line of a diff.
+func diffLine(l string) bool {
+	return strings.TrimSpace(l) != "" && strings.ContainsRune(" +-@", rune(l[0]))
+}
+
 var lineRange = regexp.MustCompile(`^\d+-\d*$`)
 
 func parseAction(block []string) (Action, bool) {
@@ -101,12 +114,19 @@ func parseAction(block []string) (Action, bool) {
 	if m == nil {
 		return Action{}, false
 	}
+	if m[1] == "tree" {
+		m[1] = "map"
+	}
 	if _, ok := tools[m[1]]; !ok {
 		return Action{}, false
 	}
 	a := Action{Tool: m[1], Arg: strings.Trim(m[2], "\"'`")}
 	if tools[a.Tool] {
-		a.Body = innerFence.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
+		inner := innerFence
+		if a.Tool == "patch" {
+			inner = diffFence
+		}
+		a.Body = inner.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
 		switch {
 		case a.Body == "" && inline[a.Tool]:
 			a.Body, a.Arg = m[2], ""
@@ -185,11 +205,16 @@ You work on a directory through a script. You see and change it only through act
 @list PATH - list a directory
 @read PATH - show a file, a page at a time (PDFs and documents as text); for some lines only add their range: @read PATH 120-180
 @search REGEX - find lines in all files (the regex on the action line)
+@map PATH - all files below PATH with their top-level symbols as name:line
 `)
 	if !a.Work.ReadOnly {
 		b.WriteString(`@write PATH - body: the complete new content of the file
 @edit PATH - body: a line <<<<, the exact old lines, a line ====, the new lines, a line >>>> (repeatable)
+@patch - body: a unified diff (--- a/PATH, +++ b/PATH, @@ hunks) of one or more files; needs unchanged lines around each change
 `)
+		if a.Work.Undo != nil {
+			b.WriteString("@undo - take back your last @write, @edit or @patch (repeatable)\n")
+		}
 	}
 	if a.Work.Sandbox != nil {
 		b.WriteString("@run - body: shell commands, run in the directory")
@@ -198,6 +223,7 @@ You work on a directory through a script. You see and change it only through act
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString(a.Work.checkLine(!a.NoCheck))
 	if a.Work.Sandbox != nil && len(a.Functions) > 0 {
 		b.WriteString("@fn NAME - body: the arguments, one \"key: value\" line each or a JSON object; runs one of these functions (* marks required arguments):\n")
 		for _, f := range a.Functions {

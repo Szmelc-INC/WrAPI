@@ -158,16 +158,17 @@ file, like a chain.
 
 ## 7. Better at code
 
-- [ ] Project instructions: `AGENTS.md`, `CLAUDE.md`, `.wrapi/instructions.md`
+- [x] Project instructions: `AGENTS.md`, `CLAUDE.md`, `.wrapi/instructions.md`
       are read and given to the agent.
-- [ ] A repository map: files with their top-level symbols (Go, JS/TS,
+- [x] A repository map: files with their top-level symbols (Go, JS/TS,
       Python, Rust, C) in the first message and on request (`@map`).
-- [ ] `@patch`: unified diffs, applied with context matching and a clear
+- [x] `@patch`: unified diffs, applied with context matching and a clear
       error naming the hunk that does not fit.
-- [ ] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
-- [ ] `@diff` and `@status` (read-only git), `@test` (the project's check,
-      `.wrapi/check.sh` or detected from the project).
-- [ ] A check after each round of edits, its failure sent back at once.
+- [x] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
+- [ ] `@diff` and `@status` (read-only git).
+- [x] `@test` (the project's check, `.wrapi/check.sh` or detected from the
+      project).
+- [x] A check after each round of edits, its failure sent back at once.
 - [ ] Roles `coder`, `reviewer`, `tester` used by the `build` chain.
 
 ## Backlog
