@@ -29,6 +29,7 @@ func profileHelp(w io.Writer) {
 		{"export [NAME]", "write NAME to a .tar.gz (-o FILE, --cache, --force)"},
 		{"export NAME --to-browser DIR", "copy NAME into another Chromium-family browser as a new profile (--to-profile X)"},
 		{"import NAME SRC", "create NAME from a .tar.gz, or from one profile of a Chromium/Thorium/Brave/Chrome user-data dir (--from-profile X)"},
+		{"import NAME ~/.mozilla/firefox", "create NAME with the cookies and passwords of a Firefox profile"},
 		{"clean [NAME]", "delete regenerable caches, keep logins and site data"},
 		{"path [NAME]", "print the profile directory"},
 	} {
@@ -45,10 +46,11 @@ func profileCmd(x *cli) error {
 	cache := x.fs.Bool("cache", false, "export/import: include the regenerable caches")
 	force := x.fs.Bool("force", false, "export/import: replace an existing file or profile (a replaced profile is kept as a backup)")
 	use := x.fs.Bool("use", false, "new/link/import: also select the profile")
-	from := x.fs.String("from-profile", "", "import: `profile` directory inside the source user-data dir (default \"Default\")")
+	from := x.fs.String("from-profile", "", "import: `profile` directory inside the source user-data dir (default \"Default\"; Firefox: directory or name, default the one it starts with)")
 	only := x.fs.String("only", "", "import/export to a browser: comma-separated `kinds` to copy (see Kinds above)")
 	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB (comma-separated)")
 	keyApp := x.fs.String("keyring-app", "", "import: keyring `application` of the source's Safe Storage key (default: guessed, e.g. chromium, chrome, brave)")
+	primary := x.fs.String("primary-password-file", "", "import from Firefox: `file` with its primary password, if one is set (- = stdin)")
 	toBrowser := x.fs.String("to-browser", "", "export: the other browser's user-data `dir` (e.g. ~/.config/chromium)")
 	toProfile := x.fs.String("to-profile", "", "export --to-browser: profile `directory` to create there (default \"WrAPI-NAME\")")
 	if err := x.parse(); err != nil {
@@ -111,8 +113,12 @@ func profileCmd(x *cli) error {
 			if err != nil {
 				return usageError(err.Error())
 			}
+			pw, err := readSecret(*primary)
+			if err != nil {
+				return err
+			}
 			t, err := store.ImportBrowser(name, profile.BrowserImport{
-				Src: x.arg(2), FromProfile: *from, Kinds: kinds, Domains: splitList(*domains), Force: *force, KeyringApp: *keyApp,
+				Src: x.arg(2), FromProfile: *from, Kinds: kinds, Domains: splitList(*domains), Force: *force, KeyringApp: *keyApp, PrimaryPassword: pw,
 			})
 			if err != nil {
 				return x.hintInUse(err)
@@ -148,6 +154,23 @@ func profileCmd(x *cli) error {
 		return x.done(map[string]any{"name": name, "freed_bytes": freed}, fmt.Sprintf("freed %s from %s", humanBytes(freed), name))
 	}
 	return nil
+}
+
+// readSecret reads one line from a file ("-" = stdin, "" = no secret), so
+// that a password never shows up in the process list.
+func readSecret(file string) (string, error) {
+	if file == "" {
+		return "", nil
+	}
+	var b []byte
+	var err error
+	if file == "-" {
+		b, err = io.ReadAll(io.LimitReader(os.Stdin, 64<<10))
+	} else {
+		b, err = os.ReadFile(file)
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	return strings.TrimSuffix(line, "\r"), err
 }
 
 // done prints a result as JSON or text.

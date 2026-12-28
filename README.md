@@ -1212,6 +1212,7 @@ wrapi profile import laptop work.tar.gz  # …and back, under any name
 wrapi profile import thorium ~/.config/thorium --cache   # or take one profile of another browser
 wrapi profile import brave ~/.config/BraveSoftware/Brave-Browser --from-profile "Profile 2"
 wrapi profile import g ~/.config/chromium --only cookies,passwords --domains google.com
+wrapi profile import ff ~/.mozilla/firefox  # cookies and passwords of a Firefox profile
 wrapi profile export work --to-browser ~/.config/chromium  # …and back, as profile "WrAPI-work"
 wrapi profile clean work                 # drop regenerable caches, keep logins
 wrapi profile rename|rm|path|current …
@@ -1282,6 +1283,26 @@ available (keyring locked, KWallet) are counted as undecryptable and left as
 they were; those sites ask for a login again. Since cookie schema 24 a value
 starts with the SHA-256 of its host, which the export adds or strips for an
 older or newer target. Needs `sqlite3`; keyring sources need `secret-tool`.
+
+**From Firefox** (and forks with the same files, such as LibreWolf or Zen),
+`import NAME DIR` takes cookies and saved passwords; the rest is kept in
+formats of its own and stays behind. DIR is the directory with `profiles.ini`
+or one profile directory. The default is the profile the installed Firefox
+starts with; `--from-profile` takes a directory name (`ab12cd34.default`) or a
+display name. Firefox may be running. `--only` and `--domains` work as above.
+
+- Both password stores are read: `logins.json` and the newer `logins.db`,
+  whichever the profile uses. The keys come from `key4.db`; profiles older
+  than Firefox 58 (`key3.db`) are not supported.
+- If a primary password is set, give it with `--primary-password-file FILE`
+  (`-` = stdin). Without it the cookies are still imported and the passwords
+  are counted as undecryptable.
+- Cookies of containers and partitioned (third-party) cookies are left out:
+  they would replace the normal cookie of the same name. Firefox's own
+  secrets, such as its Sync keys, are never copied.
+- Session cookies are not in Firefox's database, so sites that use only those
+  ask for a login again.
+
 - `serve -profile NAME|DIR` overrides the selection for one run; `-cache-dir
   DIR` keeps the HTTP cache elsewhere and `-cache-mb N` limits its size.
 

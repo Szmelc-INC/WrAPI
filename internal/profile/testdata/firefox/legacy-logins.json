@@ -1,0 +1,11 @@
+{
+ "logins": [
+  {
+   "hostname": "https://old.example.com",
+   "formSubmitURL": "",
+   "encryptedUsername": "MDIEEPgAAAAAAAAAAAAAAAAAAAEwFAYIKoZIhvcNAwcECEFCQ0RFRkdIBAhOTEZZA1THfA==",
+   "encryptedPassword": "MDIEEPgAAAAAAAAAAAAAAAAAAAEwFAYIKoZIhvcNAwcECEFCQ0RFRkdIBAihZM+OMzd/0g==",
+   "timeCreated": 1500000000000
+  }
+ ]
+}
