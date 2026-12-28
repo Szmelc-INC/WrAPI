@@ -813,7 +813,8 @@ by the current profile and not written any more.
 
 The pool is the setting `pool` (default
 `google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
-see what you send.
+see what you send. Models of a [szmelc-router](#szmelc-router-and-silkrouter)
+can be members too: `pool=google-ai,chatgpt,router/fast`.
 
 `jimmy` is not in the default pool until it has been checked live. Name it in a
 list (`--driver jimmy,mercury`) or add it to the setting: when the site cannot
@@ -1242,8 +1243,15 @@ and ~40 more) behind one OpenAI endpoint. The two use each other:
   `/v1/followup`, batches, chains and agents send the whole history each
   turn, with the system prompt, role and context as its system message;
   with `redact` on, the history is scrubbed as a whole, one token per secret.
-  A `router/…` name need not be listed (`router/PROVIDER/MODEL` works);
-  pool members cannot be `router/…` yet. `/v1/models` lists the route
+  A `router/…` name need not be listed (`router/PROVIDER/MODEL` works).
+  In a list or the `pool` setting (`google-ai,router/fast`) it is one site
+  among others for one-shot requests: its failures cool it down and the next
+  site answers, and the other way round; the answer says `via`. `auto` takes
+  members of the pool for a little worse than any measured site, until the
+  results here say otherwise. A conversation that the server places
+  (`/v1/say` with a list, `pool` or `auto`) leaves them out; agents, chains
+  and batches choose one site themselves and use them. With the router off
+  they are skipped. `/v1/models` lists the route
   aliases (cached for 5 minutes; `wrapi drivers --routes`, shell completion
   and `wrapi doctor` read them). `router_token` is the router's bearer token.
 - **router → WRAPI**: szmelc-router has a provider `wrapi`
@@ -1252,8 +1260,8 @@ and ~40 more) behind one OpenAI endpoint. The two use each other:
 - **router as a driver**: the API driver `szmelc-router`
   (`wrapi/szmelc-router`, kind `openai`, the router's `auto` route at
   `${SZMELC_ROUTER_URL:-http://127.0.0.1:8788}/v1`) is the router as a site
-  with conversations: it works in `say`, sessions, lists, pools and chains,
-  which `router/…` does not.
+  with conversations: unlike `router/…` it also gets those that the server
+  places by a list, `pool` or `auto`.
 - **No loops**: every Szmelc layer adds its name to `X-Szmelc-Hop` when it
   hands a request on (WRAPI `wrapi`, the router `szmelc-router`), keeps the
   hops it got in front, and refuses (508) a request that already carries its

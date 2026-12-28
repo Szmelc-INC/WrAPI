@@ -17,7 +17,7 @@ func ttsServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Server{drivers: r, opt: Options{Pool: []string{"chatgpt", "gemini"}}}
+	return &Server{drivers: r, opt: Options{Pool: []string{"router/fast", "chatgpt", "gemini"}}}
 }
 
 func TestTTSDrivers(t *testing.T) {
@@ -33,6 +33,9 @@ func TestTTSDrivers(t *testing.T) {
 	}
 	if _, err := s.ttsDrivers("chatgpt"); !errors.Is(err, engine.ErrNoTTS) {
 		t.Fatalf("chatgpt does not read aloud yet: %v", err)
+	}
+	if _, err := s.ttsDrivers("router/fast"); !errors.Is(err, engine.ErrNoTTS) {
+		t.Fatalf("the router does not read aloud: %v", err)
 	}
 	if _, err := s.ttsDrivers("nope"); !errors.Is(err, driver.ErrUnknown) {
 		t.Fatalf("unknown driver: %v", err)

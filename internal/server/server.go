@@ -322,12 +322,19 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		s.health.describe(d["id"].(string), d)
 	}
 	// "auto" goes before the pool: older clients take the last list for it.
-	if auto := s.describeAuto(drivers); auto != nil {
+	routed := s.routedModels(r)
+	sites := slices.Clone(drivers)
+	for _, m := range routed {
+		if d := m["wrapi"].(map[string]any); d["in_pool"] == true {
+			sites = append(sites, d) // a copy of the cached entry
+		}
+	}
+	if auto := s.describeAuto(sites, !fromRouter(r)); auto != nil {
 		drivers = append(drivers, auto)
 	}
-	if len(s.opt.Pool) > 0 {
+	if pool := s.poolFor(r); len(pool) > 0 {
 		drivers = append(drivers, map[string]any{
-			"id": PoolID, "label": "first usable of " + strings.Join(s.opt.Pool, ", "), "default": false, "members": s.opt.Pool,
+			"id": PoolID, "label": "first usable of " + strings.Join(pool, ", "), "default": false, "members": pool,
 		})
 	}
 	data := make([]map[string]any, 0, len(drivers))
@@ -339,13 +346,21 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	data = append(data, s.chainModels()...)
-	data = append(data, s.routerModels(r)...)
+	data = append(data, routed...)
 	respondJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
 // modelDriver maps an OpenAI model name ("wrapi/<driver>", a bare driver
-// id, "wrapi" or empty) to a driver id; "" means the default.
+// id, "wrapi" or empty) to a driver id; "" means the default. A list may
+// have router/MODEL among its names.
 func modelDriver(model string) string {
+	names := strings.Split(model, ",")
+	for i, n := range names {
+		names[i] = strings.TrimPrefix(strings.TrimSpace(n), "wrapi/")
+	}
+	if slices.ContainsFunc(names, isRouted) {
+		return strings.Join(names, ",")
+	}
 	if i := strings.Index(model, "/"); i >= 0 {
 		return model[i+1:]
 	}
@@ -376,7 +391,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		s.handleChainModel(w, r, req)
 		return
 	}
-	if strings.HasPrefix(req.Model, RouterPrefix) {
+	if routedAlone(req.Model) {
 		s.handleRouterChat(w, r, raw, req)
 		return
 	}
@@ -420,6 +435,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		x := map[string]any{"sources": a.Sources, "url": a.URL, "session": sess.ID, "mode": a.Mode, "partial": a.Partial}
 		if a.Fallback != "" {
 			x["fallback"], x["reason"] = a.Fallback, a.Reason
+		}
+		if a.Via != "" {
+			x["via"] = a.Via
 		}
 		return x
 	}
@@ -636,7 +654,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 			return
 		}
 		start := time.Now()
-		if strings.HasPrefix(req.Driver, RouterPrefix) {
+		if routedAlone(req.Driver) {
 			s.promptRouter(w, r, req, mode, start)
 			return
 		}
@@ -683,6 +701,9 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		}
 		if a.Fallback != "" {
 			result["fallback"], result["reason"] = a.Fallback, a.Reason
+		}
+		if a.Via != "" {
+			result["via"] = a.Via
 		}
 		if req.Stream {
 			line(result)
@@ -734,7 +755,7 @@ func (s *Server) sessionSite(id, choice string) (string, error) {
 	if !driver.HasAuto(choice) {
 		return choice, nil
 	}
-	ids, err := s.order(choice, 0)
+	ids, err := s.order(choice, 0, false)
 	if err != nil {
 		return "", err
 	}
@@ -958,7 +979,10 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 func respondErr(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, ""
 	var api *client.Error // from a step of a chain
+	var routed *routerError
 	switch {
+	case errors.As(err, &routed):
+		status, code = routed.status, "router"
 	case errors.As(err, &api):
 		status, code = api.Status, api.Code
 	case errors.Is(err, engine.ErrBlocked):

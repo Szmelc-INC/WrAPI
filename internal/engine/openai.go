@@ -155,7 +155,7 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 	if resp.StatusCode != http.StatusOK {
 		msg := apiErrorText(resp.Body)
 		switch {
-		case tooLong(resp.StatusCode, msg):
+		case TooLong(resp.StatusCode, msg):
 			if len(msgs) > 1 {
 				return "", false, fmt.Errorf("%s: %w (HTTP %d: %s); start a new conversation", spec.Label, ErrChatFull, resp.StatusCode, msg)
 			}
@@ -193,8 +193,8 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 
 var tooLongRE = regexp.MustCompile(`(?i)context[ _](?:length|window|size)|maximum context|(?:prompt|input|request) is too (?:long|large)|too many (?:input )?tokens`)
 
-// tooLong tells whether an API refused a request for its length.
-func tooLong(status int, msg string) bool {
+// TooLong tells whether an API refused a request for its length.
+func TooLong(status int, msg string) bool {
 	switch status {
 	case http.StatusRequestEntityTooLarge:
 		return true

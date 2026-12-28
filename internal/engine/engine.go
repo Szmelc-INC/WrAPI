@@ -106,6 +106,9 @@ type Answer struct {
 	// declined the prompt (Reason: "declined"); "": none.
 	Fallback string `json:"fallback,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Via is the provider and model that answered for a szmelc-router
+	// ("router/MODEL" in a list or the pool); "": the driver itself.
+	Via string `json:"via,omitempty"`
 }
 
 // Config controls the engine. Values come from env vars / CLI flags.

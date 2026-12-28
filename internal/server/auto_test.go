@@ -110,7 +110,7 @@ func TestAutoOnBundledDrivers(t *testing.T) {
 	s := bundled(t, "", DefaultPool+",meta-ai,bsc-alia")
 	first := func(choice string, chars int) string {
 		t.Helper()
-		ids, err := s.order(choice, chars)
+		ids, err := s.order(choice, chars, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestAutoOnBundledDrivers(t *testing.T) {
 	if got := first("auto:search", 100); got != "google-ai" {
 		t.Errorf("search: %s", got)
 	}
-	code, err := s.order("auto:code", 3000)
+	code, err := s.order("auto:code", 3000, true)
 	if err != nil || !slices.Contains([]string{"mercury", "chatgpt"}, code[0]) || code[len(code)-1] != "google-ai" {
 		t.Errorf("code: %q %v", code, err)
 	}
@@ -131,7 +131,7 @@ func TestAutoOnBundledDrivers(t *testing.T) {
 		t.Errorf("code: %q", code)
 	}
 	// The rest of the pool is a last resort.
-	if ids, _ := s.order("auto,pool", 100); ids[len(ids)-1] != "bsc-alia" || len(ids) != 8 {
+	if ids, _ := s.order("auto,pool", 100, true); ids[len(ids)-1] != "bsc-alia" || len(ids) != 8 {
 		t.Errorf("%q", ids)
 	}
 	// Six at once go to six sites.
@@ -149,7 +149,7 @@ func TestAutoOnBundledDrivers(t *testing.T) {
 		t.Error("a cooling site was chosen")
 	}
 
-	if _, err := bundled(t, "", "meta-ai").order("auto", 1); err == nil {
+	if _, err := bundled(t, "", "meta-ai").order("auto", 1, true); err == nil {
 		t.Error("nothing to choose from, and no error")
 	}
 	if _, err := bundled(t, "", "meta-ai").members("auto"); !errors.Is(err, errNoAuto) {
