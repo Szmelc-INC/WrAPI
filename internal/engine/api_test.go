@@ -239,3 +239,48 @@ func TestDeleteEndsWaitingRequests(t *testing.T) {
 		}
 	}
 }
+
+// A retired conversation leaves the table, but the request that already runs
+// on it gets its answer.
+func TestRetireLetsTheRunningRequestFinish(t *testing.T) {
+	asked, hang := make(chan struct{}, 1), make(chan struct{})
+	js := newJimmyServer(t, func(int, map[string]any) (int, string) {
+		asked <- struct{}{}
+		<-hang
+		return 200, "late"
+	})
+	e := newTestEngine(t)
+	s := jimmySession(t, e, "s", js.URL)
+	answered := make(chan error, 1)
+	go func() {
+		a, err := e.Ask(context.Background(), s, Fresh, "hi", time.Minute, nil)
+		if err == nil && a.Answer != "late" {
+			err = errors.New(a.Answer)
+		}
+		answered <- err
+	}()
+	<-asked
+	retired := make(chan error, 1)
+	go func() { retired <- e.RetireSession("s") }()
+	for {
+		if _, err := e.Find("s"); err != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case err := <-answered:
+		t.Errorf("the running request ended early: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		close(hang)
+		if err := <-answered; err != nil {
+			t.Errorf("the running request: %v", err)
+		}
+	}
+	if err := <-retired; err != nil {
+		t.Error(err)
+	}
+	if _, err := e.Ask(context.Background(), s, Fresh, "x", time.Second, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a retired conversation took a prompt: %v", err)
+	}
+}

@@ -686,14 +686,23 @@ func (e *Engine) Sessions() []map[string]any {
 	return out
 }
 
-// DeleteSession drops a session and closes its tab.
-func (e *Engine) DeleteSession(id string) error {
+// DeleteSession drops a session, ends its requests and closes its tab.
+func (e *Engine) DeleteSession(id string) error { return e.drop(id, true) }
+
+// RetireSession is DeleteSession for a session that something else replaces:
+// a request that already runs on it still gets its answer.
+func (e *Engine) RetireSession(id string) error { return e.drop(id, false) }
+
+func (e *Engine) drop(id string, abort bool) error {
 	e.mu.Lock()
 	s, ok := e.sessions[id]
 	delete(e.sessions, id)
 	e.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("session %q: %w", id, ErrNotFound)
+	}
+	if abort {
+		s.end()
 	}
 	e.closeTab(s, true)
 	e.saveSessions()
@@ -753,14 +762,10 @@ func (e *Engine) reapTabs(idle time.Duration) {
 	}
 }
 
-// closeTab closes a session's own tab, for good when its session is gone:
-// that also ends the requests which still use the session or wait for it.
+// closeTab closes a session's own tab, for good when its session is gone.
 // Shared tabs stay open. A request that still uses the tab holds the caller
 // up for a moment only; the tab closes as soon as it is done.
 func (e *Engine) closeTab(s *Session, gone bool) {
-	if gone {
-		s.end()
-	}
 	if s.spec.SingleTab {
 		return
 	}
@@ -769,6 +774,9 @@ func (e *Engine) closeTab(s *Session, gone bool) {
 		defer close(closed)
 		s.tab.sem <- struct{}{}
 		defer s.tab.unlock()
+		if gone {
+			s.end()
+		}
 		if s.tab.page != nil {
 			_ = s.tab.page.Close()
 			s.tab.page = nil
