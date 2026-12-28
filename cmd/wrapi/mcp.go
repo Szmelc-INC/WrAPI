@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -309,8 +310,15 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 				if err != nil {
 					return "", err
 				}
+				var mu sync.Mutex
 				outs, err := fan(ctx, mode, sites, func(ctx context.Context, site string) (string, error) {
-					return x.mcpAgent(ctx, c, a.Task, site, dir, a.Steps, false, choice)
+					own := c
+					own.Progress = func(text string) {
+						mu.Lock()
+						defer mu.Unlock()
+						c.Progress(site + " " + text)
+					}
+					return x.mcpAgent(ctx, own, a.Task, site, dir, a.Steps, false, choice)
 				})
 				if err != nil {
 					return "", err

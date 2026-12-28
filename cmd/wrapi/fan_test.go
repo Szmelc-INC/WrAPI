@@ -179,17 +179,24 @@ func TestAgentFan(t *testing.T) {
 	var stopped atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
-			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true}},{"wrapi":{"id":"b"}},{"wrapi":{"id":"slow"}},{"wrapi":{"id":"pool","members":["a","b"]}}]}`)
+			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true}},{"wrapi":{"id":"b"}},{"wrapi":{"id":"slow"}},{"wrapi":{"id":"tired","status":"cooling","cooldown_s":600}},{"wrapi":{"id":"pool","members":["a","tired","b"]}}]}`)
 			return
 		}
 		var req struct{ Driver string }
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Driver == "tired" {
+			t.Error("asked a site that cools down")
+		}
 		if req.Driver == "slow" {
 			select {
 			case <-r.Context().Done():
 				stopped.Add(1)
 			case <-time.After(10 * time.Second):
 			}
+			return
+		}
+		if r.URL.Path == "/v1/ask" {
+			json.NewEncoder(w).Encode(map[string]any{"answer": "```\n@list .\n```", "driver": req.Driver, "session": "s-" + req.Driver})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"answer": "```\n@done\nseen by " + req.Driver + "\n```", "driver": req.Driver, "session": "s-" + req.Driver})
@@ -203,6 +210,18 @@ func TestAgentFan(t *testing.T) {
 	out, err = runCmd(t, addr, "agent", "-q", "-no-run", "-read-only", "-C", dir, "-driver", "race:slow,b", "look around")
 	if err != nil || out != "seen by b\n" {
 		t.Fatalf("%q %v", out, err)
+	}
+	// The MCP tool, which reports the progress of each site.
+	var progress []string
+	for _, tool := range (&cli{addr: addr}).mcpTools("", dir, dir, false) {
+		if tool.Name == "wrapi_agent" {
+			out, err = tool.Run(context.Background(), mcp.Call{
+				Args: json.RawMessage(`{"task":"look","driver":"each"}`), Progress: func(s string) { progress = append(progress, s) },
+			})
+		}
+	}
+	if err != nil || out != "### a\n\nseen by a\n\n### b\n\nseen by b" || len(progress) != 2 || progress[0][:2] == progress[1][:2] {
+		t.Fatalf("%q %v %q", out, err, progress)
 	}
 	list, err := agentJournal().List()
 	if err != nil || len(list) != 4 {

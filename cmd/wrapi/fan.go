@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"wrapi/internal/client"
@@ -25,7 +26,9 @@ type fanned[T any] struct {
 	err  error
 }
 
-// routeSites names the sites of a routing mode.
+// routeSites names the sites of a routing mode. Those that cool down are left
+// out, and named on stderr, while others are free: they would only fail, or
+// keep an agent waiting.
 func (x *cli) routeSites(ctx context.Context, mode, spec string) ([]string, error) {
 	if driver.HasAuto(spec) {
 		return nil, usageError(fmt.Sprintf("-driver %s:%s: auto picks one site at a time: name the sites, or use pool", mode, spec))
@@ -38,7 +41,19 @@ func (x *cli) routeSites(ctx context.Context, mode, spec string) ([]string, erro
 	if err != nil {
 		return nil, fmt.Errorf("-driver %s:%s: %w", mode, spec, err)
 	}
-	return sites, nil
+	var free, cooling []string
+	for _, site := range sites {
+		if slices.ContainsFunc(all, func(d client.Driver) bool { return d.ID == site && d.Status == "cooling" }) {
+			cooling = append(cooling, site)
+		} else {
+			free = append(free, site)
+		}
+	}
+	if len(free) == 0 || len(cooling) == 0 {
+		return sites, nil
+	}
+	fmt.Fprintf(os.Stderr, "wrapi: left out, cooling down: %s\n", strings.Join(cooling, ", "))
+	return free, nil
 }
 
 // fan asks every site at once and returns what they gave, in the order of the

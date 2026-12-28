@@ -879,7 +879,8 @@ wrapi agent -read-only -driver each:chatgpt,mercury "Review the error handling"
 ```
 
 `each` and `race` alone mean the pool, `each:a,b` and `race:a,b` these sites
-(not `auto`, which picks one at a time). Every site is asked once, on its own.
+(not `auto`, which picks one at a time). Every site is asked once, on its own;
+sites that cool down are left out while others are free.
 Sites that fail are noted on stderr; the command fails only when all do. In a
 race an empty answer or one cut off by the timeout does not win. With `-json`,
 `each` prints a list of answers, with `error` for those that failed.
