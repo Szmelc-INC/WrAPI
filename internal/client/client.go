@@ -22,6 +22,9 @@ import (
 type Client struct {
 	Addr  string
 	Token string
+	// NoLocal keeps refusals away from the local model that takes what the
+	// sites decline.
+	NoLocal bool
 }
 
 // Error is an error status of the server.
@@ -60,6 +63,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body any) (*http.R
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if c.NoLocal {
+		req.Header.Set("X-Wrapi-No-Local", "1")
+	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -170,6 +176,9 @@ type Driver struct {
 	Members    []string `json:"members,omitempty"` // of the pool, and of "auto" with the best first
 	Kind       string   `json:"kind,omitempty"`    // "chain" for chains offered as models, "router" for router/MODEL
 	InPool     bool     `json:"in_pool,omitempty"` // of a router/MODEL: the pool has it
+	// RefusalLocal marks the driver that gets what others decline: "open",
+	// or "quiet" while the GPU must stay quiet.
+	RefusalLocal string `json:"refusal_local,omitempty"`
 
 	// What "auto" goes by, see driver.AutoSpec.
 	Auto     *driver.AutoSpec    `json:"auto,omitempty"`      // nil: never chosen

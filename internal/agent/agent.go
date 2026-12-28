@@ -137,6 +137,10 @@ type Agent struct {
 	// down) and the wait the site asked for (0: unknown). nil: the run ends
 	// when every site refused.
 	Passing func(err error) (wait time.Duration, ok bool)
+	// Refused reports whether a summary reads as a refusal of the task. Such
+	// a @done, with no file changed, moves the run to another site instead
+	// of ending it. nil: a refusal is an answer.
+	Refused func(summary string) bool
 	// Patience is how long to wait in all for sites that refuse; 0: no
 	// limit.
 	Patience time.Duration
@@ -166,6 +170,9 @@ var (
 	ErrSteps = errors.New("step limit reached")
 	// ErrConfused means the model does not follow the protocol.
 	ErrConfused = errors.New("the model does not follow the protocol")
+	// ErrRefused means the model declined the task, and no other site was
+	// left to take it.
+	ErrRefused = errors.New("the model declined the task")
 	// ErrFull means that the site takes no more messages in this
 	// conversation; a new one may go on.
 	ErrFull = errors.New("the conversation is too long to go on")
@@ -193,10 +200,12 @@ const (
 	restartAfter = 2
 	maxConfused  = 4
 	// maxHops bounds the moves to other sites while replies stay unusable.
-	maxHops   = 3
-	keptLog   = 200   // actions kept in the state
-	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @status, @diff, @write, @edit, @patch, @undo, @run, @test, @plan, @note, @digest or @done."
+	maxHops = 3
+	// maxRefusals bounds the moves after a @done that declines the task.
+	maxRefusals = 3
+	keptLog     = 200   // actions kept in the state
+	keptNotes   = 20000 // UTF-16 units of notes kept
+	askAgain    = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @status, @diff, @write, @edit, @patch, @undo, @run, @test, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -251,6 +260,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 	}
 	a.st.Chats++
 	confused, hops := 0, 0 // hops: moves to other sites while confused
+	refusals := 0
 	backoff, waited := FirstBackoff, time.Duration(0)
 	for a.MaxSteps <= 0 || a.st.Step < a.MaxSteps {
 		if why := a.tooLong(prompt); why != "" {
@@ -326,7 +336,23 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
-			a.st.Summary = strings.TrimSpace(actions[0].Body)
+			summary := strings.TrimSpace(actions[0].Body)
+			if a.Refused != nil && len(a.st.Touched) == 0 && a.Refused(summary) {
+				why := fmt.Errorf("%w: %s", ErrRefused, Clip(summary, 300))
+				s, ok := a.Model.(Switcher)
+				if refusals++; !ok || refusals > maxRefusals || !s.Switch(ctx, why) {
+					return "", why
+				}
+				a.event(Event{Type: "note", Step: step, Text: "moving to another site: " + why.Error()})
+				a.fresh()
+				a.st.Chats++
+				prompt = a.handover("the run moved to another site")
+				if err := a.save(); err != nil {
+					return "", err
+				}
+				continue
+			}
+			a.st.Summary = summary
 			if err := a.save(); err != nil {
 				return "", err
 			}
@@ -762,7 +788,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 	helper := &Agent{
 		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns, ChatChars: a.ChatChars,
 		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
-		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions, NoCheck: a.NoCheck,
+		Passing: a.Passing, Refused: a.Refused, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions, NoCheck: a.NoCheck,
 	}
 	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)
 	a.touch(helper.st.Touched...)

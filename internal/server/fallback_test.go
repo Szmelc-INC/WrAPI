@@ -178,3 +178,41 @@ func TestRefusalFallbackLimits(t *testing.T) {
 		t.Fatalf("stream: HTTP %d %s", w.Code, w.Body.String())
 	}
 }
+
+// The listing says which driver gets what others decline, and whether it may.
+func TestModelsNameTheFallback(t *testing.T) {
+	site, _ := openaiSite(t, func(int64) string { return "x" })
+	urls := map[string]string{"refuser": site.URL, "good": site.URL, "local": site.URL}
+	for _, c := range []struct {
+		fallback string
+		open     bool
+		want     string
+	}{{"local", true, "open"}, {"local", false, "quiet"}, {"", true, ""}} {
+		gate(t, c.open)
+		s := fallbackServer(t, c.fallback, urls)
+		r := httptest.NewRequest("GET", "/v1/models", nil)
+		r.Host = "127.0.0.1:8787"
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		var out struct {
+			Data []struct {
+				Wrapi struct {
+					ID    string
+					Local string `json:"refusal_local"`
+				}
+			}
+		}
+		if err := json.NewDecoder(w.Body).Decode(&out); err != nil || len(out.Data) == 0 {
+			t.Fatalf("%v, %d models", err, len(out.Data))
+		}
+		for _, d := range out.Data {
+			want := ""
+			if d.Wrapi.ID == "local" {
+				want = c.want
+			}
+			if d.Wrapi.Local != want {
+				t.Errorf("%+v: %s says %q", c, d.Wrapi.ID, d.Wrapi.Local)
+			}
+		}
+	}
+}

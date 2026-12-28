@@ -139,6 +139,7 @@ func agentCmd(x *cli) error {
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	runner := x.fs.String("runner", "", "run commands as `COMMAND` -- argv… instead of in bubblewrap, e.g. in a container that has the directory mounted; split at spaces, no quoting")
+	noLocal := x.fs.Bool("no-local", false, "keep refusals away from the uncensored local model (refusal_local): a @done that declines the task ends the run as its answer, any other refusal moves on to the other sites of the run only; the default with -runner, whose tasks may come from others (-no-local=false: reroute them too)")
 	keep := x.fs.Bool("keep", false, "keep the conversations afterwards (see wrapi sessions)")
 	notify := x.fs.String("notify", "", "`command` to run at the end (WRAPI_RUN, WRAPI_STATUS and WRAPI_TEXT are set)")
 	quiet := x.fs.Bool("q", false, "print only the summary")
@@ -314,7 +315,7 @@ func agentCmd(x *cli) error {
 	rec := agent.Record{
 		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
 		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
-		ReadOnly: *readOnly, NoRun: *noRun, NoCheck: *noCheck, Net: *network, RO: ro, Runner: run, Functions: fnNames, Keep: *keep, Notify: *notify, Prompts: choice,
+		ReadOnly: *readOnly, NoRun: *noRun, NoCheck: *noCheck, Net: *network, RO: ro, Runner: run, Functions: fnNames, NoLocal: *noLocal || len(run) > 0 && !set["no-local"], Keep: *keep, Notify: *notify, Prompts: choice,
 	}
 	if background && !set["patience"] {
 		rec.Patience = 0
@@ -695,9 +696,11 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	// Each conversation the run uses is reported once, so that it can be
 	// found in the history.
 	seen := &seenSessions{m: map[string]bool{}}
+	api := x.api()
+	api.NoLocal = api.NoLocal || rec.NoLocal
 	open := func(ctx context.Context, spec string) (*trackedModel, error) {
 		// Not every site follows the protocol of an agent: those good at code do.
-		m, err := x.api().Converse(ctx, orDefault(spec, rec.Driver), "code", stateDir(), rec.Reply)
+		m, err := api.Converse(ctx, orDefault(spec, rec.Driver), "code", stateDir(), rec.Reply)
 		if err != nil {
 			return nil, err
 		}
@@ -741,6 +744,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		Model: model, Work: work, MaxSteps: rec.Steps, MaxPrompt: model.MaxPrompt(), Turns: rec.Turns, ChatChars: rec.ChatChars,
 		MaxDepth: depth, Patience: rec.Patience, OnEvent: log,
 		Passing: func(err error) (time.Duration, bool) { return client.RetryAfter(err, 0), client.Passing(err) },
+		Refused: model.Refused,
 		Sites:   sites,
 		Open: func(ctx context.Context, spec string) (agent.Model, error) {
 			if spec != "" {
