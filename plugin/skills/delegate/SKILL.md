@@ -52,6 +52,7 @@ takes to make it?" If yes, delegate. If no, do it yourself.
 | one question or draft | `wrapi_ask` (add `sources: true` for research) |
 | many independent prompts at once | `wrapi_batch` (`template` + `items`, or `prompts`) |
 | a long answer you only need on disk | `save` (ask/say) or `save_dir` (batch): you get a path and a preview |
+| a second opinion, or the fastest answer | `wrapi_ask` with `driver: "each:a,b"` (all answers, under `### SITE`) or `"race:a,b"` (first valid one); also `wrapi_batch`, and `wrapi agent -read-only` |
 | several turns with one helper | `wrapi_say` with a `session` name, `wrapi_forget` after |
 | a repeatable pipeline: draft → critique → fix, research → summarize, loops | chains (skill `chains`) |
 | a question about files too large for one message (logs, docs, PDFs, a directory) | `wrapi digest FILE… -q "…"` through Bash: read part by part over the pool, answers merged; `-join` for a task per part |

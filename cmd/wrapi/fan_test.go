@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"wrapi/internal/mcp"
+	"wrapi/internal/runs"
 )
 
 // raceSites is a server with a pool of four sites: "slow" answers only when
@@ -170,5 +171,48 @@ func TestMCPEach(t *testing.T) {
 	}
 	if out, err = call("wrapi_batch", `{"prompts":["one"],"driver":"each:fast,cut"}`); err != nil || !strings.Contains(out, "## 1 (fast, cut)") {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestAgentFan(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var stopped atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true}},{"wrapi":{"id":"b"}},{"wrapi":{"id":"slow"}},{"wrapi":{"id":"pool","members":["a","b"]}}]}`)
+			return
+		}
+		var req struct{ Driver string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Driver == "slow" {
+			select {
+			case <-r.Context().Done():
+				stopped.Add(1)
+			case <-time.After(10 * time.Second):
+			}
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"answer": "```\n@done\nseen by " + req.Driver + "\n```", "driver": req.Driver, "session": "s-" + req.Driver})
+	}))
+	defer srv.Close()
+	addr, dir := strings.TrimPrefix(srv.URL, "http://"), t.TempDir()
+	out, err := runCmd(t, addr, "agent", "-q", "-no-run", "-read-only", "-C", dir, "-driver", "each", "look around")
+	if err != nil || out != "### a\n\nseen by a\n\n### b\n\nseen by b\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+	out, err = runCmd(t, addr, "agent", "-q", "-no-run", "-read-only", "-C", dir, "-driver", "race:slow,b", "look around")
+	if err != nil || out != "seen by b\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+	list, err := agentJournal().List()
+	if err != nil || len(list) != 4 {
+		t.Fatalf("%v %v", list, err)
+	}
+	count := map[string]int{}
+	for _, s := range list {
+		count[s.Status]++
+	}
+	if count[runs.Done] != 3 || count[runs.Stopped] != 1 {
+		t.Fatalf("%v", count)
 	}
 }

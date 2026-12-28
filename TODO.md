@@ -127,6 +127,9 @@ Until 0.14.0 `{{file:big}}` was silently shortened to fit one message.
 - [x] Councils over different sites: `driver: each` runs a step once per
       site of the pool and keeps every answer.
 - [x] `driver: race:a,b`: the fastest valid answer wins, the others stop.
+- [x] The same for `wrapi ask -driver`, `wrapi_ask`, `wrapi_batch` and
+      read-only agents.
+- [ ] `each` and `race` for agents that write: a copy of the directory per site.
 
 ## 6. Functions: our own tools, in any language
 

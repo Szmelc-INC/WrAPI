@@ -352,7 +352,7 @@ func (x *cli) agentFan(j *agent.Journal, rec agent.Record, mode string, sites []
 			switch {
 			case x.json:
 				_ = enc.Encode(tagged{ids[site], site, e})
-			case !quiet:
+			case !quiet && e.Type != "done": // which prints nothing here
 				fmt.Fprint(os.Stderr, paintTo(os.Stderr, cAcc, site)+" ")
 				printEventTo(os.Stderr, e, rec.Steps, false)
 			}
