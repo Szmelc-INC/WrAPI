@@ -181,6 +181,8 @@ model does not follow the protocol.
 |--------|-|
 | `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used; a hit on a long line shows the text around its matches |
 | `@map [PATH]` | the files below a path with their top-level symbols and line numbers (Go, JS/TS, Python, Rust, C/C++, shell); shortened to fit, symbols first. The first message carries the map of a directory with code |
+| `@status [PATH]` | the git branch, the changed and new files below a path and the last five commits; read-only, files that may hold secrets left out |
+| `@diff [PATH]` | the changes since the last commit (staged or not) as a unified diff, of one file or directory, and the new files git does not track yet; read-only (no locks, hooks, external diff drivers or text conversions) |
 | `@write` `@edit` | replace a file, or exact lines of it; a missed edit says where the lines really are (same lines apart from whitespace, or where its first line is) |
 | `@patch` | a unified diff of one or more files, all of it or nothing; a hunk goes where its old lines are (wrong line numbers and counts do not matter), an error names the hunk that does not fit; it creates files but does not delete or rename them |
 | `@undo` | take back the last `@write`, `@edit` or `@patch`, again for the one before; not what commands changed |
@@ -559,7 +561,7 @@ they plug into each other like bricks.
 wrapi chain list                                  # bundled ones and your own
 wrapi chain run council "Is P = NP?"              # ask three AIs, merge the answers
 wrapi chain run research+summarize "…"            # joined: each gets the result of the one before
-wrapi chain run build -C . -write "Fix the tests" # an agent, until .wrapi/check.sh passes
+wrapi chain run build -C . -write "Fix the tests" # coder, tester, reviewer: until .wrapi/check.sh passes and the review approves
 wrapi chain start solve -C . -write "Add OAuth"    # plan, an agent per item, until the plan is done
 wrapi chain start watch -C ~/notes -write "Go releases"   # forever, in the background
 wrapi chain ps; wrapi chain log -f ID; wrapi chain stop ID; wrapi chain resume ID

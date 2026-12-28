@@ -117,6 +117,10 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 		return text, err
 	case "test":
 		return w.check(ctx, 0)
+	case "diff":
+		return w.Diff(ctx, a.Arg, mapUnits)
+	case "status":
+		return w.Status(ctx, a.Arg)
 	case "undo":
 		if strings.TrimSpace(a.Arg) != "" {
 			return "", errors.New("@undo takes no argument (nothing was undone): alone on its line it takes back the last change, of whatever file")

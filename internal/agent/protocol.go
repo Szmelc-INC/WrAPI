@@ -8,6 +8,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -32,6 +33,7 @@ var (
 // tools maps each tool to whether it takes a body.
 var tools = map[string]bool{
 	"list": false, "read": false, "search": false, "map": false, "undo": false, "test": false,
+	"diff": false, "status": false,
 	"write": true, "edit": true, "patch": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 	"fn": true,
@@ -207,6 +209,9 @@ You work on a directory through a script. You see and change it only through act
 @search REGEX - find lines in all files (the regex on the action line)
 @map PATH - all files below PATH with their top-level symbols as name:line
 `)
+	if a.Work.InGit(context.Background()) {
+		b.WriteString("@status - the git branch, changed and new files, the last commits (PATH optional)\n@diff - your changes since the last commit as a unified diff (PATH optional: one file or directory)\n")
+	}
 	if !a.Work.ReadOnly {
 		b.WriteString(`@write PATH - body: the complete new content of the file
 @edit PATH - body: a line <<<<, the exact old lines, a line ====, the new lines, a line >>>> (repeatable)
