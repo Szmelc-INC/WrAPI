@@ -413,8 +413,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		choice: req.Choice, ownSystem: slices.ContainsFunc(req.Messages, func(m chatMessage) bool {
 			return m.Role == "system" || m.Role == "developer"
 		}),
-		prompt: func(sess *engine.Session) string {
-			prompt = chatPrompt(req.Messages, sess.Turns() > 0, tools, req.ToolChoice)
+		plain: func(goesOn bool) string {
+			prompt = chatPrompt(req.Messages, goesOn, tools, req.ToolChoice)
+			return prompt
+		},
+		tokens: func(t redact.Tokens) { unredact = t },
+		prompt: func(goesOn bool) string {
+			prompt = chatPrompt(req.Messages, goesOn, tools, req.ToolChoice)
 			if s.opt.Redact {
 				prompt, unredact = redact.Scrub(prompt)
 			}
@@ -677,7 +682,9 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 		job := request{
 			session: req.Session, ephemeral: req.Ephemeral && mode == engine.Fresh, driver: req.Driver, mode: mode, noLocal: noLocal(r),
 			timeout: s.timeoutFor(req.TimeoutS, len(promptText), req.Driver), onDelta: onDelta, choice: req.Choice, run: req.Run,
-			prompt: func(*engine.Session) string { return promptText },
+			prompt: func(bool) string { return promptText },
+			plain:  func(bool) string { return req.Prompt },
+			tokens: func(t redact.Tokens) { unredact = t },
 		}
 		if job.ephemeral {
 			job.oneShot = promptText
@@ -714,7 +721,7 @@ func (s *Server) prompt(mode string) http.HandlerFunc {
 }
 
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
-	respondJSON(w, http.StatusOK, map[string]any{"sessions": s.eng.Sessions()})
+	respondJSON(w, http.StatusOK, map[string]any{"sessions": s.sessions()})
 }
 
 func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
@@ -724,6 +731,18 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !decode(w, r, &req) {
 		return
+	}
+	if d, turns := s.rsess.state(req.ID); d != "" {
+		members, err := s.members(req.Driver)
+		if req.Driver == "" || err == nil && slices.Contains(members, d) {
+			respondJSON(w, http.StatusOK, map[string]any{"session": req.ID, "driver": d})
+			return
+		}
+		if turns > 0 {
+			respondErr(w, conflict(req.ID, d, req.Driver))
+			return
+		}
+		s.rsess.drop(req.ID)
 	}
 	site, err := s.sessionSite(req.ID, req.Driver)
 	if err != nil {
@@ -791,13 +810,12 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "query param id is required")
 		return
 	}
-	if s.rsess.drop(id) {
-		respondJSON(w, http.StatusOK, map[string]string{"deleted": id})
-		return
-	}
-	if err := s.eng.DeleteSession(id); err != nil {
-		respondErr(w, err)
-		return
+	routed := s.rsess.drop(id)
+	if s.eng != nil {
+		if err := s.eng.DeleteSession(id); err != nil && !(routed && errors.Is(err, engine.ErrNotFound)) {
+			respondErr(w, err)
+			return
+		}
 	}
 	s.setPending(id, false)
 	respondJSON(w, http.StatusOK, map[string]string{"deleted": id})
@@ -891,8 +909,8 @@ func (s *Server) handleProfileSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
-	s.rsess.drop(r.URL.Query().Get("session"))
-	if err := s.eng.Reset(r.URL.Query().Get("session")); err != nil {
+	routed := s.rsess.reset(sessionID(r.URL.Query().Get("session")))
+	if err := s.eng.Reset(r.URL.Query().Get("session")); err != nil && !(routed && errors.Is(err, engine.ErrNotFound)) {
 		respondErr(w, err)
 		return
 	}

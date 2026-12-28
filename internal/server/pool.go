@@ -16,6 +16,7 @@ import (
 	"wrapi/internal/engine"
 	"wrapi/internal/gpugate"
 	"wrapi/internal/prompts"
+	"wrapi/internal/redact"
 )
 
 // PoolID is the driver name that stands for the configured pool.
@@ -98,12 +99,12 @@ func (s *Server) members(spec string) ([]string, error) {
 	return ids, nil
 }
 
-// errOnlyRouters: a conversation was asked of a list without a site.
-var errOnlyRouters = &routerError{http.StatusBadRequest, "a list of router/… takes one-shot requests only (ephemeral); name a single one for a conversation"}
+// errOnlyRouters: a site was asked of a list without one.
+var errOnlyRouters = &routerError{http.StatusBadRequest, "the list has only router/… members, and this needs a site"}
 
 // order are the sites to ask for a prompt of so many characters, one after
-// the other. Without routers those of the router are left out: a
-// conversation needs a site that keeps it.
+// the other. Without routers those of the router are left out: a request that
+// came from it cannot go back, and a session made ahead needs a site.
 func (s *Server) order(spec string, chars int, routers bool) ([]string, error) {
 	routers = routers && s.routerURL() != ""
 	ids, err := expand(spec, s.opt.Pool, func(tag string) ([]string, error) {
@@ -247,8 +248,15 @@ type request struct {
 	driver    string // a choice, see expand
 	mode      string
 	timeout   time.Duration
-	prompt    func(sess *engine.Session) string
-	onDelta   func(string)
+	// prompt is the text to send, for a conversation that goesOn or a new
+	// one; with Redact on, secrets are tokens.
+	prompt func(goesOn bool) string
+	// plain is prompt with its secrets, and tokens takes those that stand
+	// for them in the answer. A conversation with the router needs both: its
+	// history is redacted as a whole.
+	plain   func(goesOn bool) string
+	tokens  func(redact.Tokens)
+	onDelta func(string)
 	// choice is the system prompt, role and context asked for.
 	choice prompts.Choice
 	// ownSystem: the client sent its own system message.
@@ -277,9 +285,25 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	if err != nil {
 		return nil, nil, err
 	}
-	var ids []string    // stays empty when the choice is open
-	continuing := false // a conversation that has begun, on its site
-	if !req.ephemeral {
+	var ids []string        // stays empty when the choice is open
+	continuing := false     // a conversation that has begun, on its site
+	var held *routerSession // the conversation, when the router has it or may get it
+	if id := sessionID(req.session); !req.ephemeral && (s.rsess.has(id) || s.routerURL() != "" && slices.ContainsFunc(members, isRouted)) {
+		if held, err = s.rsess.claim(ctx, id); err != nil {
+			return nil, nil, err
+		}
+		defer s.rsess.release(id, held)
+	}
+	switch {
+	case req.ephemeral:
+	case held != nil && held.turns() > 0:
+		if req.mode != engine.Followup && req.driver != "" && !slices.Contains(members, held.driver) {
+			return nil, nil, conflict(sessionID(req.session), held.driver, choice)
+		}
+		ids, continuing = []string{held.driver}, true
+	case held != nil && held.driver != "" && req.driver == "" && req.mode != engine.Followup:
+		ids = []string{held.driver} // it was reset
+	default:
 		old, err := s.eng.Find(req.session)
 		switch {
 		case err != nil && req.mode == engine.Followup:
@@ -288,6 +312,9 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			ids = []string{old.Driver}
 		case err == nil && old.Turns() > 0 && slices.Contains(members, old.Driver):
 			ids = []string{old.Driver}
+		case err == nil && old.Turns() > 0 && held != nil:
+			// A site would refuse to take it over; so does the router.
+			return nil, nil, conflict(old.ID, old.Driver, choice)
 		}
 		continuing = ids != nil && old.Turns() > 0
 	}
@@ -311,7 +338,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		// A new conversation, so the prompt is that of an unused session.
 		// A request that came from the router can not go back there.
 		looped := slices.ContainsFunc(engine.Hops(ctx), func(h string) bool { return strings.EqualFold(h, routerName) })
-		if ids, err = s.order(choice, units(req.prompt(&engine.Session{})), req.ephemeral && !looped); err != nil {
+		if ids, err = s.order(choice, units(req.prompt(false)), !looped); err != nil {
 			s.choosing.Unlock()
 			if looped && errors.Is(err, errOnlyRouters) {
 				err = fmt.Errorf("%s: %w", choice, engine.ErrLoop)
@@ -343,7 +370,11 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		}
 		defer func() { done(); done = nil }()
 		if isRouted(id) {
-			a, sess, err = s.askRouted(ctx, req, id, onDelta, &ex)
+			if held != nil {
+				a, sess, err = s.sayRouted(ctx, req, id, held, onDelta, &ex)
+			} else {
+				a, sess, err = s.askRouted(ctx, req, id, onDelta, &ex)
+			}
 			return err
 		}
 		if req.ephemeral {
@@ -360,6 +391,9 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		a, err = s.send(ctx, req, sess, onDelta, &ex)
 		if ctx.Err() == nil {
 			s.health.note(sess.Driver, err, time.Since(start))
+		}
+		if err == nil && held != nil {
+			s.rsess.forget(held) // the site has it
 		}
 		return err
 	}
@@ -414,7 +448,7 @@ func (s *Server) send(ctx context.Context, req request, sess *engine.Session, on
 	if err != nil {
 		return nil, err
 	}
-	prompt := req.prompt(sess)
+	prompt := req.prompt(sess.Turns() > 0)
 	ex.prompt, ex.system = prompt, ""
 	if isOpener(req.mode, sess.Turns(), spec.Opener, prompt) {
 		ex.prompt = "" // the client opened the conversation: no exchange of the user's

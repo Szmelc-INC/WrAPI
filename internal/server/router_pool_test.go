@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,36 +125,226 @@ func TestSiteFailsOverToRouter(t *testing.T) {
 	}
 }
 
-// Conversations need a site; they never fall into the router by way of a list.
+// A conversation of a list goes to a member of the router like to a site, and
+// stays there with its history.
 func TestRouterPoolConversations(t *testing.T) {
+	for _, choice := range []string{"pool", "auto", "site,router/fast", "router/fast,router/free"} {
+		for _, id := range []string{"c", ""} {
+			f := newFakeRouter(t)
+			s := routedServer(t, deadURL, f.srv.URL+"/v1", "site,router/fast", nil)
+			say := func(path, prompt, driver string) string {
+				t.Helper()
+				w := hopRequest(s, "POST", path, fmt.Sprintf(`{"prompt":%q,"driver":%q,"session":%q}`, prompt, driver, id), "")
+				var got struct{ Answer, Driver, Session, Via string }
+				_ = json.Unmarshal(w.Body.Bytes(), &got)
+				if w.Code != 200 || got.Answer != "pong" || got.Driver != "router/fast" || got.Session != sessionID(id) || got.Via != "groq/x" {
+					t.Fatalf("%s %s: HTTP %d %s", choice, path, w.Code, w.Body)
+				}
+				return strings.Join(f.msgs(), "|")
+			}
+			if got := say("/v1/say", "one", choice); got != "user:one" {
+				t.Errorf("%s: first turn %q", choice, got)
+			}
+			say("/v1/say", "two", choice)
+			say("/v1/say", "three", "")
+			if got := say("/v1/followup", "four", ""); got != "user:one|assistant:pong|user:two|assistant:pong|user:three|assistant:pong|user:four" {
+				t.Errorf("%s: fourth turn %q", choice, got)
+			}
+			if got := say("/v1/ask", "anew", choice); got != "user:anew" {
+				t.Errorf("%s: anew %q", choice, got)
+			}
+		}
+	}
+}
+
+// A begun conversation is at one place: the other refuses its id.
+func TestRouterConversationConflict(t *testing.T) {
 	f := newFakeRouter(t)
 	site, _ := statusSite(t, 200, reply("from site"))
-	s := routedServer(t, site, f.srv.URL+"/v1", "router/fast,site", nil)
-	for _, choice := range []string{"pool", "auto", "router/fast,site"} {
-		w := hopRequest(s, "POST", "/v1/say", fmt.Sprintf(`{"prompt":"hi","driver":%q,"session":"c-%s"}`, choice, choice[:4]), "")
-		if w.Code != 200 || !strings.Contains(w.Body.String(), "from site") {
-			t.Errorf("%s: HTTP %d %s", choice, w.Code, w.Body)
+	s := routedServer(t, site, f.srv.URL+"/v1", "site,router/fast", nil)
+	say := func(driver, id string) *httptest.ResponseRecorder {
+		return hopRequest(s, "POST", "/v1/say", fmt.Sprintf(`{"prompt":"hi","driver":%q,"session":%q}`, driver, id), "")
+	}
+	for _, c := range []struct{ first, id, other string }{
+		{"router/fast,site", "r", "site"},
+		{"router/fast", "named", "site"},
+		{"site,router/fast", "s", "router/fast"},
+		{"site", "s2", "router/fast,router/free"},
+	} {
+		if w := say(c.first, c.id); w.Code != 200 {
+			t.Fatalf("%s: HTTP %d %s", c.first, w.Code, w.Body)
+		}
+		if w := say(c.other, c.id); w.Code != http.StatusConflict {
+			t.Errorf("%s after %s: HTTP %d %s", c.other, c.first, w.Code, w.Body)
+		}
+		if w := say("", c.id); w.Code != 200 {
+			t.Errorf("no driver after %s: HTTP %d %s", c.first, w.Code, w.Body)
 		}
 	}
-	if w := hopRequest(s, "POST", "/v1/say", `{"prompt":"hi","driver":"router/fast,router/free","session":"r"}`, ""); w.Code != 400 {
-		t.Errorf("only routers: HTTP %d %s", w.Code, w.Body)
+	// The site takes over what the router could not begin.
+	down := routedServer(t, site, deadURL, "site,router/fast", nil)
+	if w := hopRequest(down, "POST", "/v1/say", `{"prompt":"hi","driver":"router/fast,site","session":"x"}`, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "from site") || down.rsess.has("x") {
+		t.Errorf("router down: HTTP %d %s, kept %v", w.Code, w.Body, down.rsess.has("x"))
 	}
-	if id, err := s.sessionSite("", "auto"); err != nil || id != "site" {
-		t.Errorf("session on auto: %q %v", id, err)
+}
+
+func TestRouterConversationEndpoints(t *testing.T) {
+	f := newFakeRouter(t)
+	s := routedServer(t, deadURL, f.srv.URL+"/v1", "site,router/fast", nil)
+	do := func(method, path, body string, want int) string {
+		t.Helper()
+		w := hopRequest(s, method, path, body, "")
+		if w.Code != want {
+			t.Errorf("%s %s %s: HTTP %d %s", method, path, body, w.Code, w.Body)
+		}
+		return w.Body.String()
 	}
-	s.health.note("site", engine.ErrLimit, time.Second)
-	for _, choice := range []string{"pool", "auto"} {
-		w := hopRequest(s, "POST", "/v1/say", fmt.Sprintf(`{"prompt":"hi","driver":%q,"session":"new-%s"}`, choice, choice), "")
-		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
-			t.Errorf("%s while the site cools down: HTTP %d %s", choice, w.Code, w.Body)
+	// An unused session of a site gives way.
+	do("POST", "/v1/sessions", `{"id":"x","driver":"site"}`, 200)
+	do("POST", "/v1/say", `{"prompt":"one","driver":"pool","session":"x"}`, 200)
+	if _, err := s.eng.Find("x"); err == nil {
+		t.Error("the failed site keeps its unused session")
+	}
+	var list struct {
+		Sessions []struct {
+			ID, Driver string
+			Turns      int
 		}
 	}
-	if f.body != nil {
-		t.Errorf("the router got a conversation: %v", f.body)
+	_ = json.Unmarshal([]byte(do("GET", "/v1/sessions", "", 200)), &list)
+	if len(list.Sessions) != 1 || list.Sessions[0].Driver != "router/fast" || list.Sessions[0].Turns != 1 {
+		t.Errorf("sessions: %+v", list.Sessions)
 	}
-	// A client that names the member itself has its results counted.
-	if w := hopRequest(s, "POST", "/v1/say", `{"prompt":"hi","driver":"router/fast","session":"own"}`, ""); w.Code != 200 || s.health.state("router/fast").ok != 1 {
-		t.Errorf("by name: HTTP %d %s", w.Code, w.Body)
+	for _, d := range []string{"", "pool"} {
+		if got := do("POST", "/v1/sessions", fmt.Sprintf(`{"id":"x","driver":%q}`, d), 200); !strings.Contains(got, "router/fast") {
+			t.Errorf("session again on %q: %s", d, got)
+		}
+	}
+	do("POST", "/v1/sessions", `{"id":"x","driver":"site"}`, 409)
+	do("POST", "/v1/reset?session=x", "", 200)
+	do("POST", "/v1/followup", `{"prompt":"two","session":"x"}`, 404)
+	do("POST", "/v1/say", `{"prompt":"two","session":"x"}`, 200) // keeps its driver, not its history
+	if got := strings.Join(f.msgs(), "|"); got != "user:two" {
+		t.Errorf("after reset: %q", got)
+	}
+	do("DELETE", "/v1/sessions?id=x", "", 200)
+	do("DELETE", "/v1/sessions?id=x", "", 404)
+	if got := do("GET", "/v1/sessions", "", 200); !strings.Contains(got, "[]") {
+		t.Errorf("no sessions: %s", got)
+	}
+	do("POST", "/v1/followup", `{"prompt":"three","session":"x"}`, 404)
+}
+
+// The history leaves redacted as a whole: a token means one secret in all of
+// it. What is written to disk has the tokens, the client gets the secrets.
+func TestRouterConversationRedact(t *testing.T) {
+	var sent string
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		var body struct{ Messages []struct{ Content string } }
+		_ = json.Unmarshal(b, &body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, reply("re: "+body.Messages[len(body.Messages)-1].Content))
+	}))
+	defer echo.Close()
+	for _, stream := range []bool{false, true} {
+		root := t.TempDir()
+		s := routedServer(t, deadURL, echo.URL, "site,router/fast", func(o *Options) { o.Redact, o.History = true, &history.Store{Root: root} })
+		for _, ip := range []string{"10.1.2.3", "192.168.0.9"} {
+			w := hopRequest(s, "POST", "/v1/say", fmt.Sprintf(`{"prompt":"host %s","driver":"site,router/fast","session":"x","stream":%t}`, ip, stream), "")
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "re: host "+ip) || strings.Contains(w.Body.String(), "[[R") {
+				t.Errorf("answer for %s: HTTP %d %s", ip, w.Code, w.Body)
+			}
+		}
+		if strings.Contains(sent, "10.1.2.3") || strings.Contains(sent, "192.168") || strings.Count(sent, "[[R1]]") != 2 || !strings.Contains(sent, `"host [[R3]]"`) {
+			t.Errorf("the router got %s", sent)
+		}
+		files := 0
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				files++
+				if b, _ := os.ReadFile(path); strings.Contains(string(b), "10.1.2.3") || strings.Contains(string(b), "192.168") {
+					t.Errorf("secret on disk: %s", b)
+				}
+			}
+			return nil
+		})
+		if files == 0 {
+			t.Error("no history written")
+		}
+		// The tokens of a failed router do not stick to the answer of a site.
+		down := routedServer(t, echo.URL, deadURL, "site,router/fast", func(o *Options) { o.Redact = true })
+		w := hopRequest(down, "POST", "/v1/say", fmt.Sprintf(`{"prompt":"host 10.9.9.9","driver":"router/fast,site","session":"y","stream":%t}`, stream), "")
+		if !strings.Contains(w.Body.String(), "re: host 10.9.9.9") {
+			t.Errorf("site after router: HTTP %d %s", w.Code, w.Body)
+		}
+	}
+}
+
+// An OpenAI client repeats the transcript; the router gets each turn once.
+func TestRouterConversationChat(t *testing.T) {
+	f := newFakeRouter(t)
+	s := routedServer(t, deadURL, f.srv.URL+"/v1", "site,router/fast", nil)
+	hopRequest(s, "POST", "/v1/chat/completions", `{"model":"pool","session":"x","messages":[{"role":"user","content":"one"}]}`, "")
+	w := hopRequest(s, "POST", "/v1/chat/completions", `{"model":"pool","session":"x","messages":[{"role":"user","content":"one"},{"role":"assistant","content":"pong"},{"role":"user","content":"two"}]}`, "")
+	if got := strings.Join(f.msgs(), "|"); w.Code != 200 || got != "user:one|assistant:pong|user:two" {
+		t.Errorf("HTTP %d, the router got %q", w.Code, got)
+	}
+}
+
+// Turns of one conversation wait for each other, also the first ones.
+func TestRouterConversationParallel(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		time.Sleep(20 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, reply("pong"))
+	}))
+	defer slow.Close()
+	s := routedServer(t, slow.URL, slow.URL, "site,router/fast", nil)
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Go(func() {
+			driver := []string{"router/fast,router/free", "router/fast"}[i%2]
+			if w := hopRequest(s, "POST", "/v1/say", fmt.Sprintf(`{"prompt":"hi","driver":%q,"session":"x"}`, driver), ""); w.Code != 200 {
+				t.Errorf("HTTP %d %s", w.Code, w.Body)
+			}
+		})
+	}
+	wg.Wait()
+	if d, n := s.rsess.state("x"); d != "router/fast" || n != 6 {
+		t.Errorf("%s has %d turns", d, n)
+	}
+	if c := s.rsess.m["x"].claims; c != 0 {
+		t.Errorf("%d claims left", c)
+	}
+}
+
+// A long conversation is full; that says nothing about the member.
+func TestRouterConversationFull(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if n++; n > 1 {
+			w.WriteHeader(400)
+			_, _ = io.WriteString(w, `{"error":{"message":"maximum context length is 8192"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, reply("pong"))
+	}))
+	defer srv.Close()
+	s := routedServer(t, deadURL, srv.URL, "router/fast,site", nil)
+	ask := `{"prompt":"hi","driver":"router/fast,site","session":"x"}`
+	hopRequest(s, "POST", "/v1/say", ask, "")
+	for _, body := range []string{ask, `{"prompt":"hi","driver":"router/fast","session":"x"}`} {
+		if w := hopRequest(s, "POST", "/v1/say", body, ""); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), client.CodeChatFull) {
+			t.Errorf("%s: HTTP %d %s", body, w.Code, w.Body)
+		}
+	}
+	if s.health.left("router/fast") != 0 {
+		t.Error("the member cools down")
 	}
 }
 
@@ -165,6 +356,9 @@ func TestRouterPoolLoopAndOff(t *testing.T) {
 	s := routedServer(t, site, f.srv.URL+"/v1", "router/fast,site", nil)
 	if w := hopRequest(s, "POST", "/v1/ask", ask, "szmelc-router"); w.Code != 200 || !strings.Contains(w.Body.String(), "from site") {
 		t.Errorf("from the router: HTTP %d %s", w.Code, w.Body)
+	}
+	if w := hopRequest(s, "POST", "/v1/say", `{"prompt":"hi","driver":"router/fast,site","session":"x"}`, "szmelc-router"); w.Code != 200 || !strings.Contains(w.Body.String(), "from site") {
+		t.Errorf("conversation from the router: HTTP %d %s", w.Code, w.Body)
 	}
 	if f.body != nil || s.health.left("router/fast") != 0 {
 		t.Errorf("looped (%v) or cools down for %v", f.body, s.health.left("router/fast"))
