@@ -103,6 +103,9 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 	case "patch":
 		text, _, err := w.Patch(a.Arg, a.Body)
 		return text, err
+	case "map":
+		text, _, err := w.Map(ctx, a.Arg, mapUnits)
+		return text, err
 	case "undo":
 		return w.undoLast()
 	case "run":

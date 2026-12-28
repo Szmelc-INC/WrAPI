@@ -180,6 +180,7 @@ model does not follow the protocol.
 | Action | |
 |--------|-|
 | `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used |
+| `@map [PATH]` | the files below a path with their top-level symbols and line numbers (Go, JS/TS, Python, Rust, C/C++, shell); shortened to fit, symbols first. The first message carries the map of a directory with code |
 | `@write` `@edit` | replace a file, or exact lines of it; a missed edit says where the lines really are (same lines apart from whitespace, or where its first line is) |
 | `@patch` | a unified diff of one or more files, all of it or nothing; a hunk goes where its old lines are (wrong line numbers and counts do not matter), an error names the hunk that does not fit; it creates files but does not delete or rename them |
 | `@undo` | take back the last `@write`, `@edit` or `@patch`, again for the one before; not what commands changed |
@@ -191,6 +192,12 @@ model does not follow the protocol.
 | `@digest PATH` | a question (body) about a file, directory or glob too large to read, or a line range of a file (`@digest PATH 1-2000`): other chats read it in parts, the answers are merged ([map-reduce](#big-inputs)); over the part limit it says which ranges to digest instead |
 | `@fn NAME` | run one of the [functions](#functions) given with `-fn a,b`; arguments as `key: value` lines or a JSON object |
 | `@done` | finish with a summary |
+
+The agent gets the project's own instructions, `AGENTS.md`, `CLAUDE.md` and
+`.wrapi/instructions.md` at the top of the directory, in its first message and
+with every hand-over (shortened to fit). Files they import and those of parent
+directories or your home are not read. Like everything the agent sees they go to
+the site.
 
 An action is a fenced block: `@tool argument` on the first line, the raw body
 below. There is no JSON to escape, which such models often get wrong;

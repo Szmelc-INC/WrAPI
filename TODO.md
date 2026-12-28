@@ -158,9 +158,9 @@ file, like a chain.
 
 ## 7. Better at code
 
-- [ ] Project instructions: `AGENTS.md`, `CLAUDE.md`, `.wrapi/instructions.md`
+- [x] Project instructions: `AGENTS.md`, `CLAUDE.md`, `.wrapi/instructions.md`
       are read and given to the agent.
-- [ ] A repository map: files with their top-level symbols (Go, JS/TS,
+- [x] A repository map: files with their top-level symbols (Go, JS/TS,
       Python, Rust, C) in the first message and on request (`@map`).
 - [x] `@patch`: unified diffs, applied with context matching and a clear
       error naming the hunk that does not fit.
