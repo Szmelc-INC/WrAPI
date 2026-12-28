@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,10 +22,10 @@ import (
 	"wrapi/internal/profile"
 )
 
-var historyVerbs = []string{"list", "show", "search", "export", "rm", "prune", "stats", "path"}
+var historyVerbs = []string{"list", "show", "search", "export", "fork", "rewind", "rm", "prune", "stats", "path"}
 
 // historyIDVerbs take the id of a conversation in the history.
-var historyIDVerbs = []string{"show", "export", "rm"}
+var historyIDVerbs = []string{"show", "export", "fork", "rewind", "rm"}
 
 // defaultHistoryMB caps the history unless history_mb says otherwise.
 const defaultHistoryMB = 256
@@ -110,6 +111,32 @@ func historyCmd(x *cli) error {
 			return err
 		}
 		return historyExport(h, *prof, rest[0], *format, *out)
+	case "fork":
+		if err := need(1, "fork ID[#N]"); err != nil {
+			return err
+		}
+		return x.historyFork(h, *prof, rest[0])
+	case "rewind":
+		back := 1
+		if len(rest) == 2 {
+			n, err := strconv.Atoi(rest[1])
+			if err != nil || n < 1 {
+				return usageError(fmt.Sprintf("history rewind: want a number of exchanges, not %q", rest[1]))
+			}
+			back, rest = n, rest[:1]
+		}
+		if err := need(1, "rewind ID [K]"); err != nil {
+			return err
+		}
+		// The id itself, before a # is read into it.
+		c, err := h.Find(*prof, rest[0])
+		if err != nil {
+			return err
+		}
+		if c.OneShot {
+			return usageError(c.ID + " holds unrelated queries, there is nothing to rewind")
+		}
+		return x.historyFork(h, c.Profile, fmt.Sprintf("%s#-%d", c.ID, back))
 	case "rm":
 		if len(rest) == 0 {
 			return usageError("usage: wrapi history rm ID…")
@@ -241,16 +268,35 @@ func slicesContains(list []string, s string) bool {
 	return false
 }
 
+// historyFork copies the part of a conversation that ref names to a new one.
+func (x *cli) historyFork(h *history.Store, prof, ref string) error {
+	v, err := h.View(prof, ref)
+	if err != nil {
+		return err
+	}
+	if len(v.Entries) == 0 {
+		return fmt.Errorf("nothing of %[1]s itself is left to copy; to go on from the conversation it continues: wrapi say -continue '%[1]s#0' \"…\"", v.Conversation.ID)
+	}
+	c, err := h.Fork(v)
+	if err != nil {
+		return err
+	}
+	if x.json {
+		return printJSON(map[string]any{"conversation": c, "from": v.Conversation.ID, "turn": v.First + len(v.Entries) - 1})
+	}
+	fmt.Printf("%s  %d exchanges of %s, which stays as it is\n", paint(cAcc, c.ID), c.Turns, v.Conversation.ID)
+	fmt.Println(paint(cDim, fmt.Sprintf("go on from there: wrapi say -continue %s \"…\"", c.ID)))
+	return nil
+}
+
 func (x *cli) historyShow(h *history.Store, prof, id string, last int) error {
-	c, err := h.Find(prof, id)
+	v, err := h.View(prof, id)
 	if err != nil {
 		return err
 	}
-	entries, err := history.Read(c.Path)
-	if err != nil {
-		return err
-	}
+	c, entries, first := v.Conversation, v.Entries, v.First
 	if last > 0 && len(entries) > last {
+		first += len(entries) - last
 		entries = entries[len(entries)-last:]
 	}
 	if x.json {
@@ -259,7 +305,7 @@ func (x *cli) historyShow(h *history.Store, prof, id string, last int) error {
 		}
 		return printJSON(map[string]any{"conversation": c, "entries": entries})
 	}
-	for _, line := range strings.Split(history.Markdown(c, entries), "\n") {
+	for _, line := range strings.Split(history.Markdown(c, entries, first), "\n") {
 		switch {
 		case strings.HasPrefix(line, "# "), strings.HasPrefix(line, "## "):
 			line = paint(cAccB, line)
@@ -385,18 +431,15 @@ func (x *cli) historySearch(h *history.Store, prof, expr string, n int) error {
 }
 
 func historyExport(h *history.Store, prof, id, format, out string) error {
-	c, err := h.Find(prof, id)
+	v, err := h.View(prof, id)
 	if err != nil {
 		return err
 	}
-	entries, err := history.Read(c.Path)
-	if err != nil {
-		return err
-	}
+	c, entries := v.Conversation, v.Entries
 	var text string
 	switch format {
 	case "md", "markdown":
-		text = history.Markdown(c, entries)
+		text = history.Markdown(c, entries, v.First)
 	case "json":
 		if entries == nil {
 			entries = []history.Entry{}
@@ -471,19 +514,15 @@ const carryReserve = 4000
 // summaryRoom is room for the summary of the older part of a conversation.
 const summaryRoom = 2500
 
-// carryOver builds the context that continues conversation id on the sites
-// of spec: the conversation as a transcript, its older part summarized by
+// carryOver builds the context that continues conversation id (or the part of
+// it that ID#N names) on the sites of spec: the conversation as a transcript, its older part summarized by
 // those sites when it is too long to send whole.
 func (x *cli) carryOver(ctx context.Context, id, spec string, prompt string) (string, error) {
-	c, err := readHistory().Find("", id)
+	v, err := readHistory().View("", id)
 	if err != nil {
 		return "", err
 	}
-	entries, err := history.Read(c.Path)
-	if err != nil {
-		return "", err
-	}
-	entries = history.Answered(entries)
+	c, entries := v.Conversation, v.Talk()
 	if len(entries) == 0 {
 		return "", fmt.Errorf("%s has no answered exchanges to carry over", c.ID)
 	}
@@ -507,15 +546,7 @@ func (x *cli) carryOver(ctx context.Context, id, spec string, prompt string) (st
 			return "", fmt.Errorf("summarizing the older part of %s: %w", c.ID, err)
 		}
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "This conversation continues one the user held earlier with another assistant. Carry on from where it stopped; the user's next message follows.\n\n")
-	if summary != "" {
-		fmt.Fprintf(&b, "Summary of the earlier part:\n\n%s\n\n", strings.TrimSpace(summary))
-	}
-	if len(recent) > 0 {
-		fmt.Fprintf(&b, "The conversation so far:\n\n%s", history.Transcript(recent))
-	}
-	return b.String(), nil
+	return history.CarryContext(summary, recent), nil
 }
 
 func (x *cli) summarize(ctx context.Context, older []history.Entry, spec string, limit int) (string, error) {

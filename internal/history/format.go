@@ -5,8 +5,9 @@ import (
 	"strings"
 )
 
-// Markdown renders a conversation for reading or export.
-func Markdown(c Conversation, entries []Entry) string {
+// Markdown renders a conversation for reading or export; first is the turn
+// of the first of entries, so that the numbers are those of ID#N.
+func Markdown(c Conversation, entries []Entry, first int) string {
 	var b strings.Builder
 	title := c.Session
 	if c.OneShot || title == "" {
@@ -24,7 +25,7 @@ func Markdown(c Conversation, entries []Entry) string {
 		fmt.Fprintf(&b, "- from %s to %s\n", c.First.Local().Format("2006-01-02 15:04"), c.Last.Local().Format("2006-01-02 15:04"))
 	}
 	for i, e := range entries {
-		head := []string{fmt.Sprint(i + 1), e.Time.Local().Format("2006-01-02 15:04:05")}
+		head := []string{fmt.Sprint(first + i), e.Time.Local().Format("2006-01-02 15:04:05")}
 		if e.Driver != "" {
 			head = append(head, e.Driver)
 		}
@@ -77,8 +78,12 @@ func Markdown(c Conversation, entries []Entry) string {
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// Turn renders one exchange for a transcript.
+// Turn renders one exchange for a transcript; without a prompt it is an
+// earlier conversation, see View.Talk.
 func Turn(e Entry) string {
+	if e.Prompt == "" {
+		return strings.TrimSpace(e.Answer)
+	}
 	return "User: " + strings.TrimSpace(e.Prompt) + "\n\nAssistant: " + strings.TrimSpace(e.Answer)
 }
 

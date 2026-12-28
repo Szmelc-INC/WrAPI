@@ -364,27 +364,29 @@ func (s *Store) scope(profile string) ([]string, error) {
 func summarize(profile, path string, size int64) (Conversation, error) {
 	id := strings.TrimSuffix(filepath.Base(path), Ext)
 	c := Conversation{ID: id, Profile: profile, Path: path, Bytes: size, OneShot: strings.HasPrefix(id, OneShotPrefix) && oneShotRE.MatchString(id)}
-	err := each(path, func(e Entry) error {
-		if c.Turns == 0 {
-			c.First, c.Title = e.Time, Clip(e.Prompt, 80)
-			if !c.OneShot {
-				c.Session = e.Session
-			}
-		}
-		c.Turns++
-		c.Last = e.Time
-		if e.Error != "" {
-			c.Errors++
-		}
-		if e.Driver != "" && !contains(c.Drivers, e.Driver) {
-			c.Drivers = append(c.Drivers, e.Driver)
-		}
-		if e.Run != "" && !contains(c.Runs, e.Run) {
-			c.Runs = append(c.Runs, e.Run)
-		}
-		return nil
-	})
+	err := each(path, func(e Entry) error { c.add(e); return nil })
 	return c, err
+}
+
+// add counts the next exchange of the conversation in.
+func (c *Conversation) add(e Entry) {
+	if c.Turns == 0 {
+		c.First, c.Title = e.Time, Clip(e.Prompt, 80)
+		if !c.OneShot {
+			c.Session = e.Session
+		}
+	}
+	c.Turns++
+	c.Last = e.Time
+	if e.Error != "" {
+		c.Errors++
+	}
+	if e.Driver != "" && !contains(c.Drivers, e.Driver) {
+		c.Drivers = append(c.Drivers, e.Driver)
+	}
+	if e.Run != "" && !contains(c.Runs, e.Run) {
+		c.Runs = append(c.Runs, e.Run)
+	}
 }
 
 func contains(list []string, s string) bool {
