@@ -900,8 +900,9 @@ and refusals are answers again.
 summary reads as one, with no file changed, moves the task to the local model
 (gate open), else to the next site of the run. After three such moves, or with
 nowhere to go, the run fails with "the model declined the task" instead of
-counting as done. `--no-local` turns this off for a run and sends
-`X-Wrapi-No-Local` with its messages; it is the default with `--runner`, where
+counting as done. `--no-local` keeps a run away from the local model: such a
+`@done` is its answer, and a refusal in prose moves on to the other sites of the
+run only (its messages carry `X-Wrapi-No-Local`). It is the default with `--runner`, where
 tasks may come from strangers whose requests are declined for good reason
 (`--no-local=false` reroutes them too). `WRAPI_NO_LOCAL=1` does it for every
 command of the client.

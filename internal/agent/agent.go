@@ -346,7 +346,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 				a.event(Event{Type: "note", Step: step, Text: "moving to another site: " + why.Error()})
 				a.fresh()
 				a.st.Chats++
-				prompt = a.handover("the earlier site declined the task")
+				prompt = a.handover("the run moved to another site")
 				if err := a.save(); err != nil {
 					return "", err
 				}

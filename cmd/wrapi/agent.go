@@ -139,7 +139,7 @@ func agentCmd(x *cli) error {
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	runner := x.fs.String("runner", "", "run commands as `COMMAND` -- argv… instead of in bubblewrap, e.g. in a container that has the directory mounted; split at spaces, no quoting")
-	noLocal := x.fs.Bool("no-local", false, "keep refusals away from the uncensored local model (refusal_local), and take a refusal as the answer; the default with -runner, whose tasks may come from others (-no-local=false: reroute them too)")
+	noLocal := x.fs.Bool("no-local", false, "keep refusals away from the uncensored local model (refusal_local): a @done that declines the task ends the run as its answer, any other refusal moves on to the other sites of the run only; the default with -runner, whose tasks may come from others (-no-local=false: reroute them too)")
 	keep := x.fs.Bool("keep", false, "keep the conversations afterwards (see wrapi sessions)")
 	notify := x.fs.String("notify", "", "`command` to run at the end (WRAPI_RUN, WRAPI_STATUS and WRAPI_TEXT are set)")
 	quiet := x.fs.Bool("q", false, "print only the summary")
