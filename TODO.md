@@ -146,14 +146,15 @@ file, like a chain.
 - [x] Arguments arrive as JSON on stdin and as `ARG_<NAME>` variables, never
       interpolated into the code. The function runs in the agent's sandbox.
 - [x] Off unless enabled: `-fn a,b` on the agent (kept by resume).
-- [ ] `functions:` in the config.
+- [x] `functions` in the config: the default of `-fn`.
 - [x] Agent `@fn NAME` with JSON or `key: value` lines.
-- [ ] Chains `do: fn`; MCP tools; OpenAI tool emulation runs them
-      server-side when asked.
+- [x] Chains `do: fn` (`fn: NAME`, the text names the arguments), `-net` for
+      chains; MCP tools `wrapi_fn_list`, `wrapi_fn_run`.
+- [ ] OpenAI tool emulation runs them server-side when asked.
 - [x] `wrapi fn list|show|test NAME '{…}'|path|check`.
-- [ ] `wrapi fn new NAME`.
+- [x] `wrapi fn new NAME`.
 - [x] Bundled examples: `json-query`, `calc`, `now`.
-- [ ] Bundled examples: `http-get` (net), `git-log`.
+- [x] Bundled examples: `http-get` (net), `git-log`.
 
 ## 7. Better at code
 

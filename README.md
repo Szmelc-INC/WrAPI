@@ -68,7 +68,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi memory …`   | notes as Markdown, found by key words, meaning and SQL: `add`, `search`, `ls`, `show ID`, `rm ID`, `stats`, `sql`, `reindex`, `path`, see [Memory](#memory) |
 | `wrapi mail …`     | disposable e-mail: `new`, `inbox`, `read ID`, `wait-otp` (one-time codes, verification links), `ls`, `rm`, `providers`, see [Mail](#mail) |
 | `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
-| `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
+| `wrapi fn …`       | functions, our own tools in any language that agents call as `@fn` and chains as `do: fn`: `list`, `show NAME`, `test NAME ARGS`, `new NAME`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `fork ID[#N]`, `rewind ID [K]`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
 | `wrapi profile …`  | browser profiles and caches, see below |
@@ -308,12 +308,14 @@ directory; without it a function has neither. `timeout` defaults to 30s.
 wrapi fn list                              # every function and where it comes from
 wrapi fn test calc expr='2^64'             # key=value words or one JSON object
 wrapi fn test json-query '{"filter": ".a", "json": "{\"a\": 5}"}'
+wrapi fn test http-get https://example.org --net
+wrapi fn new hello                         # a template to begin with (-C DIR: for that project)
 wrapi agent -fn calc,now "How many seconds until the new year?"
 ```
 
 - **Where:** `WRAPI_FUNCTIONS_DIR`, `~/.config/wrapi/functions/`,
   `.wrapi/functions/` of the project, then the built-in ones (`calc`, `now`,
-  `json-query`); the first one with a name wins, so your own replace the
+  `json-query`, `git-log`, and `http-get`, which needs the network); the first one with a name wins, so your own replace the
   project's and the built-in ones (`wrapi fn path`).
 - **Languages:** the language of the block picks the program: `sh`, `bash`,
   `js` (node), `python`, `lua`, `ruby`, `perl`, `awk`, or a `#!` line.
@@ -329,7 +331,11 @@ wrapi agent -fn calc,now "How many seconds until the new year?"
   refused with the reason. `wrapi fn test` grants them with `--net` and
   `--write`.
 - Off unless enabled: the agent sees only the functions named by `-fn`, and
-  `wrapi agent resume` keeps them.
+  `wrapi agent resume` keeps them. The setting `functions` (`"calc,now"` or a
+  list) is the default of `-fn`; those of it that need more than the run
+  allows are left out, and `-fn ""` offers none.
+- **In a chain** a step calls one with `fn: NAME` and names its arguments,
+  see [Chains](#chains).
 
 ## Prompts
 
@@ -470,14 +476,15 @@ same parts are on the command line.
 | mail | `wrapi_mail_inbox`, `wrapi_mail_read`, `wrapi_mail_wait_otp`; `wrapi_mail_new` with `--write` | `wrapi mail …` |
 | files of a project | `wrapi_fs_list`, `wrapi_fs_read`, `wrapi_fs_search`; `wrapi_fs_write` with `--write` | — |
 | shell | `wrapi_shell_run` with `--write`: in the sandbox of `wrapi agent` | — |
-| functions | `wrapi_fn_run` with `--write` | `wrapi fn test NAME ARGS` |
+| functions | `wrapi_fn_list`; `wrapi_fn_run` with `--write` | `wrapi fn list`, `wrapi fn test NAME ARGS` |
 | chains | `wrapi_chain_*` | `wrapi chain …` |
 
 The tools of a project directory are there when the MCP server is started
 with `-root DIR` (or `-C DIR`), a directory that can be worked on: a home
 directory cannot. Files that may hold secrets are refused, paths cannot
 leave the project, and `--write` is what lets anything change. Commands run
-in the sandbox (bubblewrap); `WRAPI_MCP_NET=1` lets them reach the network.
+in the sandbox (bubblewrap); `WRAPI_MCP_NET=1` lets them, and
+the chains started over MCP, reach the network.
 Every agent harness that speaks MCP gets the same tools:
 `wrapi agents add ID`.
 
@@ -598,7 +605,8 @@ below it, then comes its text.
 
 | Option | |
 |--------|-|
-| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in), `map` (the text is a question about `over`, read part by part) |
+| `do` | `ask` (default), `agent` (works on the directory), `run` (text is shell commands, sandboxed), `text` (no AI, just fills in), `map` (the text is a question about `over`, read part by part), `fn` (calls a function) |
+| `fn` | call one of our own [functions](#functions), in the sandbox, no AI: `fn: calc`; the text holds its arguments |
 | `over` | what a `map` step reads: a path, directory or glob of the directory, or a value (`{{notes}}`); `join: yes` keeps the answers of the parts in order instead of merging them, `parallel` (3) parts at once |
 | `use` | run another chain on the text: `use: critique`, or a pipe `use: a + b`; `with: name = value, …` sets its other inputs |
 | `driver` | sites for this step; `each` (or `each:SPEC`) asks every site of the pool (of SPEC) on its own, all at once, and keeps every answer under `### SITE`; `race` (or `race:a,b`) asks them all at once and keeps the first valid answer (as `expect`ed, not cut off), stopping the rest. Both only for `ask` steps; other steps try their sites in order. A shared `chat` is one conversation per site |
@@ -631,6 +639,22 @@ points to a `do: map` step, which reads files of any size:
 
 Which risks does this project name, and what do they cost?
 ```
+
+A function step names its arguments, one per line or as one JSON object with
+the references inside quotes. They are read before the values are filled in,
+so a value never adds or replaces an argument. A function that fails gives
+its output and `{{total.ok}}` = `no`:
+
+```markdown
+## total
+- fn: calc
+
+expr: {{sum}}
+```
+
+Function steps need `-C DIR`, and `-net` or `-write` when the function does,
+which is checked before the first step. `-net` opens the network to the
+commands and agents of the chain as well.
 
 **Conditions**: `NAME contains TEXT`, `NAME is TEXT`, `NAME matches REGEX`,
 `NAME is a list`, `NAME is empty`, or just `NAME` (not empty); `not` in front
@@ -1224,7 +1248,7 @@ older or newer target. Needs `sqlite3`; keyring sources need `secret-tool`.
 one](#the-best-site-auto) at the moment.
 
 Further keys: `browser`, `cache` (answer cache, see [History](#history)),
-`cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `history` (`on`/`off`), `history_dir`,
+`cache_dir`, `drivers_dir`, `embed_model` and `embed_url` (see [Memory](#memory)), `functions` (see [Functions](#functions)), `history` (`on`/`off`), `history_dir`,
 `history_mb`, `hl`, `memory_dir`, `mini_width`, `mini_height`, `pool`, `profile_dir` (older spelling of `profile`), `profiles_dir`,
 `prompts_dir`, `proxy`, `refusal_local` (see [Refusals](#refusals-the-local-model)), `router` and `router_token` (see [szmelc-router](#szmelc-router-and-silkrouter)), `searxng_url` (see [Tools](#tools-the-web-files-shell-functions-memory)), `system` (see [Prompts](#prompts)), `token`. `profile` pins a profile regardless of `wrapi profile use`. Each key is also an environment variable (`WRAPI_ADDR`, …); flags win
 over the environment, the environment over the file.
