@@ -76,7 +76,7 @@ func (a *Agent) pause(m Model, err error, backoff time.Duration) (time.Duration,
 // Event reports progress.
 type Event struct {
 	Time   time.Time `json:"time"`
-	Type   string    `json:"type"` // action | result | note | wait | handover | done | session | move
+	Type   string    `json:"type"` // action | result | note | wait | handover | done | session | move | undo
 	Step   int       `json:"step"`
 	Depth  int       `json:"depth,omitempty"` // of a helper (@delegate)
 	Action *Action   `json:"action,omitempty"`
@@ -191,7 +191,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @patch, @run, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @patch, @undo, @run, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.

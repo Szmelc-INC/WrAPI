@@ -28,7 +28,7 @@ const (
 	exitStuck    = 5 // a chain makes no more progress
 )
 
-var agentVerbs = []string{"run", "start", "ps", "log", "resume", "stop", "rm"}
+var agentVerbs = []string{"run", "start", "ps", "log", "resume", "stop", "undo", "rm"}
 
 func agentHelp(w io.Writer) {
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Verbs"))
@@ -40,7 +40,8 @@ func agentHelp(w io.Writer) {
 		{"log ID", "what happened in a run (-n lines, -f follows)"},
 		{"stop ID", "stop a run; it can be resumed"},
 		{"resume ID|--all", "go on in a new chat with a hand-over (--all: background runs that were interrupted); --bg: in the background; --driver X: on another site, a run still going (stalled) is stopped first"},
-		{"rm ID", "forget a run"},
+		{"undo ID", "take back every file change of a run made with @write, @edit and @patch, not those of its commands; --force: also in files changed since"},
+		{"rm ID", "forget a run and its checkpoints"},
 	} {
 		rows = append(rows, []string{"  " + paint(cAcc, r[0]), r[1]})
 	}
@@ -101,7 +102,7 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 		if len(args) == 1 {
 			return "ps", nil
 		}
-	case "log", "stop", "rm":
+	case "log", "stop", "undo", "rm":
 		if len(args) == 2 && isRun(args[1]) {
 			return v, args[1:]
 		}
@@ -142,6 +143,7 @@ func agentCmd(x *cli) error {
 	lines := x.fs.Int("n", 40, "log: number of lines")
 	follow := x.fs.Bool("f", false, "log: keep following")
 	all := x.fs.Bool("all", false, "resume: every interrupted background run")
+	force := x.fs.Bool("force", false, "undo: also restore files that something else changed since; those changes are lost")
 	bg := x.fs.Bool("bg", false, "resume: in the background")
 	pc := x.promptFlags()
 	if err := x.parse(); err != nil {
@@ -167,6 +169,15 @@ func agentCmd(x *cli) error {
 			return err
 		}
 		return x.done(map[string]string{"stopping": rest[0]}, "stopping "+rest[0])
+	case "undo":
+		files, err := j.Undo(rest[0], *force)
+		if errors.Is(err, agent.ErrChanged) {
+			return fmt.Errorf("%w; --force restores them anyway and loses those changes", err)
+		}
+		if err != nil {
+			return err
+		}
+		return x.done(map[string]any{"undone": rest[0], "files": files}, "restored "+strings.Join(files, "\nrestored "))
 	case "rm":
 		if err := j.Remove(rest[0]); err != nil {
 			return err
@@ -500,6 +511,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	}
 	defer work.Close()
 	work.ReadOnly = rec.ReadOnly
+	work.Undo = j.Checkpoints(rec.ID)
 	if !rec.NoRun {
 		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command}
 		if err := checkSandbox(ctx, sandbox); err != nil {
@@ -843,7 +855,7 @@ func printEventTo(f *os.File, e agent.Event, steps int, dated bool) {
 		fmt.Fprintf(f, "%s %s\n", head, dim(fmt.Sprintf("conversation %s on %s (wrapi history show %s)", e.Session, printable(e.Text), e.Session)))
 	case "wait":
 		fmt.Fprintf(f, "%s %s\n", head, dim("waiting "+printable(e.Text)))
-	case "handover", "move":
+	case "handover", "move", "undo":
 		fmt.Fprintf(f, "%s %s\n", head, paintTo(f, cAcc, printable(e.Text)))
 	case "done":
 		if dated {
