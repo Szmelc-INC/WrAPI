@@ -30,6 +30,10 @@ type Sandbox struct {
 	// NoCache turns off the cache directory: without it every command starts
 	// with an empty home, so Go, npm and pip download and build from scratch.
 	NoCache bool
+	// As is the path commands see the directory under, "" its own. A copy
+	// of a directory takes the place of the directory: absolute paths in it
+	// stay right, and it shares its cache.
+	As string
 
 	bin string
 }
@@ -112,6 +116,8 @@ func CacheDir(dir string) (string, error) {
 
 func (s *Sandbox) args(dir string, readOnly, net bool, mask []string, cache string) []string {
 	const home = sandboxHome
+	at := s.place(dir)
+	inside := func(p string) string { return at + strings.TrimPrefix(p, dir) }
 	a := []string{
 		"--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
 		"--setenv", "PATH", strings.Join(append(s.binDirs(), "/usr/local/bin", "/usr/bin", "/bin", "/run/current-system/sw/bin"), ":"),
@@ -149,15 +155,23 @@ func (s *Sandbox) args(dir string, readOnly, net bool, mask []string, cache stri
 	if readOnly {
 		bind = "--ro-bind"
 	}
-	a = append(a, bind, dir, dir)
+	a = append(a, bind, dir, at)
 	// Hooks and config in .git run outside the sandbox later.
 	if git := filepath.Join(dir, ".git"); exists(git) {
-		a = append(a, "--ro-bind", git, git)
+		a = append(a, "--ro-bind", git, inside(git))
 	}
 	for _, p := range mask {
-		a = append(a, "--ro-bind", "/dev/null", p)
+		a = append(a, "--ro-bind", "/dev/null", inside(p))
 	}
-	return append(a, "--chdir", dir)
+	return append(a, "--chdir", at)
+}
+
+// place is the path of dir inside the sandbox.
+func (s *Sandbox) place(dir string) string {
+	if s.As != "" {
+		return s.As
+	}
+	return dir
 }
 
 // binDirs are the bin directories of the extra read-only directories.
@@ -210,7 +224,7 @@ func (s *Sandbox) exec(ctx context.Context, dir string, readOnly bool, mask []st
 		cache := ""
 		if !s.NoCache && !j.noCache && dir != "" {
 			var err error
-			if cache, err = CacheDir(dir); err != nil {
+			if cache, err = CacheDir(s.place(dir)); err != nil {
 				return "", 0, fmt.Errorf("cache directory: %w", err)
 			}
 		}

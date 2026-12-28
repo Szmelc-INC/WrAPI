@@ -28,6 +28,11 @@ var errNoGit = errors.New("the directory is not in a git repository (or git is n
 
 // git runs a read-only git command in the directory.
 func (w *Workspace) git(ctx context.Context, args ...string) (string, error) {
+	return w.gitInput(ctx, "", args...)
+}
+
+// gitInput is git with something on stdin.
+func (w *Workspace) gitInput(ctx context.Context, stdin string, args ...string) (string, error) {
 	bin, err := exec.LookPath("git")
 	if err != nil {
 		return "", errNoGit
@@ -40,7 +45,9 @@ func (w *Workspace) git(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, append(base, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0",
 		"GIT_LITERAL_PATHSPECS=1", "GIT_PAGER=cat", "PAGER=cat", "LC_ALL=C")
-	cmd.Stdin = nil
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	var out, errOut gitBuf
 	out.n, errOut.n = gitOutput, 64<<10
 	cmd.Stdout, cmd.Stderr = &out, &errOut

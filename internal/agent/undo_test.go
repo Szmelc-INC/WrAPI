@@ -84,7 +84,7 @@ func TestJournalUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	w.Undo = j.Checkpoints(rec.ID)
+	w.Undo = j.Checkpoints(rec)
 	m := &flaky{replies: []any{reply("@write d/new\n1"), reply("@write d/new\n2"), reply("@done\nok")}}
 	a := &Agent{Model: m, Work: w, MaxPrompt: 5000, Save: func(st State) error { return j.Save(rec.ID, st) }}
 	if _, err := a.Run(context.Background(), "t"); err != nil {

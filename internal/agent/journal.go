@@ -23,6 +23,8 @@ type Record struct {
 	ID        string         `json:"id"`
 	Task      string         `json:"task"`
 	Dir       string         `json:"dir"`
+	Origin    string         `json:"origin,omitempty"` // Dir is a copy of this directory
+	Race      string         `json:"race,omitempty"`   // shared by the runs of a race
 	Driver    string         `json:"driver,omitempty"`
 	Steps     int            `json:"steps"` // 0: no limit
 	Turns     int            `json:"turns,omitempty"`
@@ -130,9 +132,6 @@ func (j *Journal) StopRequested(id string) bool { return j.store().StopRequested
 func (j *Journal) MarkBackground(id string) error { return j.store().MarkBackground(id) }
 
 func (j *Journal) Background(id string) bool { return j.store().Background(id) }
-
-// Remove deletes a run that is not in progress.
-func (j *Journal) Remove(id string) error { return j.store().Remove(id) }
 
 // Get returns how a run stands.
 func (j *Journal) Get(id string) (Status, error) {

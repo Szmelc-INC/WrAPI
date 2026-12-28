@@ -22,6 +22,7 @@ import (
 // os.Root, so neither ".." nor symlinks lead out of it.
 type Workspace struct {
 	Dir      string
+	As       string // the directory Dir is a copy of; its absolute paths mean Dir
 	ReadOnly bool
 	Sandbox  *Sandbox     // nil: no commands
 	Undo     *Checkpoints // nil: changes cannot be undone
@@ -136,12 +137,26 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 // reads goes to the site's operator.
 func secret(name string) bool { return files.Secret(name) }
 
+// rel turns an absolute path into one of the directory; ok is false when it
+// lies outside.
+func (w *Workspace) rel(p string) (rel string, ok bool) {
+	for _, base := range []string{w.Dir, w.As} {
+		if base == "" {
+			continue
+		}
+		if r, err := filepath.Rel(base, p); err == nil && filepath.IsLocal(r) {
+			return r, true
+		}
+	}
+	return "", false
+}
+
 // resolve cleans a path given by the model and applies the policy.
 func (w *Workspace) resolve(p string) (string, error) {
 	if filepath.IsAbs(p) {
-		rel, err := filepath.Rel(w.Dir, p)
-		if err != nil {
-			return "", err
+		rel, ok := w.rel(p)
+		if !ok {
+			return "", errors.New("the path is outside the directory")
 		}
 		p = rel
 	}
@@ -217,7 +232,7 @@ func (w *Workspace) roPath(p string) (dir, rel string, ok bool) {
 		return "", "", false
 	}
 	p = filepath.Clean(p)
-	if r, err := filepath.Rel(w.Dir, p); err == nil && filepath.IsLocal(r) {
+	if _, ok := w.rel(p); ok {
 		return "", "", false
 	}
 	for _, d := range w.RO {
@@ -424,9 +439,9 @@ func (w *Workspace) Text(ctx context.Context, name string) (string, error) {
 func (w *Workspace) Files(ctx context.Context, pattern string) ([]string, error) {
 	pattern = strings.TrimSpace(pattern)
 	if filepath.IsAbs(pattern) {
-		rel, err := filepath.Rel(w.Dir, pattern)
-		if err != nil {
-			return nil, err
+		rel, ok := w.rel(pattern)
+		if !ok {
+			return nil, errors.New("the path is outside the directory")
 		}
 		pattern = rel
 	}

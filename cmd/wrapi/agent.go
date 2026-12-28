@@ -28,7 +28,7 @@ const (
 	exitStuck    = 5 // a chain makes no more progress
 )
 
-var agentVerbs = []string{"run", "start", "ps", "log", "resume", "stop", "undo", "rm"}
+var agentVerbs = []string{"run", "start", "ps", "log", "resume", "stop", "apply", "undo", "rm"}
 
 func agentHelp(w io.Writer) {
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "Verbs"))
@@ -40,8 +40,9 @@ func agentHelp(w io.Writer) {
 		{"log ID", "what happened in a run (-n lines, -f follows)"},
 		{"stop ID", "stop a run; it can be resumed"},
 		{"resume ID|--all", "go on in a new chat with a hand-over (--all: background runs that were interrupted); --bg: in the background; --driver X: on another site, a run still going (stalled) is stopped first"},
+		{"apply ID", "bring the changes a run made in its own copy (-driver each) to the directory, all or none; --force: also over files changed there since"},
 		{"undo ID", "take back every file change of a run made with @write, @edit and @patch, not those of its commands; --force: also in files changed since"},
-		{"rm ID", "forget a run and its checkpoints"},
+		{"rm ID", "forget a run, its checkpoints and its copy of the directory"},
 	} {
 		rows = append(rows, []string{"  " + paint(cAcc, r[0]), r[1]})
 	}
@@ -102,7 +103,7 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 		if len(args) == 1 {
 			return "ps", nil
 		}
-	case "log", "stop", "undo", "rm":
+	case "log", "stop", "apply", "undo", "rm":
 		if len(args) == 2 && isRun(args[1]) {
 			return v, args[1:]
 		}
@@ -120,7 +121,7 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 
 func agentCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on at once when a site fails, refuses, times out or replies with nothing usable: to a random healthy one of pool/auto, to the next of a list; with -read-only, each or each:a,b gives the task to all sites of the pool or list at once and prints every summary, race or race:a,b the first one (default: auto:code, then the pool)")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on at once when a site fails, refuses, times out or replies with nothing usable: to a random healthy one of pool/auto, to the next of a list; each or each:a,b gives the task to all sites of the pool or list at once, race or race:a,b too and the first to finish wins; unless -read-only, each site works on a copy of the directory: a race brings the changes of the winner back, after each `wrapi agent apply ID` those of the run you choose (default: auto:code, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies in all (0: no limit; resume takes a new one)")
 	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, none if it sets none; -1: never)")
@@ -144,7 +145,7 @@ func agentCmd(x *cli) error {
 	lines := x.fs.Int("n", 40, "log: number of lines")
 	follow := x.fs.Bool("f", false, "log: keep following")
 	all := x.fs.Bool("all", false, "resume: every interrupted background run")
-	force := x.fs.Bool("force", false, "undo: also restore files that something else changed since; those changes are lost")
+	force := x.fs.Bool("force", false, "undo, apply: also replace files that something else changed since; those changes are lost")
 	bg := x.fs.Bool("bg", false, "resume: in the background")
 	pc := x.promptFlags()
 	if err := x.parse(); err != nil {
@@ -170,6 +171,15 @@ func agentCmd(x *cli) error {
 			return err
 		}
 		return x.done(map[string]string{"stopping": rest[0]}, "stopping "+rest[0])
+	case "apply":
+		changes, err := j.Apply(rest[0], *force)
+		if errors.Is(err, agent.ErrChanged) {
+			return fmt.Errorf("%w; --force replaces them anyway and loses those changes", err)
+		}
+		if err != nil {
+			return err
+		}
+		return x.done(map[string]any{"applied": rest[0], "written": changes.Written, "removed": changes.Removed, "left_out": changes.Left}, "applied "+changes.String())
 	case "undo":
 		files, err := j.Undo(rest[0], *force)
 		if errors.Is(err, agent.ErrChanged) {
@@ -245,10 +255,8 @@ func agentCmd(x *cli) error {
 	mode, spec := driver.Route(*drv)
 	switch {
 	case mode == "":
-	case !*readOnly:
-		return usageError("--driver " + mode + " needs --read-only: agents of several sites in one directory would overwrite each other's changes")
-	case background && mode == driver.RouteRace:
-		return usageError("--driver race needs someone to stop the losers: use run instead of start, or --driver each")
+	case !*readOnly && set["runner"]:
+		return usageError("--driver " + mode + " with --runner needs --read-only: the runner works on the directory itself, not on the copy of each site")
 	}
 	run := strings.Fields(*runner)
 	if set["runner"] {
@@ -319,7 +327,11 @@ func agentCmd(x *cli) error {
 		if err != nil {
 			return err
 		}
-		return x.agentFan(j, rec, mode, sites, background, *quiet)
+		list, err := j.Fork(rec, sites, mode == driver.RouteRace)
+		if err != nil {
+			return err
+		}
+		return x.agentFan(list, mode, background, *quiet)
 	}
 	if rec, err = j.Create(rec); err != nil {
 		return err
@@ -330,24 +342,14 @@ func agentCmd(x *cli) error {
 	return x.agentExec(rec.ID, *quiet)
 }
 
-// agentFan gives a read-only task to several sites at once, each a run of its
-// own.
-func (x *cli) agentFan(j *agent.Journal, rec agent.Record, mode string, sites []string, background, quiet bool) error {
-	ids := map[string]string{}
-	for _, site := range sites {
-		own := rec
-		own.Driver = site
-		own, err := j.Create(own)
-		if err != nil {
-			return err
-		}
-		ids[site] = own.ID
-	}
+// agentFan carries out one task as the runs of several sites, made by Fork.
+func (x *cli) agentFan(list []agent.Record, mode string, background, quiet bool) error {
 	if background {
+		// Nobody has to watch a race: its runs find the winner themselves.
 		var errs []error
-		for _, site := range sites {
-			if err := x.agentBackground(ids[site]); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", site, err))
+		for _, rec := range list {
+			if err := x.agentBackground(rec.ID); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", rec.Driver, err))
 			}
 		}
 		return errors.Join(errs...)
@@ -360,39 +362,83 @@ func (x *cli) agentFan(j *agent.Journal, rec agent.Record, mode string, sites []
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
 	var mu sync.Mutex // the sites report at the same time
-	outs, err := fan(context.Background(), mode, sites, func(ctx context.Context, site string) (string, error) {
-		out, err := x.agentRun(ctx, ids[site], func(e agent.Event) {
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case x.json:
-				_ = enc.Encode(tagged{ids[site], site, e})
-			case !quiet && e.Type != "done": // which prints nothing here
-				fmt.Fprint(os.Stderr, paintTo(os.Stderr, cAcc, site)+" ")
-				printEventTo(os.Stderr, e, rec.Steps, false)
-			}
-		})
-		if err != nil && ctx.Err() == nil {
-			mu.Lock()
-			defer mu.Unlock()
-			if x.json {
-				_ = enc.Encode(map[string]any{"type": "error", "run": ids[site], "driver": site, "text": err.Error()})
-			} else {
-				fmt.Fprintf(os.Stderr, "wrapi: %s: %v (%s)\n", site, err, ids[site])
-			}
+	outs, err := x.fanRuns(context.Background(), list, mode, func(rec agent.Record, e agent.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case x.json:
+			_ = enc.Encode(tagged{rec.ID, rec.Driver, e})
+		case !quiet && e.Type != "done" && e.Type != "copy": // which come with the summary
+			fmt.Fprint(os.Stderr, paintTo(os.Stderr, cAcc, rec.Driver)+" ")
+			printEventTo(os.Stderr, e, rec.Steps, false)
 		}
-		return out, err
+	}, func(rec agent.Record, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if x.json {
+			_ = enc.Encode(map[string]any{"type": "error", "run": rec.ID, "driver": rec.Driver, "text": err.Error()})
+		} else {
+			fmt.Fprintf(os.Stderr, "wrapi: %s: %v (%s)\n", rec.Driver, err, rec.ID)
+		}
 	})
-	if err != nil || x.json {
+	if x.json || len(outs) == 0 {
 		return err
 	}
 	if mode == driver.RouteRace {
 		fmt.Println(outs[0].out)
-		fmt.Fprintf(os.Stderr, "wrapi: race won by %s (%s)\n", outs[0].site, ids[outs[0].site])
-		return nil
+		id := outs[0].out.id
+		fmt.Fprintf(os.Stderr, "wrapi: race won by %s (%s)\n", outs[0].site, id)
+		if err == nil && !list[0].ReadOnly {
+			fmt.Fprintf(os.Stderr, "wrapi: its changes are in %s; take them back with: wrapi agent undo %s\n", list[0].Origin, id)
+		}
+		return err
 	}
-	fmt.Println(sections(outs, func(s string) string { return s }))
+	fmt.Println(sections(outs, runOut.String))
 	return nil
+}
+
+// runOut is what one of several runs gave: its summary and what became of
+// its copy.
+type runOut struct{ id, text, note string }
+
+func (r runOut) String() string {
+	if r.note == "" {
+		return r.text
+	}
+	return strings.TrimSpace(r.text) + "\n\n[" + r.note + "]"
+}
+
+// fanRuns carries out the runs of one task, a site each, at once. The winner
+// of a race whose changes do not fit the directory any more is returned
+// together with that error.
+func (x *cli) fanRuns(ctx context.Context, list []agent.Record, mode string, onEvent func(agent.Record, agent.Event), onError func(agent.Record, error)) ([]fanned[runOut], error) {
+	sites, recs := make([]string, len(list)), map[string]agent.Record{}
+	for i, rec := range list {
+		sites[i], recs[rec.Driver] = rec.Driver, rec
+	}
+	var refused error // written by the one winner, before fan returns
+	outs, err := fan(ctx, mode, sites, func(ctx context.Context, site string) (runOut, error) {
+		rec := recs[site]
+		out := runOut{id: rec.ID}
+		var err error
+		out.text, err = x.agentRun(ctx, rec.ID, func(e agent.Event) {
+			if e.Type == "copy" {
+				out.note = e.Text
+			}
+			onEvent(rec, e)
+		})
+		if errors.Is(err, errNotApplied) {
+			refused, err = err, nil
+		}
+		if err != nil && ctx.Err() == nil && !errors.Is(err, errRaceLost) {
+			onError(rec, err)
+		}
+		return out, err
+	})
+	if err == nil {
+		err = refused
+	}
+	return outs, err
 }
 
 // moveWait is how long a run that is moved may take to stop.
@@ -469,8 +515,7 @@ func (x *cli) agentExec(id string, quiet bool) error {
 // signal.
 func (x *cli) agentRun(ctx context.Context, id string, onEvent func(agent.Event)) (string, error) {
 	j := agentJournal()
-	rec, st, err := j.Load(id)
-	if err != nil {
+	if _, _, err := j.Load(id); err != nil {
 		return "", err
 	}
 	unlock, err := j.Lock(id)
@@ -478,23 +523,113 @@ func (x *cli) agentRun(ctx context.Context, id string, onEvent func(agent.Event)
 		return "", err
 	}
 	defer unlock()
-	if st != nil && st.Summary != "" {
-		return st.Summary, j.Finish(id, runs.Done, st.Summary) // done before
+	rec, st, err := j.Load(id) // as the lock found it
+	if err != nil {
+		return "", err
+	}
+	// Another run may have won the race, before this one began or since.
+	lost := func() string {
+		if w := j.Winner(rec); w != id {
+			return w
+		}
+		return ""
+	}
+	if w := lost(); w != "" {
+		return "", raceLost(j, rec, w)
+	}
+	if st != nil && st.Summary != "" { // done before
+		err := x.agentDeliver(j, rec, onEvent)
+		if errors.Is(err, errRaceLost) {
+			return "", err
+		}
+		return st.Summary, errors.Join(err, j.Finish(id, runs.Done, st.Summary))
 	}
 	var deadline time.Time
 	if rec.Timeout > 0 {
 		deadline = time.Now().Add(rec.Timeout)
 	}
-	ctx, end := supervise(ctx, func() bool { return j.StopRequested(id) }, deadline)
+	ctx, end := supervise(ctx, func() bool { return j.StopRequested(id) || lost() != "" }, deadline)
 	defer end()
 
 	out, err := x.agentStart(ctx, j, rec, st, onEvent)
 	status, text, err := settle(ctx, out, err)
+	if err == nil {
+		err = x.agentDeliver(j, rec, onEvent)
+	} else if w := lost(); w != "" {
+		err = raceLost(j, rec, w)
+	}
+	if errors.Is(err, errRaceLost) {
+		return "", err // the winner has the last word, and the -notify
+	}
 	if ferr := j.Finish(id, status, text); err == nil {
 		err = ferr
 	}
 	notifyEnd(rec.Notify, "WRAPI_RUN="+id, "WRAPI_STATUS="+status, "WRAPI_TEXT="+clipEnv(text))
 	return out, err
+}
+
+var (
+	// errRaceLost ends a run when another one has won their race.
+	errRaceLost = fmt.Errorf("%w: another site won the race", errStopped)
+	// errNotApplied is for a winner whose changes stay in its copy.
+	errNotApplied = errors.New("the changes are not in the directory")
+)
+
+func raceLost(j *agent.Journal, rec agent.Record, winner string) error {
+	return errors.Join(fmt.Errorf("%w (%s)", errRaceLost, winner), j.Lose(rec, winner))
+}
+
+// agentDeliver is the end of a run that finished its task: in a race it claims
+// the victory and brings the changes to the directory, otherwise it tells what
+// is in its copy.
+func (x *cli) agentDeliver(j *agent.Journal, rec agent.Record, onEvent func(agent.Event)) error {
+	tell := func(typ string, ok bool, text string) error {
+		e := agent.Event{Time: time.Now(), Type: typ, OK: ok, Text: text}
+		if typ != "apply" || !ok { // Apply logs its success itself
+			if err := j.Log(rec.ID, e); err != nil {
+				return err
+			}
+		}
+		onEvent(e)
+		return nil
+	}
+	if rec.Race == "" {
+		if rec.Origin == "" {
+			return nil
+		}
+		changes, err := j.Changes(rec)
+		if err != nil {
+			return err
+		}
+		text := "in a copy, " + rec.Dir + ": " + changes.String()
+		if !changes.Empty() {
+			text += "; take them with: wrapi agent apply " + rec.ID
+		}
+		return tell("copy", true, text)
+	}
+	winner, err := j.Claim(rec)
+	if err != nil {
+		return err
+	}
+	if winner != rec.ID {
+		return raceLost(j, rec, winner)
+	}
+	if err := j.CloseRace(rec, winner); err != nil {
+		fmt.Fprintln(os.Stderr, "wrapi: closing the race:", err)
+	}
+	if rec.Origin == "" {
+		return nil
+	}
+	changes, err := j.ApplyHeld(rec, false)
+	if err != nil {
+		hint := "wrapi agent apply " + rec.ID
+		if errors.Is(err, agent.ErrChanged) {
+			hint = "wrapi agent apply --force " + rec.ID + "   (loses those other changes)"
+		}
+		err = fmt.Errorf("%w but in the copy %s: %w; bring them over with: %s", errNotApplied, rec.Dir, err, hint)
+		return errors.Join(err, tell("apply", false, err.Error()))
+	}
+	return tell("apply", true, "applied to "+rec.Origin+": "+changes.String())
 }
 
 func checkSandbox(ctx context.Context, s *agent.Sandbox) error {
@@ -513,9 +648,10 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	defer work.Close()
 	work.ReadOnly = rec.ReadOnly
 	work.RO = rec.RO
-	work.Undo = j.Checkpoints(rec.ID)
+	work.As = rec.Origin
+	work.Undo = j.Checkpoints(rec)
 	if !rec.NoRun {
-		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command}
+		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command, As: rec.Origin}
 		if err := checkSandbox(ctx, sandbox); err != nil {
 			return "", err
 		}
@@ -719,6 +855,9 @@ func (x *cli) agentPS() error {
 	var rows [][]string
 	for _, s := range list {
 		status := s.Status
+		if s.Status == runs.Done && s.Origin != "" {
+			status = "done, in a copy"
+		}
 		switch s.Status {
 		case runs.Running:
 			status = paint(cAccB, status)
@@ -858,7 +997,7 @@ func printEventTo(f *os.File, e agent.Event, steps int, dated bool) {
 		fmt.Fprintf(f, "%s %s\n", head, dim(fmt.Sprintf("conversation %s on %s (wrapi history show %s)", e.Session, printable(e.Text), e.Session)))
 	case "wait":
 		fmt.Fprintf(f, "%s %s\n", head, dim("waiting "+printable(e.Text)))
-	case "handover", "move", "undo":
+	case "handover", "move", "undo", "apply", "copy":
 		fmt.Fprintf(f, "%s %s\n", head, paintTo(f, cAcc, printable(e.Text)))
 	case "done":
 		if dated {
