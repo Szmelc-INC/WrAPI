@@ -93,6 +93,7 @@ func serveCmd(x *cli) error {
 	proxy := fs.String("proxy", os.Getenv("WRAPI_PROXY"), "route the browser through this proxy `URL` (http://, socks5://), e.g. a SilkRouter relay")
 	answerCache := fs.Duration("cache", envDur("WRAPI_CACHE", 0), "reuse answers to identical one-shot queries for this `long` (0: never; not the HTTP cache)")
 	refusalLocal := fs.String("refusal-local", envStr("WRAPI_REFUSAL_LOCAL", server.DefaultFallback), "`driver` that gets a prompt once more when every site asked declined it, while the GPU quiet gate is open (off: none)")
+	extensions := fs.String("extensions", envStr("WRAPI_EXTENSIONS", "on"), "run the browser with extensions, which its management (wrapi browser …) needs: `on|off`")
 	redactFlag := fs.Bool("redact", envStr("WRAPI_REDACT", "") == "1", "scrub secrets out of prompts before they reach web AIs (keys, JWTs, .env values, private IPs; reversible in answers)")
 	if err := x.parse(); err != nil {
 		return err
@@ -155,7 +156,7 @@ func serveCmd(x *cli) error {
 		Profile: name, ProfileDir: dir, WindowMode: *mode, Workspace: *workspace,
 		MiniWidth: *miniW, MiniHeight: *miniH, HL: *hl,
 		DriverDirs: []string{filepath.Join(configDir(), "drivers"), *driversDir}, DefaultDriver: *defaultDriver,
-		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB, IdleTab: *idleTab, Proxy: *proxy,
+		Browser: *browser, CacheDir: *cacheDir, CacheMB: *cacheMB, IdleTab: *idleTab, Proxy: *proxy, NoExtensions: *extensions == "off",
 	})
 	if err != nil {
 		return fmt.Errorf("engine start: %w", err)

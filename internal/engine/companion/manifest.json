@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "WRAPI",
+  "version": "1.0",
+  "description": "Lets wrapi manage bookmarks, history and the rest of its own browser. It touches no web page.",
+  "key": "LC0TY1hP8rZ37+KLI+Rn8nkhw18x7ZD5oZmQMGLJqpc=",
+  "permissions": ["bookmarks", "browsingData", "contentSettings", "downloads", "fontSettings", "history", "identity", "identity.email", "management", "privacy", "proxy", "readingList", "search", "sessions", "storage", "tabGroups", "tabs", "topSites"]
+}

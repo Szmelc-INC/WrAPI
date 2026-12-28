@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"wrapi/internal/agent"
+	"wrapi/internal/browser"
 	"wrapi/internal/chain"
 	"wrapi/internal/driver"
 	"wrapi/internal/prompts"
@@ -55,7 +56,7 @@ var (
 	windowModes   = []string{"virtual", "workspace", "mini", "visible"}
 	shells        = []string{"bash", "zsh", "fish"}
 	profileVerbs  = []string{"list", "current", "use", "new", "link", "rename", "rm", "export", "import", "clean", "path"}
-	browserVerbs  = []string{"status", "start", "stop", "restart"}
+	browserVerbs  = append([]string{"status", "start", "stop", "restart"}, browser.Areas()...)
 	driverExample = []string{"google-ai", "meta-ai"}
 )
 
@@ -87,7 +88,8 @@ func commands() []command {
 
 		{gBrowser, "drivers", "[VERB]", "list site drivers (* marks the default); --rank: as `auto` would try them, and why; catalog | show ID: every site, live and planned, categorized and summarized", driversCmd, []string{"catalog", "show", "--rank", "--routes", "--json"}, false},
 		{gBrowser, "login", "DRIVER", "open a site's login page and wait for the login", loginCmd, driverExample, false},
-		{gBrowser, "browser", "[VERB]", "status | start | stop | restart the browser", browserCmd, browserVerbs, false},
+		{gBrowser, "browser", "[VERB] | AREA VERB …", "status | start | stop | restart; manage extensions (ext), bookmarks, history, passwords, cookies, cache, accounts, profiles, settings, tabs and DevTools (dev), see `wrapi browser --help`", browserCmd, browserVerbs, false},
+		{gBrowser, "ext", "[VERB] …", "same as `browser ext`: extensions from the Chrome Web Store, .crx, .zip or a directory: list | search | add | rm | enable | disable | update | open", browserCmd, browserAreaVerbs("ext"), false},
 		{gBrowser, "window", "[MODE]", "show or change where the browser lives: virtual | workspace | mini | visible", windowCmd, windowModes, false},
 
 		{gAgents, "agents", "[VERB] [ID]", "every AI agent harness, categorized and summarized, WRAPI connected to each: list | show | categories | add | remove", agentsCmd, agentsVerbs, false},
@@ -369,6 +371,9 @@ func (x *cli) help() {
 	if x.cmd.name == "wrap" || x.cmd.name == "add" || x.cmd.name == "x" {
 		wrapHelp(w)
 	}
+	if x.cmd.name == "browser" || x.cmd.name == "ext" {
+		browserHelp(w, x)
+	}
 	if x.cmd.name == "memory" {
 		memoryHelp(w)
 	}
@@ -413,7 +418,7 @@ const defaultAddr = "127.0.0.1:8787"
 // settings are the config file keys; each is also an environment variable
 // (WRAPI_<UPPER>), and the environment wins over the file.
 var settings = []string{
-	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url", "functions", "searxng_url",
+	"addr", "browser", "cache", "cache_dir", "cache_mb", "driver", "drivers_dir", "embed_model", "embed_url", "extensions", "functions", "searxng_url",
 	"history", "history_dir", "history_mb", "hl", "idle_tab", "memory_dir", "mini_height", "mini_width", "mode",
 	"pool", "profile", "profile_dir", "profiles_dir", "prompts_dir", "proxy", "refusal_local", "router", "router_token", "system",
 	"timeout", "token", "workspace",
@@ -423,7 +428,7 @@ var settings = []string{
 // in sync with its flags. Settings without an entry have no default.
 var settingDefaults = map[string]string{
 	"addr": defaultAddr, "cache": "0 (off)", "cache_mb": "0 (Chromium decides)", "driver": driver.DefaultID,
-	"history": "on", "history_dir": "(data dir)/history", "history_mb": fmt.Sprint(defaultHistoryMB),
+	"extensions": "on", "history": "on", "history_dir": "(data dir)/history", "history_mb": fmt.Sprint(defaultHistoryMB),
 	"hl": "en", "idle_tab": "30m0s", "mini_height": "120", "mini_width": "500",
 	"embed_model": "(the first embedding model Ollama has)", "memory_dir": "(data dir)/memory",
 	"mode": modeAuto, "pool": server.DefaultPool, "profile": "(the selected one)", "system": prompts.Auto,

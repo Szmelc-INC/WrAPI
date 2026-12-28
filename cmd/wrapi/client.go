@@ -583,30 +583,6 @@ func (x *cli) download(path, file string) error {
 	return os.WriteFile(file, b, 0o600)
 }
 
-func browserCmd(x *cli) error {
-	if err := x.client().parse(); err != nil {
-		return err
-	}
-	var out struct {
-		State   string `json:"state"`
-		Profile string `json:"profile"`
-		Path    string `json:"path"`
-	}
-	var err error
-	switch verb := x.arg(0); verb {
-	case "", "status":
-		err = x.get("/v1/browser", &out)
-	case "start", "stop", "restart":
-		err = x.post("/v1/browser", map[string]any{"action": verb}, &out)
-	default:
-		return usageError("usage: wrapi browser [status|start|stop|restart]")
-	}
-	if err != nil {
-		return err
-	}
-	return x.done(out, fmt.Sprintf("%s  profile %s  %s", paint(cAccB, out.State), out.Profile, paint(cDim, out.Path)))
-}
-
 type windowState struct {
 	Present   bool   `json:"present"`
 	Error     string `json:"error,omitempty"`

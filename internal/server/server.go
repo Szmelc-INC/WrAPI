@@ -23,7 +23,9 @@ import (
 	"sync"
 	"time"
 
+	"wrapi/internal/browser"
 	"wrapi/internal/client"
+	"wrapi/internal/crx"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/gpugate"
@@ -150,6 +152,7 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	s.mux.HandleFunc("GET /v1/screenshot", s.handleScreenshot)
 	s.mux.HandleFunc("GET /v1/page.html", s.handlePageHTML)
 	s.wrapperRoutes()
+	s.browserRoutes()
 	return s, nil
 }
 
@@ -903,24 +906,9 @@ func (s *Server) handleProfileSwitch(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := profile.ValidName(req.Name); err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if _, err := s.opt.Profiles.Path(req.Name); err != nil {
-		respondError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	_, dir, err := s.opt.Profiles.Resolve(req.Name)
-	if err == nil {
-		err = s.eng.SwitchProfile(req.Name, dir)
-	}
-	if err != nil {
+	if err := s.switchProfile(req.Name); err != nil {
 		respondErr(w, err)
 		return
-	}
-	if s.opt.ProfileDir != "" {
-		s.health.open(dir, "")
 	}
 	s.handleBrowserGet(w, r)
 }
@@ -1024,11 +1012,15 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, engine.ErrLoggedOut):
 		status = http.StatusUnauthorized
-	case errors.Is(err, engine.ErrNotFound), errors.Is(err, driver.ErrUnknown), errors.Is(err, wrapper.ErrUnknown), errors.Is(err, wrapper.ErrNoAction):
+	case errors.Is(err, engine.ErrNotFound), errors.Is(err, driver.ErrUnknown), errors.Is(err, wrapper.ErrUnknown), errors.Is(err, wrapper.ErrNoAction), errors.Is(err, browser.ErrNone):
 		status = http.StatusNotFound
-	case errors.Is(err, wrapper.ErrArgs), errors.Is(err, errRequest):
+	case errors.Is(err, wrapper.ErrArgs), errors.Is(err, browser.ErrArgs), errors.Is(err, crx.ErrBad), errors.Is(err, errRequest):
 		status = http.StatusBadRequest
-	case errors.Is(err, wrapper.ErrFailed):
+	case errors.Is(err, engine.ErrScript):
+		status = http.StatusUnprocessableEntity
+	case errors.Is(err, engine.ErrNoManage):
+		status = http.StatusNotImplemented
+	case errors.Is(err, wrapper.ErrFailed), errors.Is(err, crx.ErrStore):
 		status = http.StatusBadGateway
 	case errors.Is(err, wrapper.ErrExists), errors.Is(err, engine.ErrConflict), errors.Is(err, profile.ErrInUse):
 		status = http.StatusConflict

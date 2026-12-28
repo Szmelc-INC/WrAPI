@@ -16,7 +16,10 @@ import (
 
 // ErrNoManage means that this browser cannot be managed: the headless shell
 // has neither extensions nor chrome:// pages.
-var ErrNoManage = errors.New("not possible in headless mode (use virtual)")
+var ErrNoManage = errors.New("not possible: the browser runs headless or without extensions (use the mode virtual)")
+
+// ErrScript marks JavaScript that failed on its page.
+var ErrScript = errors.New("the script failed")
 
 // await runs fn, which may ignore ctx, and calls stop to end it early.
 func await[T any](ctx context.Context, stop func(), fn func() (T, error)) (T, error) {
@@ -92,7 +95,12 @@ func EvalJS(page pw.Page, js string, arg any) (any, error) {
 	}
 	out, err := page.Evaluate("async arg => { const f = ("+js+"\n); const r = await (typeof f === 'function' ? f(arg) : f); return r === undefined ? null : JSON.stringify(r); }", plain)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, pw.ErrTargetClosed) || errors.Is(err, pw.ErrTimeout) {
+			return nil, err
+		}
+		// What the script says, without Playwright's prefix and the stack.
+		msg, _, _ := strings.Cut(err.Error(), "\n")
+		return nil, fmt.Errorf("%w: %s", ErrScript, strings.TrimPrefix(strings.TrimPrefix(msg, "playwright: "), "Error: "))
 	}
 	text, _ := out.(string)
 	if text == "" {
