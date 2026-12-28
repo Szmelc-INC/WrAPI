@@ -148,12 +148,18 @@ type Agent struct {
 	// Functions are our own tools the model may call with @fn; they run in
 	// the sandbox of the workspace, so they need one.
 	Functions []*functions.Function
+	// NoCheck keeps the project's check from running by itself after edits.
+	NoCheck bool
 
 	st    State
 	turns int // messages in the current conversation
 	size  int // characters of the current conversation
 	page  int // units a @read shows at most
-	evMu  sync.Mutex
+	// unchecked: files changed since the last check or command; checkOff:
+	// the check does not work here; lastFailure: its output, without numbers.
+	unchecked, checkOff bool
+	lastFailure         string
+	evMu                sync.Mutex
 }
 
 var (
@@ -191,7 +197,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @write, @edit, @patch, @undo, @run, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @write, @edit, @patch, @undo, @run, @test, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -529,7 +535,7 @@ func keepEnd(s string, n int) string {
 func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (string, error) {
 	type result struct{ head, text string }
 	var results []result
-	note := ""
+	note, failed := "", false
 	// Reads of one reply share the message that carries the results.
 	reads := 0
 	for _, act := range actions {
@@ -565,11 +571,26 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 			if rest := len(actions) - i - 1; rest > 0 {
 				note = fmt.Sprintf("The %d action(s) after the failed one were not carried out. ", rest)
 			}
+			failed = true
 			break
+		}
+		switch {
+		case edits[act.Tool]:
+			a.unchecked = true
+		case act.Tool == "run" || act.Tool == "test":
+			a.unchecked = false
 		}
 	}
 	if len(results) == 0 {
 		return note + askAgain, nil
+	}
+	if !failed {
+		if head, text, ok := a.checkEdits(ctx, step); ok {
+			results = append(results, result{head, text})
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 	}
 	budget := a.MaxPrompt - Units(note+nextAction) - 100
 	var b strings.Builder
@@ -728,7 +749,7 @@ func (a *Agent) delegate(ctx context.Context, driver, task string) (string, erro
 	helper := &Agent{
 		Model: m, Work: a.Work, MaxSteps: steps, MaxPrompt: limit, Turns: a.Turns, ChatChars: a.ChatChars,
 		Open: a.Open, Sites: a.Sites, Depth: a.Depth + 1, MaxDepth: a.MaxDepth,
-		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions,
+		Passing: a.Passing, Patience: a.Patience, Sleep: a.Sleep, OnEvent: a.OnEvent, Digests: a.Digests, Functions: a.Functions, NoCheck: a.NoCheck,
 	}
 	summary, err := helper.Run(ctx, "You are the helper of another agent, which gets your summary. "+task)
 	a.touch(helper.st.Touched...)

@@ -132,6 +132,7 @@ func agentCmd(x *cli) error {
 	runTimeout := x.fs.Duration("run-timeout", 2*time.Minute, "time limit for one command")
 	readOnly := x.fs.Bool("read-only", false, "do not change anything in the directory")
 	noRun := x.fs.Bool("no-run", false, "do not run commands")
+	noCheck := x.fs.Bool("no-check", false, "do not run the project's check (@test) by itself after changes")
 	network := x.fs.Bool("net", false, "let commands use the network, local services included")
 	fns := x.fs.String("fn", "", "offer these functions to the AI as @fn: `names` (a,b; see wrapi fn list); they run in the sandbox (default: the setting functions)")
 	var ro dirList
@@ -305,7 +306,7 @@ func agentCmd(x *cli) error {
 	rec := agent.Record{
 		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
 		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
-		ReadOnly: *readOnly, NoRun: *noRun, Net: *network, RO: ro, Runner: run, Functions: fnNames, Keep: *keep, Notify: *notify, Prompts: choice,
+		ReadOnly: *readOnly, NoRun: *noRun, NoCheck: *noCheck, Net: *network, RO: ro, Runner: run, Functions: fnNames, Keep: *keep, Notify: *notify, Prompts: choice,
 	}
 	if background && !set["patience"] {
 		rec.Patience = 0
@@ -612,6 +613,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 		Save:      func(st agent.State) error { return j.Save(rec.ID, st) },
 		Digests:   digestStore(),
 		Functions: fns,
+		NoCheck:   rec.NoCheck,
 		Keep: func(name, text string) error {
 			if rec.ReadOnly {
 				return os.WriteFile(j.Path(rec.ID, name), []byte(text+"\n"), 0o600)

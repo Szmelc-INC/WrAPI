@@ -106,6 +106,8 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 	case "map":
 		text, _, err := w.Map(ctx, a.Arg, mapUnits)
 		return text, err
+	case "test":
+		return w.check(ctx, 0)
 	case "undo":
 		return w.undoLast()
 	case "run":

@@ -31,7 +31,7 @@ var (
 
 // tools maps each tool to whether it takes a body.
 var tools = map[string]bool{
-	"list": false, "read": false, "search": false, "map": false, "undo": false,
+	"list": false, "read": false, "search": false, "map": false, "undo": false, "test": false,
 	"write": true, "edit": true, "patch": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 	"fn": true,
@@ -223,6 +223,7 @@ You work on a directory through a script. You see and change it only through act
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString(a.Work.checkLine(!a.NoCheck))
 	if a.Work.Sandbox != nil && len(a.Functions) > 0 {
 		b.WriteString("@fn NAME - body: the arguments, one \"key: value\" line each or a JSON object; runs one of these functions (* marks required arguments):\n")
 		for _, f := range a.Functions {
