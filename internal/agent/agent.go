@@ -265,7 +265,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		problem := ""
 		switch {
 		case reply.Partial || cut:
-			problem = "Your reply arrived incomplete and nothing was done. Write @@@ instead of three backticks inside a body; build large files in several steps. " + askAgain
+			problem = "Your reply arrived incomplete and nothing was done. Write @@@ instead of three backticks inside a body (in a diff on unchanged lines too, or leave those lines out); build large files in several steps. " + askAgain
 		case len(actions) == 0:
 			problem = "Your reply contained no action. " + askAgain
 		}
