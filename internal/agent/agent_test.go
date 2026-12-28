@@ -172,6 +172,46 @@ func TestSandbox(t *testing.T) {
 	}
 }
 
+// What a command leaves in the cache is there for the next command in the
+// same directory, and not for another directory; the rest of the home starts
+// empty every time.
+func TestSandboxCache(t *testing.T) {
+	s := &Sandbox{Timeout: 5 * time.Second}
+	if err := s.Check(context.Background()); err != nil {
+		t.Skip(err)
+	}
+	a, b := workspace(t), workspace(t)
+	a.Sandbox, b.Sandbox = s, s
+	run := func(w *Workspace, script string) string {
+		t.Helper()
+		out, err := w.run(context.Background(), script)
+		if err != nil {
+			t.Fatalf("%s: %v", script, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	run(a, `echo kept > "$GOCACHE.x" && echo lost > "$HOME/x"`)
+	if got := run(a, `cat "$GOCACHE.x"; ls "$HOME"; echo "$GOMODCACHE"`); got != "kept\n/tmp/home/.cache/go-mod" {
+		t.Errorf("second command in the same directory: %q", got)
+	}
+	if got := run(b, `cat "$GOCACHE.x" 2>/dev/null; echo none`); got != "none" {
+		t.Errorf("another directory saw the cache: %q", got)
+	}
+	ca, _ := CacheDir(a.Dir)
+	cb, _ := CacheDir(b.Dir)
+	if ca == cb || !strings.HasPrefix(ca, os.Getenv("XDG_CACHE_HOME")) {
+		t.Errorf("cache directories %s and %s", ca, cb)
+	}
+	off := &Sandbox{Timeout: 5 * time.Second, NoCache: true}
+	if err := off.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a.Sandbox = off
+	if got := run(a, `ls -A "$HOME"; echo "${GOCACHE:-unset}"`); got != "unset" {
+		t.Errorf("NoCache: %q", got)
+	}
+}
+
 // With a runner nothing of the directory is executed or parsed by our own
 // programs: neither commands nor documents.
 func TestRunner(t *testing.T) {

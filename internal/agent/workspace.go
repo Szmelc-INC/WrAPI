@@ -391,7 +391,7 @@ func (w *Workspace) loadText(ctx context.Context, root *os.Root, p string) (stri
 // here they would run with our rights.
 func (w *Workspace) convert(ctx context.Context, name string, data []byte) (string, error) {
 	argv, _ := files.Converter(name)
-	out, code, err := w.Sandbox.exec(ctx, w.Dir, true, nil, job{argv: argv, stdin: string(data)})
+	out, code, err := w.Sandbox.exec(ctx, w.Dir, true, nil, job{argv: argv, stdin: string(data), noCache: true})
 	if err != nil {
 		return "", err
 	}
