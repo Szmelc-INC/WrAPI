@@ -22,7 +22,7 @@ func TestTable(t *testing.T) {
 		seen[k] = true
 		optional := false
 		for _, a := range o.Args {
-			if a.Type != "file" {
+			if a.Type != "file" && a.Type != "path" {
 				if _, err := functions.ParseArg(a.Name + " (" + a.Type + ")"); err != nil {
 					t.Errorf("%s: %v", k, err)
 				}

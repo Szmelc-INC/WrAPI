@@ -12,8 +12,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
+
+	"wrapi/internal/flock"
 )
 
 // Task and run states.
@@ -179,9 +180,12 @@ func Lock(stateDir string) (unlock func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := flock.TryExclusive(f); err != nil {
 		f.Close()
-		return nil, errors.New("this hive is running already (wrapi hive ps)")
+		if errors.Is(err, flock.ErrLocked) {
+			err = errors.New("this hive is running already (wrapi hive ps)")
+		}
+		return nil, err
 	}
 	return func() { f.Close() }, nil
 }
@@ -193,11 +197,7 @@ func Running(stateDir string) bool {
 		return false
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return true
-	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return false
+	return errors.Is(flock.TryShared(f), flock.ErrLocked)
 }
 
 // Run ticks until ctx ends or a stop is requested; then it stops its runs

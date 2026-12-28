@@ -71,7 +71,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi fn …`       | functions, our own tools in any language that agents call as `@fn` and chains as `do: fn`: `list`, `show NAME`, `test NAME ARGS`, `new NAME`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
 | `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `fork ID[#N]`, `rewind ID [K]`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
-| `wrapi profile …`  | browser profiles and caches, see below |
+| `wrapi profile …`, `wrapi cache …` | all that the browser remembers, in profiles: `list`, `use`, `new`, `copy`, `export`, `import`, `clean`, …, see [Profiles and cache](#profiles-and-cache) |
 | `wrapi drivers`    | list site drivers; `--rank` shows them as `auto` would try them now, and why, see [The best site](#the-best-site-auto) |
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
 | `wrapi browser [start\|stop\|restart]` | control Chromium without stopping the server |
@@ -1352,7 +1352,7 @@ command is `POST /v1/browser/AREA/VERB` as well, with the arguments as JSON.
 | `cookies` | `list`, `get`, `set`, `rm`, `clear`, `export`, `import` (cookies.txt, or JSON) |
 | `cache` | `size`, `clear` (logins stay), `site DOMAIN` (everything it stored) |
 | `accounts` | `list`, `login URL`, `logout SITE` |
-| `profiles` | `list`, `current`, `new`, `use`, `rename`, `rm`; for export and import see [Profiles](#profiles-and-cache) |
+| `profiles` | `list`, `current`, `new`, `use`, `copy`, `export`, `import`, `clean`, `rename`, `rm`, see [Profiles](#profiles-and-cache) |
 | `settings` | `list WORDS`, `get`, `set`: Chromium's own settings |
 | `tabs` | `list`, `open`, `close`, `goto`, `reload`, `front`, `read`, `html`, `eval`, `click`, `type`, `shot`, `pdf` |
 | `dev` | `console`, `network`, `cdp` (raw DevTools protocol), `chrome` (any `chrome.*` API), `page` (JavaScript on `chrome://` pages), `fetch`, `version` |
@@ -1394,6 +1394,19 @@ the other end of a tunnel does not have it.
 
 ## Profiles and cache
 
+**WRAPI remembers everything**: logins, solved captchas and cookie dialogs,
+passwords, site data, history, bookmarks, extensions, caches and its list of
+conversations. A restart of the browser, the daemon or the machine loses none of
+it. Cookies that a site only set "until the browser closes", which often hold
+the login, are kept too (`wrapi-cookies.json` in the profile) and put back with
+every start; a crash costs at most the last 30 seconds of those. Only a site
+ends a login: when it expires there, or when you log out
+(`wrapi browser accounts logout SITE`). What a site keeps per tab
+(sessionStorage) ends with the tab, as in any browser.
+
+All of it lives in a profile. Have as many as you like and switch at any time;
+`wrapi cache …` is the same command as `wrapi profile …`.
+
 A profile is a Chromium user-data directory: cookies, logins (WhatsApp
 included), site databases, the HTTP cache and WRAPI's list of conversations.
 Everything in it survives restarts; the server closes Chromium cleanly on
@@ -1405,8 +1418,10 @@ wrapi profile list                       # size, cache, state; * is the current 
 wrapi profile new work --use             # create and switch (a running server switches live)
 wrapi profile use default                # switch back
 wrapi profile link ext /mnt/usb/profile  # use any directory in place, without copying
-wrapi profile export work -o work.tar.gz # everything needed to move it elsewhere
-wrapi profile import laptop work.tar.gz  # …and back, under any name
+wrapi profile copy work work2            # the same logins once more
+wrapi profile export work -o work.zip    # everything needed to move it elsewhere (or .tar.gz)
+wrapi profile import laptop work.zip     # …and back, under any name
+wrapi profile import old thorium.zip --use  # a zipped profile of another browser works too
 wrapi profile import thorium ~/.config/thorium --cache   # or take one profile of another browser
 wrapi profile import brave ~/.config/BraveSoftware/Brave-Browser --from-profile "Profile 2"
 wrapi profile import g ~/.config/chromium --only cookies,passwords --domains google.com
@@ -1415,6 +1430,11 @@ wrapi profile export work --to-browser ~/.config/chromium  # …and back, as pro
 wrapi profile clean work                 # drop regenerable caches, keep logins
 wrapi profile rename|rm|path|current …
 ```
+
+The same over the API (admin key), with paths on the server's machine:
+`POST /v1/browser/profiles/VERB` with `list`, `current`, `new`, `use`, `copy`,
+`export` (`{"name", "file", "yes": true}`), `import` (`{"name", "source", "use"}`),
+`clean`, `rename`, `rm`.
 
 - Profiles live in `~/.local/share/wrapi/profiles/` (`WRAPI_PROFILES_DIR`).
   An older `data/profile` or `~/.local/share/wrapi/profile` is linked as
@@ -1435,7 +1455,7 @@ wrapi profile rename|rm|path|current …
 
 ### Moving logins between WRAPI and other browsers
 
-`import NAME DIR` takes **one** profile (`--from-profile`, default `Default`;
+`import NAME DIR` (or a `.zip` or `.tar.gz` of that directory) takes **one** profile (`--from-profile`, default `Default`;
 DIR may also be that profile directory itself) of any Chromium-family browser
 (Chromium, Thorium, Chrome, Brave, Edge, Vivaldi) and makes it the `Default`
 profile of a new WRAPI profile. `profile list` then shows the Google account
@@ -1444,6 +1464,8 @@ it is signed in to.
 - Only the chosen profile is read. The other profiles of the source, and
   their entries in its `Local State` (names, accounts), are never copied:
   WRAPI writes a fresh `Local State` that knows only the imported profile.
+- Cookies without an expiry date get one a year away, so that their logins
+  survive Chromium's next start.
 - The source browser may be running. SQLite databases are copied with the
   online backup, or, when the browser holds them exclusively, as a file plus
   journal that is then rolled back to a consistent state and checked.

@@ -148,7 +148,11 @@ func browserCmd(x *cli) error {
 		}
 	}
 	for _, a := range o.Args {
-		if v, ok := args[a.Name].(string); ok && a.Type == "file" && !strings.Contains(v, "://") {
+		if v, ok := args[a.Name].(string); ok && a.Type == "path" {
+			if args[a.Name], err = filepath.Abs(v); err != nil {
+				return err
+			}
+		} else if ok && a.Type == "file" && !strings.Contains(v, "://") {
 			// The server works in another directory. Ids are no files.
 			if _, err := os.Stat(v); err == nil {
 				if args[a.Name], err = filepath.Abs(v); err != nil {

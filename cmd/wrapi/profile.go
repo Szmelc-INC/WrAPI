@@ -24,11 +24,12 @@ func profileHelp(w io.Writer) {
 		{"use NAME", "select a profile; a running server switches to it live"},
 		{"new NAME", "create an empty profile (--use selects it)"},
 		{"link NAME DIR", "register an existing directory without copying it"},
+		{"copy NAME NEW", "copy a profile with all its logins"},
 		{"rename OLD NEW", "rename a profile"},
 		{"rm NAME", "delete a profile (a linked directory is only unregistered)"},
-		{"export [NAME]", "write NAME to a .tar.gz (-o FILE, --cache, --force)"},
+		{"export [NAME]", "write NAME to a .zip, or .tar.gz by the name of -o FILE (--cache, --force)"},
 		{"export NAME --to-browser DIR", "copy NAME into another Chromium-family browser as a new profile (--to-profile X)"},
-		{"import NAME SRC", "create NAME from a .tar.gz, or from one profile of a Chromium/Thorium/Brave/Chrome user-data dir (--from-profile X)"},
+		{"import NAME SRC", "create NAME from an export, or from one profile of Chromium/Thorium/Brave/Chrome: its user-data dir or a .zip or .tar.gz of it (--from-profile X)"},
 		{"import NAME ~/.mozilla/firefox", "create NAME with the cookies and passwords of a Firefox profile"},
 		{"clean [NAME]", "delete regenerable caches, keep logins and site data"},
 		{"path [NAME]", "print the profile directory"},
@@ -42,10 +43,10 @@ func profileHelp(w io.Writer) {
 
 func profileCmd(x *cli) error {
 	x.client()
-	out := x.fs.String("o", "", "export: output `file` (default wrapi-NAME-DATE.tar.gz)")
+	out := x.fs.String("o", "", "export: output `file` (default wrapi-NAME-DATE.zip)")
 	cache := x.fs.Bool("cache", false, "export/import: include the regenerable caches")
 	force := x.fs.Bool("force", false, "export/import: replace an existing file or profile (a replaced profile is kept as a backup)")
-	use := x.fs.Bool("use", false, "new/link/import: also select the profile")
+	use := x.fs.Bool("use", false, "new/link/copy/import: also select the profile")
 	from := x.fs.String("from-profile", "", "import: `profile` directory inside the source user-data dir (default \"Default\"; Firefox: directory or name, default the one it starts with)")
 	only := x.fs.String("only", "", "import/export to a browser: comma-separated `kinds` to copy (see Kinds above)")
 	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB (comma-separated)")
@@ -67,7 +68,7 @@ func profileCmd(x *cli) error {
 	verb, name := x.arg(0), x.arg(1)
 	need := map[string][2]int{
 		"": {0, 1}, "list": {1, 1}, "current": {1, 1}, "use": {2, 2}, "new": {2, 2}, "link": {3, 3},
-		"rename": {3, 3}, "rm": {2, 2}, "export": {1, 2}, "import": {3, 3}, "clean": {1, 2}, "path": {1, 2},
+		"copy": {3, 3}, "rename": {3, 3}, "rm": {2, 2}, "export": {1, 2}, "import": {3, 3}, "clean": {1, 2}, "path": {1, 2},
 	}
 	if n, ok := need[verb]; !ok || len(x.args) < n[0] || len(x.args) > n[1] {
 		return usageError("bad arguments (see `wrapi profile --help`)")
@@ -97,6 +98,16 @@ func profileCmd(x *cli) error {
 	case "link":
 		p, err := store.Link(name, x.arg(2))
 		return x.created(store, name, p, *use, err)
+	case "copy":
+		dir, err := store.Path(name)
+		if err != nil {
+			return err
+		}
+		var p string
+		if err := x.withBrowserStopped(dir, func() (err error) { p, err = store.Copy(name, x.arg(2)); return err }); err != nil {
+			return err
+		}
+		return x.created(store, x.arg(2), p, *use, nil)
 	case "rename":
 		if err := store.Rename(name, x.arg(2)); err != nil {
 			return x.hintInUse(err)
@@ -108,35 +119,30 @@ func profileCmd(x *cli) error {
 		}
 		return x.done(map[string]any{"removed": name}, "removed "+name)
 	case "import":
-		if fi, err := os.Stat(x.arg(2)); err == nil && fi.IsDir() {
-			kinds, err := profile.ParseKinds(*only, *cache)
-			if err != nil {
-				return usageError(err.Error())
-			}
-			pw, err := readSecret(*primary)
-			if err != nil {
-				return err
-			}
-			t, err := store.ImportBrowser(name, profile.BrowserImport{
-				Src: x.arg(2), FromProfile: *from, Kinds: kinds, Domains: splitList(*domains), Force: *force, KeyringApp: *keyApp, PrimaryPassword: pw,
-			})
-			if err != nil {
-				return x.hintInUse(err)
-			}
+		kinds, err := profile.ParseKinds(*only, *cache)
+		if err != nil {
+			return usageError(err.Error())
+		}
+		pw, err := readSecret(*primary)
+		if err != nil {
+			return err
+		}
+		t, own, err := store.ImportAny(name, profile.BrowserImport{
+			Src: x.arg(2), FromProfile: *from, Kinds: kinds, Domains: splitList(*domains), Force: *force, KeyringApp: *keyApp, PrimaryPassword: pw,
+		})
+		if err != nil {
+			return x.hintInUse(err)
+		}
+		if !own {
 			if err := x.transferDone(t); err != nil || !*use {
 				return err
 			}
 			return x.profileUse(store, name)
 		}
-		bak, err := store.Import(name, x.arg(2), *cache, *force)
-		if err != nil {
-			return x.hintInUse(err)
+		if t.Backup != "" {
+			fmt.Fprintf(os.Stderr, "the previous profile is kept as %s\n", t.Backup)
 		}
-		if bak != "" {
-			fmt.Fprintf(os.Stderr, "the previous profile is kept as %s\n", bak)
-		}
-		p, err := store.Path(name)
-		return x.created(store, name, p, *use, err)
+		return x.created(store, name, t.Target, *use, nil)
 	case "export":
 		if *toBrowser != "" {
 			return x.profileToBrowser(store, name, *toBrowser, *toProfile, *only, *cache, *force)
@@ -262,7 +268,7 @@ func (x *cli) profileExport(store *profile.Store, name, file string, cache, forc
 		return err
 	}
 	if file == "" {
-		file = fmt.Sprintf("wrapi-%s-%s.tar.gz", name, time.Now().Format("20060102-150405"))
+		file = fmt.Sprintf("wrapi-%s-%s.zip", name, time.Now().Format("20060102-150405"))
 	}
 	if file, err = filepath.Abs(file); err != nil {
 		return err

@@ -45,7 +45,7 @@ type Op struct {
 }
 
 // Arg is an argument of an operation. The type "file" is text: the path of
-// a file on the server's machine.
+// a file on the server's machine; so is "path", which need not exist yet.
 type Arg = functions.Arg
 
 // Args are the arguments of a call.
@@ -149,7 +149,7 @@ func (o *Op) Run(ctx context.Context, env *Env, args map[string]any) (any, error
 	delete(args, "yes")
 	decl := make([]functions.Arg, len(o.Args))
 	for i, a := range o.Args {
-		if a.Type == "file" {
+		if a.Type == "file" || a.Type == "path" {
 			a.Type = "string"
 		}
 		decl[i] = a
@@ -161,7 +161,12 @@ func (o *Op) Run(ctx context.Context, env *Env, args map[string]any) (any, error
 	if o.Danger && !yes {
 		return nil, fmt.Errorf(`%w: "%s %s" cannot be undone or shows secrets: confirm it with --yes ("yes": true)`, ErrArgs, o.Area, o.Verb)
 	}
-	return o.run(ctx, env, args)
+	out, err := o.run(ctx, env, args)
+	if env != nil && env.Engine != nil && (o.Area == "cookies" || o.Area == "accounts" || o.Area == "cache") {
+		// What was deleted must not come back after a crash.
+		env.Engine.Remember()
+	}
+	return out, err
 }
 
 // chrome makes an operation of a function on WRAPI's extension page, which

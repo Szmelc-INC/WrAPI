@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -538,6 +539,9 @@ func finishDBs(dir string, keep func(string) bool, c *osCrypt, wantVersion int, 
 		}
 		switch file {
 		case "Cookies":
+			if err := keepSessionCookies(db); err != nil {
+				return fmt.Errorf("%s: %w", file, err)
+			}
 			t.Cookies += countRows(db, "cookies")
 		case "Login Data", "Login Data For Account":
 			t.Passwords += countRows(db, "logins")
@@ -600,6 +604,25 @@ func filterSites(db, file string, keep func(string) bool) error {
 	}
 	sb.WriteString("COMMIT;\n")
 	_, err = sqlRun(db, sb.String(), false)
+	return err
+}
+
+// keepSessionCookies gives cookies without an expiry date one a year away. A
+// browser that reopens its last session has them on disk, but Chromium drops
+// them when it starts any other way, and the logins they hold with them.
+func keepSessionCookies(db string) error {
+	cols, err := columns(db, "cookies")
+	if err != nil {
+		return err
+	}
+	for _, c := range []string{"is_persistent", "has_expires", "expires_utc"} {
+		if !slices.Contains(cols, c) {
+			return nil
+		}
+	}
+	// Chromium counts microseconds from 1601.
+	at := (time.Now().AddDate(1, 0, 0).Unix() + 11644473600) * 1e6
+	_, err = sqlRun(db, fmt.Sprintf("UPDATE cookies SET is_persistent=1, has_expires=1, expires_utc=%d WHERE is_persistent=0 OR has_expires=0;\n", at), false)
 	return err
 }
 
