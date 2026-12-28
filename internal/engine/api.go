@@ -148,7 +148,7 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	var text string
 	for attempt := 0; ; attempt++ {
 		var retry bool
-		text, retry, err = apiPost(ctx, spec, msgs, onDelta)
+		text, retry, err = e.apiPost(ctx, spec, msgs, onDelta)
 		if err == nil || !retry || attempt == apiRetries || ctx.Err() != nil {
 			break
 		}
@@ -207,7 +207,10 @@ func (e *Engine) DetectRefusals(on bool) { e.cfg.Refusals = on }
 
 // apiPost sends one request and reads the answer back, streaming its text
 // to onDelta. retry tells whether the failure may pass when tried again.
-func apiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta func(string)) (text string, retry bool, err error) {
+func (e *Engine) apiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta func(string)) (text string, retry bool, err error) {
+	if spec.API.Kind == driver.KindWrapper {
+		return e.wrapperPost(ctx, spec, msgs, onDelta)
+	}
 	if spec.API.Kind == "openai" {
 		return openaiPost(ctx, spec, msgs, onDelta)
 	}

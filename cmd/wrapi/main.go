@@ -108,6 +108,10 @@ func commands() []command {
 		{gService, "disable", "", "same as `daemon disable`", systemdCmd, nil, false},
 		{gService, "is-active", "", "print the wrapi.service state", systemdCmd, nil, false},
 
+		{gLink, "wrap", "[VERB] …", "wrap any site, API, program or script into the local API, as another AI (driver), cloud, or anything (custom): add | list | show ID | run ID[/ACTION] name=value | rm ID | path (see `wrapi wrap --help`)", wrapCmd, wrapVerbs, false},
+		{gLink, "add", "[NAME] SOURCE", "same as `wrap add`: a URL, --curl, --js, --openapi or -- PROGRAM ARGS becomes a wrapper", wrapCmd, nil, false},
+		{gLink, "x", "ID[/ACTION] [name=value …]", "same as `wrap run`: call a wrapper", wrapCmd, nil, false},
+
 		{gLink, "mcp", "", "serve the web AIs to an agent harness (MCP over stdio)", mcpCmd, nil, false},
 		{gLink, "harness", "[VERB] [NAME]", "connect agent harnesses (Claude Code, Codex, …): list | add | remove | sync | show", harnessCmd, harnessVerbs, false},
 
@@ -361,6 +365,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "prompt" {
 		promptHelp(w)
+	}
+	if x.cmd.name == "wrap" || x.cmd.name == "add" || x.cmd.name == "x" {
+		wrapHelp(w)
 	}
 	if x.cmd.name == "memory" {
 		memoryHelp(w)

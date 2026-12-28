@@ -157,6 +157,7 @@ type Engine struct {
 	sessions map[string]*Session
 	shared   map[string]*tab          // driver id -> the one tab of a single_tab driver
 	apiSem   map[string]chan struct{} // driver id -> request slots of an api driver
+	wrapper  WrapperFunc              // answers the drivers of kind "wrapper"; nil: none
 
 	placeMu    sync.Mutex // serializes window placement, guards windowMode
 	windowMode string

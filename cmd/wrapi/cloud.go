@@ -91,6 +91,7 @@ func (x *cli) cloudProviders(f cloud.Filter) error {
 	if err != nil {
 		return err
 	}
+	ps = append(ps, wrappedClouds()...)
 	var sel []cloud.Provider
 	for _, p := range ps {
 		if f.Match(p) {
@@ -151,6 +152,11 @@ func contains(list []string, s string) bool {
 
 func (x *cli) cloudShow(id string) error {
 	p, err := cloud.Find(id)
+	for _, w := range wrappedClouds() {
+		if err != nil && w.ID == id {
+			p, err = w, nil
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -173,6 +179,9 @@ func (x *cli) cloudShow(id string) error {
 		how := "wrapi cloud tunnel -via " + p.ID + " PORT"
 		if p.Backend == "media" {
 			how = "wrapi media " + p.Category + " PROMPT (see `wrapi media providers`)"
+		}
+		if p.Backend == "wrapper" {
+			how = "wrapi x " + p.ID + " (see `wrapi wrap show " + p.ID + "`)"
 		}
 		rows = append(rows, []string{paint(cDim, "wrapi"), how})
 	}

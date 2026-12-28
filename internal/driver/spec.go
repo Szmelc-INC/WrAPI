@@ -57,7 +57,11 @@ type CleanupSpec struct {
 }
 
 // APIKinds are the wire protocols an api driver can speak.
-var APIKinds = []string{"jimmy", "openai"}
+var APIKinds = []string{"jimmy", "openai", KindWrapper}
+
+// KindWrapper is the api.kind of a driver whose answers come from an action
+// of a wrapper (package wrapper); api.url is "wrapper:ID/ACTION".
+const KindWrapper = "wrapper"
 
 // APISpec makes a driver talk to a plain HTTP chat API instead of a web
 // page: no browser, no selectors. The engine keeps the conversation and
@@ -66,7 +70,8 @@ type APISpec struct {
 	// Kind names the wire protocol. "jimmy": POST {messages, chatOptions}
 	// and read back plain text with a trailing <|stats|>…<|/stats|> block.
 	// "openai": any OpenAI-compatible API; URL is its base (…/v1) and the
-	// prompts go to URL/chat/completions.
+	// prompts go to URL/chat/completions. "wrapper": an action of a wrapper
+	// (`wrapi wrap`), any program, HTTP request or page script.
 	Kind string `json:"kind"`
 	// URL is the endpoint the prompts go to. ${NAME} and ${NAME:-default}
 	// take values from the environment when a prompt goes out.

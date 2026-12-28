@@ -216,6 +216,25 @@ func (f *Function) head(head string) error {
 	return nil
 }
 
+// ParseArg reads the declaration of one argument, "name (type, required):
+// what it is", with or without the dash of a head.
+func ParseArg(line string) (Arg, error) {
+	return parseArg("- " + strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-")))
+}
+
+// CheckArgs validates arguments against their declaration and converts text
+// to the declared types, in place.
+func CheckArgs(name string, decl []Arg, args map[string]any) error {
+	return (&Function{Name: name, Args: decl}).check(args)
+}
+
+// Interpreter is the program that runs a language, and the extension of its
+// code files.
+func Interpreter(lang string) (argv []string, ext string, ok bool) {
+	in, ok := interpreters[lang]
+	return append([]string(nil), in.argv...), in.ext, ok
+}
+
 func parseArg(line string) (Arg, error) {
 	m := argLine.FindStringSubmatch(line)
 	if m == nil {

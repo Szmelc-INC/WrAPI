@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"wrapi/internal/admin"
 	"wrapi/internal/client"
 	"wrapi/internal/engine"
 	"wrapi/internal/profile"
@@ -130,6 +131,10 @@ func serveCmd(x *cli) error {
 		}
 	}
 	token := os.Getenv("WRAPI_TOKEN")
+	key, err := admin.Ensure(stateDir())
+	if err != nil {
+		return fmt.Errorf("the admin key: %w", err)
+	}
 
 	// Bind first: a second instance must fail before it starts a browser.
 	ln, err := net.Listen("tcp", *addr)
@@ -184,6 +189,7 @@ func serveCmd(x *cli) error {
 		ProfileDir: dir, OldHealth: oldHealth(store, name),
 		Router: *router, RouterToken: os.Getenv("WRAPI_ROUTER_TOKEN"), Redact: *redactFlag,
 		Fallback: fallbackDriver(*refusalLocal),
+		AdminKey: key, Wrappers: wrapperStore(),
 	})
 	if err != nil {
 		_ = e.Close()

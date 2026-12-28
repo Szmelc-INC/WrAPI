@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"wrapi/drivers"
 )
@@ -19,6 +20,7 @@ const DefaultID = "google-ai"
 
 // Registry holds loaded specs by id.
 type Registry struct {
+	mu        sync.RWMutex // guards byID and order: Set and Remove change them while the server runs
 	byID      map[string]*Spec
 	order     []string
 	defaultID string
@@ -41,10 +43,7 @@ func Load(preferred string, dirs ...string) (*Registry, error) {
 			return nil, fmt.Errorf("drivers dir %s: %w", dir, err)
 		}
 	}
-	for id := range r.byID {
-		r.order = append(r.order, id)
-	}
-	sort.Strings(r.order)
+	r.reorder()
 	r.choice = preferred
 	if _, auto, err := ParseAuto(preferred); err != nil {
 		return nil, err
@@ -63,6 +62,34 @@ func Load(preferred string, dirs ...string) (*Registry, error) {
 		r.choice = preferred
 	}
 	return r, nil
+}
+
+// Set adds a spec while the server runs, or replaces the one with its id.
+func (r *Registry) Set(s *Spec) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.byID[s.ID] = s
+	r.reorder()
+}
+
+// Remove takes a spec out again; the default driver stays.
+func (r *Registry) Remove(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byID[id]; !ok || id == r.defaultID {
+		return false
+	}
+	delete(r.byID, id)
+	r.reorder()
+	return true
+}
+
+func (r *Registry) reorder() {
+	r.order = make([]string, 0, len(r.byID))
+	for id := range r.byID {
+		r.order = append(r.order, id)
+	}
+	sort.Strings(r.order)
 }
 
 func (r *Registry) add(dir fs.FS) error {
@@ -183,6 +210,8 @@ func (r *Registry) Get(id string) (*Spec, error) {
 	if id == "" {
 		id = r.defaultID
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	s, ok := r.byID[id]
 	if !ok {
 		return nil, fmt.Errorf("%w %q (available: %s)", ErrUnknown, id, strings.Join(r.order, ", "))
@@ -195,6 +224,8 @@ var ErrUnknown = errors.New("unknown driver")
 
 // Specs returns the specs, sorted by id.
 func (r *Registry) Specs() []*Spec {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	out := make([]*Spec, len(r.order))
 	for i, id := range r.order {
 		out[i] = r.byID[id]
@@ -204,6 +235,8 @@ func (r *Registry) Specs() []*Spec {
 
 // List returns metadata for /v1/models and `wrapi drivers`.
 func (r *Registry) List() []map[string]any {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	out := make([]map[string]any, 0, len(r.order))
 	for _, id := range r.order {
 		s := r.byID[id]
@@ -235,7 +268,11 @@ func (r *Registry) List() []map[string]any {
 func (r *Registry) Choice() string { return r.choice }
 
 // Default returns the default spec.
-func (r *Registry) Default() *Spec { return r.byID[r.defaultID] }
+func (r *Registry) Default() *Spec {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.byID[r.defaultID]
+}
 
 // keyEnvRE matches api.key_env: environment variable names, never a key.
 var keyEnvRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\|[A-Za-z_][A-Za-z0-9_]*)*$`)
@@ -331,3 +368,7 @@ func parseTTS(s *Spec) error {
 	}
 	return nil
 }
+
+// WrapperTarget is the action, "ID/ACTION", behind the api.url of a driver of
+// kind "wrapper".
+func WrapperTarget(url string) string { return strings.TrimPrefix(url, "wrapper:") }
