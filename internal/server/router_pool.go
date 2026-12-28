@@ -68,7 +68,7 @@ func (s *Server) sayRouted(ctx context.Context, req request, id string, held *ro
 	start := time.Now()
 	a, err := s.routedAnswer(ctx, req.timeout, id, out)
 	if goesOn && errors.Is(err, engine.ErrTooLong) {
-		err = fmt.Errorf("%s: %w; start a new conversation (%v)", id, engine.ErrChatFull, err)
+		err = chatFull(id, err)
 	}
 	if ctx.Err() == nil {
 		s.health.note(id, err, time.Since(start))
@@ -76,7 +76,7 @@ func (s *Server) sayRouted(ctx context.Context, req request, id string, held *ro
 	if err != nil {
 		return nil, nil, err
 	}
-	s.rsess.store(held, id, append(msgs, map[string]string{"role": "assistant", "content": tokens.Apply(a.Answer)}))
+	s.keepRouted(sess.ID, held, id, append(msgs, map[string]string{"role": "assistant", "content": tokens.Apply(a.Answer)}))
 	if s.opt.Redact {
 		req.tokens(tokens) // those of the whole conversation, not of this prompt
 	}
@@ -84,6 +84,11 @@ func (s *Server) sayRouted(ctx context.Context, req request, id string, held *ro
 		onDelta(a.Answer)
 	}
 	return a, sess, nil
+}
+
+// chatFull is the error of a history that has become too long for id.
+func chatFull(id string, err error) error {
+	return fmt.Errorf("%s: %w; start a new conversation (%v)", id, engine.ErrChatFull, err)
 }
 
 // routedSession is the session of one-shot answers that the router gave to a list.

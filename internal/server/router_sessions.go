@@ -244,6 +244,20 @@ func (s *Server) begunAtSite(id, want string) error {
 	return nil
 }
 
+// keepRouted stores the conversation id after an answer of driver. A session
+// that a site did not get to use, made ahead or left by its failure, goes: it
+// would catch the id once the conversation here is gone.
+func (s *Server) keepRouted(id string, sess *routerSession, driver string, msgs []map[string]string) {
+	s.rsess.store(sess, driver, msgs)
+	if s.eng == nil {
+		return
+	}
+	if old, err := s.eng.Find(id); err == nil && old.Turns() == 0 {
+		_ = s.eng.DeleteSession(old.ID) // gone already is fine
+		s.setPending(old.ID, false)
+	}
+}
+
 func conflict(id, driver, want string) error {
 	return fmt.Errorf("%w: session %q is a %s conversation; use another session for %s", engine.ErrConflict, id, driver, want)
 }
@@ -315,11 +329,14 @@ func (s *Server) routerTurn(ctx context.Context, r *http.Request, req askRequest
 		s.health.note(req.Driver, failed, time.Since(start))
 	}
 	if err != nil {
+		if failed := routedErr(req.Driver, err); len(history) > 0 && errors.Is(failed, engine.ErrTooLong) {
+			err = chatFull(req.Driver, failed)
+		}
 		return "", "", err
 	}
 	answer = unredact.Apply(answer)
 	if sess != nil {
-		s.rsess.store(sess, req.Driver, append(msgs, map[string]string{"role": "assistant", "content": answer}))
+		s.keepRouted(req.Session, sess, req.Driver, append(msgs, map[string]string{"role": "assistant", "content": answer}))
 	}
 	return answer, via, nil
 }

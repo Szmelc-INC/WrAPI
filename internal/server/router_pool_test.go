@@ -202,6 +202,9 @@ func TestRouterConversationEndpoints(t *testing.T) {
 	// An unused session of a site gives way.
 	do("POST", "/v1/sessions", `{"id":"x","driver":"site"}`, 200)
 	do("POST", "/v1/say", `{"prompt":"one","driver":"pool","session":"x"}`, 200)
+	if _, err := s.eng.Find("x"); err == nil {
+		t.Error("the failed site keeps its unused session")
+	}
 	var list struct {
 		Sessions []struct {
 			ID, Driver string
@@ -219,7 +222,7 @@ func TestRouterConversationEndpoints(t *testing.T) {
 	}
 	do("POST", "/v1/sessions", `{"id":"x","driver":"site"}`, 409)
 	do("POST", "/v1/reset?session=x", "", 200)
-	do("POST", "/v1/followup", `{"prompt":"two","session":"r-none"}`, 404)
+	do("POST", "/v1/followup", `{"prompt":"two","session":"x"}`, 404)
 	do("POST", "/v1/say", `{"prompt":"two","session":"x"}`, 200) // keeps its driver, not its history
 	if got := strings.Join(f.msgs(), "|"); got != "user:two" {
 		t.Errorf("after reset: %q", got)
@@ -335,8 +338,10 @@ func TestRouterConversationFull(t *testing.T) {
 	s := routedServer(t, deadURL, srv.URL, "router/fast,site", nil)
 	ask := `{"prompt":"hi","driver":"router/fast,site","session":"x"}`
 	hopRequest(s, "POST", "/v1/say", ask, "")
-	if w := hopRequest(s, "POST", "/v1/say", ask, ""); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), client.CodeChatFull) {
-		t.Errorf("HTTP %d %s", w.Code, w.Body)
+	for _, body := range []string{ask, `{"prompt":"hi","driver":"router/fast","session":"x"}`} {
+		if w := hopRequest(s, "POST", "/v1/say", body, ""); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), client.CodeChatFull) {
+			t.Errorf("%s: HTTP %d %s", body, w.Code, w.Body)
+		}
 	}
 	if s.health.left("router/fast") != 0 {
 		t.Error("the member cools down")

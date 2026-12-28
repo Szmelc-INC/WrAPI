@@ -1373,8 +1373,8 @@ and ~40 more) behind one OpenAI endpoint. The two use each other:
   round; the answer says `via`. A conversation stays where its first answer
   came from, and its id is refused (409) for any other site. `auto` takes
   members of the pool for a little worse than any measured site, until the
-  results here say otherwise. `/v1/sessions` lists, resets and deletes the
-  conversations with the router too; one made ahead there with `auto` gets a
+  results here say otherwise. `/v1/sessions` and `/v1/reset` know the
+  conversations with the router too; a session made ahead with `auto` gets a
   site, not a `router/…`. With the router off
   they are skipped. `/v1/models` lists the route
   aliases (cached for 5 minutes; `wrapi drivers --routes`, shell completion
