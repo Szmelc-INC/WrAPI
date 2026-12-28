@@ -131,7 +131,8 @@ Until 0.14.0 `{{file:big}}` was silently shortened to fit one message.
 - [x] `driver: race:a,b`: the fastest valid answer wins, the others stop.
 - [x] The same for `wrapi ask -driver`, `wrapi_ask`, `wrapi_batch` and
       read-only agents.
-- [ ] `each` and `race` for agents that write: a copy of the directory per site.
+- [x] `each` and `race` for agents that write: a copy of the directory per
+      site, `wrapi agent apply`; a race in the background.
 
 ## 6. Functions: our own tools, in any language
 

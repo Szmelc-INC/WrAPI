@@ -280,7 +280,8 @@ wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume I
   run changed with `@write`, `@edit` or `@patch` back as it was before and
   removes those it created. Changes made by commands (`@run`, `@fn`) are not
   recorded; a file that something else changed since stops the undo before it
-  begins, unless `--force`. The checkpoints live with the run, `rm` drops them.
+  begins, unless `--force`. Changes brought over from a copy ([several
+  sites](#several-sites-at-once-each-and-race)) are undone as a whole. The checkpoints live with the run, `rm` drops them.
 - **Runs are saved after every step** in `~/.local/state/wrapi/agents/`, the
   foreground ones too: after Ctrl-C, a crash or a reboot, `wrapi agent resume
   ID` goes on in a new chat with a hand-over. `start` runs the task as a
@@ -929,6 +930,7 @@ keep the default site.
 wrapi ask -driver each "…"                  # every site of the pool, each answer under ### SITE
 wrapi ask -driver race:chatgpt,mercury "…"  # the first valid answer; the others are stopped
 wrapi agent -read-only -driver each:chatgpt,mercury "Review the error handling"
+wrapi agent -driver race "Fix the failing test"   # each on a copy, the winner's changes are kept
 ```
 
 `each` and `race` alone mean the pool, `each:a,b` and `race:a,b` these sites
@@ -941,10 +943,36 @@ race an empty answer or one cut off by the timeout does not win. With `-json`,
 They work in `wrapi ask` (with `-f` too), `wrapi_ask`, `wrapi_batch` (one
 prompt at a time unless `parallel` says otherwise) and the `ask` steps of
 [chains](#chains). `say` and `-session` refuse them: a conversation is with one
-site. `wrapi agent` takes them only with `-read-only` (`wrapi_agent`: without
-`-write`), since several agents would overwrite each other's changes. Each site
-gets a run of its own (`wrapi agent ps`; `-notify` runs for each), and `start`
-takes `each` but not `race`.
+site. With `wrapi agent` (`run` and `start`) and `wrapi_agent` each site gets a
+run of its own (`wrapi agent ps`).
+
+**Agents that write** each work on a copy of the directory, so they do not get
+in each other's way:
+
+```sh
+wrapi agent -driver race:chatgpt,mercury "Fix the failing test"   # the winner's changes end up here
+wrapi agent start -driver race "Port the parser"                  # the same in the background
+wrapi agent -driver each:chatgpt,mercury "Fix the failing test"   # nothing changes yet …
+wrapi agent apply ID                                              # … until you take one of them
+```
+
+- In a **race** the first run to finish its task wins (whether it did the task
+  well is not checked). Its changes are brought to the directory, the others
+  stop and their copies are deleted. After **each** the summaries say what
+  changed and where the copy is; compare them, then `wrapi agent apply ID`.
+- All changes are applied or none: a file that you changed since the copy was
+  made stops it, unless `--force`. A race's winner then stays in its copy.
+  `wrapi agent undo ID` takes applied changes back, those of commands included.
+- Not copied: files that may hold secrets. Not brought back: those, `.git`
+  (commits too), links, and new files that git ignores (without git:
+  `node_modules`, `__pycache__`, `.venv`).
+- Commands see the copy under the path of the original and share its cache. With
+  `-C` below the top of a repository the copy has no `.git`: `@diff` and
+  `@status` do not work there.
+- The copies lie with the runs in `~/.local/state/wrapi/agents/`, 4 GB for one
+  task at most; `wrapi agent rm ID` deletes a run with its copy, unapplied
+  changes included. `-runner` goes with `each` and `race` only when read-only.
+- `-notify` runs for each site, in a race not for those that lost.
 
 | Site | Quality | Long prompts | Daily cap | Good at | Weak at |
 |------|---------|--------------|-----------|---------|---------|
