@@ -896,6 +896,16 @@ streamed to the client, or for requests with the header `X-Wrapi-No-Local`;
 then the request fails with `502` as before. `refusal_local=off` turns it off,
 and refusals are answers again.
 
+`wrapi agent` does the same when a run would end in a refusal: a `@done` whose
+summary reads as one, with no file changed, moves the task to the local model
+(gate open), else to the next site of the run. After three such moves, or with
+nowhere to go, the run fails with "the model declined the task" instead of
+counting as done. `--no-local` turns this off for a run and sends
+`X-Wrapi-No-Local` with its messages; it is the default with `--runner`, where
+tasks may come from strangers whose requests are declined for good reason
+(`--no-local=false` reroutes them too). `WRAPI_NO_LOCAL=1` does it for every
+command of the client.
+
 ### The best site: `auto`
 
 `auto` chooses for each prompt the site of the pool that is most likely to

@@ -20,6 +20,7 @@ import (
 	"wrapi/internal/driver"
 	"wrapi/internal/flock"
 	"wrapi/internal/prompts"
+	"wrapi/internal/refusal"
 )
 
 // Conversation is a conversation with the first usable one of some drivers.
@@ -53,6 +54,8 @@ type Conversation struct {
 	until map[string]time.Time
 	// cools is until when the server leaves a site alone, as last heard.
 	cools map[string]time.Time
+	// local is the driver that gets what others decline (nil: none).
+	local *Driver
 	now   func() time.Time
 	roll  func() float64 // random, in [0, 1)
 }
@@ -352,7 +355,11 @@ func (m *Conversation) Wait() time.Duration {
 // cooling notes the sites that the server leaves alone.
 func (m *Conversation) cooling(all []Driver) {
 	now := m.clock()
+	m.local = nil
 	for _, d := range all {
+		if d.RefusalLocal != "" {
+			m.local = &d
+		}
 		if m.cools == nil {
 			m.cools = map[string]time.Time{}
 		}
@@ -527,10 +534,18 @@ func follows(d Driver, chars int) bool {
 	return (d.MaxPrompt <= 0 || chars <= d.MaxPrompt) && (d.Auto == nil || d.Auto.Follows(chars))
 }
 
+// localReply is the least time the local model gets for a reply: it may
+// first have to load.
+const localReply = 5 * time.Minute
+
 func (m *Conversation) post(ctx context.Context, path, prompt string) (*Answer, error) {
 	var out Answer
+	timeout := m.Timeout
+	if m.local != nil && m.Driver() == m.local.ID {
+		timeout = max(timeout, localReply)
+	}
 	err := m.c.Call(ctx, "POST", path, map[string]any{
-		"prompt": prompt, "driver": m.Driver(), "session": m.session, "timeout_s": max(1, int(m.Timeout.Seconds())),
+		"prompt": prompt, "driver": m.Driver(), "session": m.session, "timeout_s": max(1, int(timeout.Seconds())),
 		"system": m.Prompts.System, "role": m.Prompts.Role, "context": m.Prompts.Context, "run": m.Run,
 	}, &out)
 	return &out, err
@@ -543,10 +558,35 @@ func (m *Conversation) Restart(ctx context.Context) error {
 	return nil
 }
 
+// Refused reports whether text is a refusal that another site should get to
+// answer: the server reroutes refusals, and this client lets it.
+func (m *Conversation) Refused(text string) bool {
+	return m.local != nil && !m.c.NoLocal && refusal.Is(text)
+}
+
+// toLocal moves to the local model that gets what others decline, unless it
+// is quiet, left alone or has failed in this run already.
+func (m *Conversation) toLocal() bool {
+	d := m.local
+	if d == nil || m.c.NoLocal || d.RefusalLocal != "open" || d.ID == m.Driver() ||
+		m.fails[d.ID] > 0 || m.wait(d.ID, m.clock()) > 0 {
+		return false
+	}
+	i := slices.IndexFunc(m.drivers, func(o Driver) bool { return o.ID == d.ID })
+	if i < 0 {
+		i = len(m.drivers)
+		m.drivers = append(slices.Clone(m.drivers), *d)
+	}
+	m.release()
+	m.at, m.session, m.begun = i, sessionID(), false
+	return true
+}
+
 // Switch moves to another site when err means that this one is of no use
 // right now, at once: the next of an ordered list, else a random healthy
 // one. The site left is left alone for a while, longer each time it fails in
-// a row. It reports whether there was a site to move to.
+// a row. A task that was declined goes to the local model first. It reports
+// whether there was a site to move to.
 func (m *Conversation) Switch(ctx context.Context, err error) bool {
 	if ctx.Err() != nil || !Unusable(err) {
 		return false
@@ -557,7 +597,7 @@ func (m *Conversation) Switch(ctx context.Context, err error) bool {
 	}
 	m.drop(ctx)
 	m.refresh(ctx)
-	if m.next(from, false) != nil {
+	if !(errors.Is(err, agent.ErrRefused) && m.toLocal()) && m.next(from, false) != nil {
 		// Stay, for the wait that follows.
 		m.at, m.session, m.begun = at, sessionID(), false
 		if d := m.drivers[at]; d.SingleTab {
@@ -576,8 +616,8 @@ func (m *Conversation) Switch(ctx context.Context, err error) bool {
 // Unusable reports whether err means that a site is of no use right now,
 // while another one may be.
 func Unusable(err error) bool {
-	if errors.Is(err, agent.ErrConfused) {
-		return true // the site does not follow the protocol, another may
+	if errors.Is(err, agent.ErrConfused) || errors.Is(err, agent.ErrRefused) {
+		return true // another site may follow the protocol, or take the task
 	}
 	var api *Error
 	if !errors.As(err, &api) {

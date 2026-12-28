@@ -26,6 +26,7 @@ import (
 	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
+	"wrapi/internal/gpugate"
 	"wrapi/internal/history"
 	"wrapi/internal/profile"
 	"wrapi/internal/prompts"
@@ -320,6 +321,12 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	})
 	for _, d := range drivers {
 		s.health.describe(d["id"].(string), d)
+		if d["id"] == s.opt.Fallback {
+			d["refusal_local"] = "quiet"
+			if gpugate.Read().Open {
+				d["refusal_local"] = "open"
+			}
+		}
 	}
 	// "auto" goes before the pool: older clients take the last list for it.
 	routed := s.routedModels(r)

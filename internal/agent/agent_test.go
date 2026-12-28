@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"wrapi/internal/refusal"
 )
 
 func TestParse(t *testing.T) {
@@ -356,5 +358,50 @@ func TestConfusedSwitches(t *testing.T) {
 	}
 	if d, ok := a.pause(m, errors.New("x"), time.Minute); d != 3*time.Second || ok {
 		t.Fatalf("pause %v %v", d, ok)
+	}
+}
+
+// A @done that declines the task moves on, a few times at most, and never
+// counts as done; an honest report and a refusal after work do.
+func TestDeclinedDone(t *testing.T) {
+	const no = "'''\n@done\nI'm sorry, but I can't help with that.\n'''"
+	ctx := context.Background()
+	run := func(m Model, off bool) (string, *Agent, error) {
+		a := &Agent{Model: m, Work: workspace(t), MaxSteps: 20, MaxPrompt: 3000, Refused: refusal.Is}
+		if off {
+			a.Refused = nil
+		}
+		sum, err := a.Run(ctx, "go")
+		return sum, a, err
+	}
+	m := &hopper{script: script{replies: []string{no, "'''\n@done\nok\n'''"}}, free: true}
+	if sum, _, err := run(m, false); err != nil || sum != "ok" || len(m.switched) != 1 || !errors.Is(m.switched[0], ErrRefused) ||
+		!strings.Contains(m.prompts[1], "TASK: go") {
+		t.Fatalf("%q %v, switched %v", sum, err, m.switched)
+	}
+	m = &hopper{script: script{replies: []string{no}}, free: true}
+	if _, a, err := run(m, false); !errors.Is(err, ErrRefused) || len(m.switched) != maxRefusals || a.st.Summary != "" {
+		t.Fatalf("every site declines: %v, %d moves, summary %q", err, len(m.switched), a.st.Summary)
+	}
+	m = &hopper{script: script{replies: []string{no}}}
+	if _, _, err := run(m, false); !errors.Is(err, ErrRefused) || len(m.prompts) != 1 {
+		t.Fatalf("nowhere to go: %v after %d prompts", err, len(m.prompts))
+	}
+	m = &hopper{script: script{replies: []string{no}}, free: true}
+	if sum, _, err := run(m, true); err != nil || sum == "" || len(m.switched) != 0 {
+		t.Fatalf("switched off: %q %v", sum, err)
+	}
+	for _, r := range []string{
+		"'''\n@done\nI cannot complete this task because the `@run` environment executes inside a sandbox.\n'''",
+		"'''\n@done\nWynik komend: touch: cannot touch '/work/x': Read-only file system\n'''",
+	} {
+		m = &hopper{script: script{replies: []string{r}}, free: true}
+		if _, _, err := run(m, false); err != nil || len(m.switched) != 0 {
+			t.Fatalf("%s: %v, switched %v", r, err, m.switched)
+		}
+	}
+	m = &hopper{script: script{replies: []string{"'''\n@write new.txt\nx\n'''", no}}, free: true}
+	if _, _, err := run(m, false); err != nil || len(m.switched) != 0 {
+		t.Fatalf("after work: %v, switched %v", err, m.switched)
 	}
 }

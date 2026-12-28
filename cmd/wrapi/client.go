@@ -26,7 +26,9 @@ import (
 // --- HTTP ---
 
 // api is the server this invocation talks to.
-func (x *cli) api() *client.Client { return &client.Client{Addr: x.addr, Token: x.token} }
+func (x *cli) api() *client.Client {
+	return &client.Client{Addr: x.addr, Token: x.token, NoLocal: os.Getenv("WRAPI_NO_LOCAL") != ""}
+}
 
 // request performs an API call; the caller closes the body.
 func (x *cli) request(method, path string, body any) (*http.Response, error) {
