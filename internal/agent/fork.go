@@ -388,12 +388,12 @@ func (w *Workspace) ignored(ctx context.Context, paths []string) (map[string]boo
 		return out, nil
 	}
 	for list := range slices.Chunk(paths, gitFiles) {
-		text, err := w.gitInput(ctx, strings.Join(list, "\x00")+"\x00", "check-ignore", "-z", "--stdin")
+		text, err := w.gitInput(ctx, "./"+strings.Join(list, "\x00./")+"\x00", "check-ignore", "-z", "--stdin")
 		if err != nil && err.Error() != "git: exit status 1" { // none is ignored
 			return nil, err
 		}
 		for _, p := range strings.Split(text, "\x00") {
-			out[p] = true
+			out[strings.TrimPrefix(p, "./")] = true
 		}
 	}
 	return out, nil

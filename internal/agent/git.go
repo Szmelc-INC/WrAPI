@@ -31,7 +31,8 @@ func (w *Workspace) git(ctx context.Context, args ...string) (string, error) {
 	return w.gitInput(ctx, "", args...)
 }
 
-// gitInput is git with something on stdin.
+// gitInput is git with paths on stdin, for commands that take them only as
+// they are (check-ignore refuses GIT_LITERAL_PATHSPECS).
 func (w *Workspace) gitInput(ctx context.Context, stdin string, args ...string) (string, error) {
 	bin, err := exec.LookPath("git")
 	if err != nil {
@@ -44,8 +45,10 @@ func (w *Workspace) gitInput(ctx context.Context, stdin string, args ...string) 
 		"-c", "color.ui=false", "-c", "core.quotePath=false"}
 	cmd := exec.CommandContext(ctx, bin, append(base, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0",
-		"GIT_LITERAL_PATHSPECS=1", "GIT_PAGER=cat", "PAGER=cat", "LC_ALL=C")
-	if stdin != "" {
+		"GIT_PAGER=cat", "PAGER=cat", "LC_ALL=C")
+	if stdin == "" {
+		cmd.Env = append(cmd.Env, "GIT_LITERAL_PATHSPECS=1")
+	} else {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
 	var out, errOut gitBuf

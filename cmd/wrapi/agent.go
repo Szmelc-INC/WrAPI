@@ -495,7 +495,10 @@ func (x *cli) agentExec(id string, quiet bool) error {
 		if x.json {
 			_ = enc.Encode(map[string]any{"type": "error", "run": id, "text": err.Error()})
 		}
-		if !quiet && !errors.Is(err, agent.ErrConfused) {
+		if errors.Is(err, errNotApplied) && !x.json {
+			fmt.Println(out) // the task itself is done
+		}
+		if !quiet && !errors.Is(err, agent.ErrConfused) && !errors.Is(err, errNotApplied) && !errors.Is(err, errRaceLost) {
 			hint := "wrapi agent resume " + id
 			if errors.Is(err, agent.ErrSteps) {
 				// Steps count over the whole run.
