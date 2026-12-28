@@ -1607,7 +1607,9 @@ The contract of an `openai` driver:
 Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`,
 `drivers/ollama-*.json`): `ollama-uncensored`
 (`srchmnmichael/Qwen3.8-Uncensored:q4_K_M`, the [refusal
-fallback](#refusals-the-local-model)), `ollama-qwen` (`qwen3.8:27b`) and
+fallback](#refusals-the-local-model)), `ollama-uncensored-fast` (the same
+model with hidden thinking off, `"params": {"reasoning_effort": "none"}`:
+much faster agent steps, weaker on tricky reasoning), `ollama-qwen` (`qwen3.8:27b`) and
 `ollama-gemma` (`hf.co/unsloth/gemma-4-12b-it-GGUF:Q8_0`), keyless, local, on
 the GPU (`OLLAMA_URL`, default `http://127.0.0.1:11434`);
 `szmelc-router` (keyless, local), `openrouter-api` (`OPENROUTER_API_KEY`),
