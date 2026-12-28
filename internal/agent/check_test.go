@@ -68,6 +68,11 @@ func TestCheckAfterEdits(t *testing.T) {
 	if strings.Contains(p[1], auto) || !strings.Contains(p[2], auto+" FAILED") {
 		t.Errorf("%q", p[1:])
 	}
+	// Neither does @done hide it, but it is not asked twice.
+	p = run(good, false, reply("@write f\nbad")+"\n"+reply("@read nope"), reply("@done\nok"))
+	if len(p) != 3 || !strings.Contains(p[2], "@done was ignored") || !strings.Contains(p[2], "is bad") {
+		t.Errorf("%q", p[1:])
+	}
 	// What the sandbox lacks says nothing about the code.
 	p = run("no-such-program\n", false, reply("@write f\n1"), reply("@write f\n2"))
 	if !strings.Contains(p[1], "will not run by itself again") || strings.Contains(p[2], auto) {

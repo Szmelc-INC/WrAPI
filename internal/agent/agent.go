@@ -315,6 +315,18 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		}
 		confused, hops = 0, 0
 		if len(actions) == 1 && actions[0].Tool == "done" {
+			// Edits before a failed action may be unchecked still.
+			if head, text, ok := a.checkEdits(ctx, step); ok && strings.HasSuffix(head, "FAILED") {
+				prompt = "@done was ignored: look at this first.\nRESULT " + head + "\n" + Clip(text, a.MaxPrompt-Units(nextAction)-200) + "\n\n" + nextAction
+				a.st.Pending = prompt
+				if err := a.save(); err != nil {
+					return "", err
+				}
+				continue
+			}
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			a.st.Summary = strings.TrimSpace(actions[0].Body)
 			if err := a.save(); err != nil {
 				return "", err
