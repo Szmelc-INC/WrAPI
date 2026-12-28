@@ -123,11 +123,19 @@ func (s *Server) wrapperByID(id string) (*wrapper.Spec, error) {
 	return nil, fmt.Errorf("%w %q (see `wrapi wrap list`)", wrapper.ErrUnknown, id)
 }
 
-func (s *Server) handleWrappers(w http.ResponseWriter, _ *http.Request) {
+// shown is a wrapper as the sender of a request may see it.
+func (s *Server) shown(r *http.Request, w *wrapper.Spec) *wrapper.Spec {
+	if admin.Match(s.opt.AdminKey, r.Header.Get(client.AdminHeader)) {
+		return w.Masked()
+	}
+	return w.Public()
+}
+
+func (s *Server) handleWrappers(w http.ResponseWriter, r *http.Request) {
 	s.wrap.mu.Lock()
 	list, broken := []*wrapper.Spec{}, append([]wrapper.Broken{}, s.wrap.broken...)
 	for _, v := range s.wrap.order {
-		list = append(list, v.Masked())
+		list = append(list, s.shown(r, v))
 	}
 	s.wrap.mu.Unlock()
 	respondJSON(w, http.StatusOK, map[string]any{"wrappers": list, "broken": broken, "dir": s.opt.Wrappers.Dir})
@@ -139,7 +147,7 @@ func (s *Server) handleWrapper(w http.ResponseWriter, r *http.Request) {
 		respondErr(w, err)
 		return
 	}
-	respondJSON(w, http.StatusOK, v.Masked())
+	respondJSON(w, http.StatusOK, s.shown(r, v))
 }
 
 // handleWrapperAdd builds a wrapper of a source and saves it. A wrapper that

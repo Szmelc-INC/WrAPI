@@ -195,6 +195,54 @@ func TestTypes(t *testing.T) {
 	}
 }
 
+// Only somebody who asks for a driver has messages sent to a site.
+func TestNoUninvitedMessages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<textarea placeholder='Write a comment'></textarea>")
+	}))
+	defer srv.Close()
+	asked := 0
+	chat := func(context.Context, string, string, string) (json.RawMessage, error) {
+		asked++
+		return nil, errors.New("no")
+	}
+	for _, types := range [][]string{nil, {"custom"}, {"cloud", "toy"}} {
+		b, err := Build(context.Background(), Source{ID: "x", URL: srv.URL, Types: types}, chat)
+		if err != nil || asked != 0 || b.Spec.Actions[Main].Page == nil {
+			t.Fatalf("%v: %d messages, %v", types, asked, err)
+		}
+	}
+	if _, err := Build(context.Background(), Source{ID: "x", URL: srv.URL, Types: []string{"driver"}}, chat); err == nil || asked != 1 {
+		t.Errorf("%d %v", asked, err)
+	}
+}
+
+func TestNoArgumentsInCode(t *testing.T) {
+	for _, argv := range [][]string{{"sh", "-c", "echo {x}"}, {"/bin/bash", "-lc", "echo '{x}'"}, {"env", "A=1", "python3", "-c", "print('{x}')"}, {"node", "--eval", "{x}"}} {
+		if _, err := Build(context.Background(), Source{ID: "x", Cmd: argv}, nil); err == nil || !strings.Contains(err.Error(), "ARG_X") {
+			t.Errorf("%v: %v", argv, err)
+		}
+	}
+	s := build(t, Source{ID: "x", Cmd: []string{"sh", "-c", `echo "$1 $ARG_X"`, "sh", "{x}"}})
+	if got := call(t, s, "", map[string]any{"x": "$(id)"}); got != "$(id) $(id)" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestOutputLimit(t *testing.T) {
+	old := maxOutput
+	maxOutput = 1000
+	defer func() { maxOutput = old }()
+	a := &Action{Exec: &Exec{Argv: []string{"head", "-c", "200000", "/dev/zero"}}}
+	if _, err := a.Run(context.Background(), fakeHost{}, "x", nil); err == nil {
+		t.Error("the output went past its limit")
+	}
+	a = &Action{Exec: &Exec{Argv: []string{"sh", "-c", "head -c 200000 /dev/zero >&2; echo ok"}}}
+	if got, err := a.Run(context.Background(), fakeHost{}, "x", nil); err != nil || got != "ok" {
+		t.Errorf("stderr: %v %v", got, err)
+	}
+}
+
 func TestPick(t *testing.T) {
 	v, _ := decodeJSON([]byte(`{"a":[{"b":1},{"b":2}],"c d":{"e":"x"}}`))
 	for path, want := range map[string]string{"a[0].b": "1", "a[-1].b": "2", "a[*].b": "[1,2]", "c d.e": `"x"`} {

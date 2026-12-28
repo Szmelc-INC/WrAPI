@@ -162,6 +162,21 @@ func (s *Spec) Masked() *Spec {
 	return &c
 }
 
+// Public is what anyone may know of a wrapper: how to call it, but nothing of
+// how it works, where keys may be.
+func (s *Spec) Public() *Spec {
+	c := &Spec{ID: s.ID, Label: s.Label, About: s.About, Types: s.Types, Answers: s.Answers, Actions: map[string]*Action{}}
+	for n, a := range s.Actions {
+		b := &Action{About: a.About, TimeoutS: a.TimeoutS}
+		for _, g := range a.Args {
+			g.Default = nil
+			b.Args = append(b.Args, g)
+		}
+		c.Actions[n] = b
+	}
+	return c
+}
+
 // Drivers are the drivers of all wrappers of that type.
 func (s Store) Drivers() (out []*driver.Spec) {
 	specs, _ := s.Load()

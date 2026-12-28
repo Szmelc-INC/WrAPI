@@ -337,7 +337,6 @@ func fromURL(ctx context.Context, src Source, chat Chat, out *Built) (*Action, e
 	if err := checkURL(src.URL); err != nil {
 		return nil, err
 	}
-	wants := func(t string) bool { return len(src.Types) == 0 || slices.Contains(src.Types, t) }
 	// Placeholders make it a request or a page of its own.
 	fixed := !holeRE.MatchString(src.URL)
 	if fixed && src.KeyEnv == "" && src.Model == "" {
@@ -346,7 +345,8 @@ func fromURL(ctx context.Context, src Source, chat Chat, out *Built) (*Action, e
 			return nil, fromOpenAPI(b, src, src.URL, s)
 		}
 	}
-	if fixed && wants(TypeDriver) {
+	asked := slices.Contains(src.Types, TypeDriver)
+	if fixed && (asked || len(src.Types) == 0) {
 		base, model, err := openAIBase(ctx, src)
 		if err != nil {
 			return nil, err
@@ -358,18 +358,20 @@ func fromURL(ctx context.Context, src Source, chat Chat, out *Built) (*Action, e
 			s.Types = with(src.Types, TypeDriver)
 			return nil, err
 		}
-		if chat != nil {
+		// Trying a chat out sends messages. A field to write in may as well be
+		// a comment or a private chat, so only on request.
+		if asked && chat != nil {
 			id := orText(src.ID, defaultID(src))
 			spec, err := chat(ctx, id, orText(src.Label, id), src.URL)
-			if err == nil {
-				out.Notes = append(out.Notes, "it is a chat site: it answered through the new driver")
-				s.Driver, s.Types = spec, with(src.Types, TypeDriver)
-				return nil, nil
-			}
-			if len(src.Types) > 0 || ctx.Err() != nil {
+			if err != nil {
 				return nil, fmt.Errorf("no chat that WRAPI can drive by itself: %w", err)
 			}
-			out.Notes = append(out.Notes, "no chat found ("+err.Error()+"); wrapped as a page to read")
+			out.Notes = append(out.Notes, "it is a chat site: it answered through the new driver")
+			s.Driver = spec
+			return nil, nil
+		}
+		if !asked {
+			out.Notes = append(out.Notes, "wrapped as a page to read; if it is an AI chat, add it with --type driver: WRAPI then tries it out with short messages")
 		}
 	}
 	if src.Browser {

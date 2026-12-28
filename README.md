@@ -1256,10 +1256,10 @@ A wrapper makes anything callable a part of the local API: a site, a request,
 a program, a script, JavaScript on a page. One command, live at once:
 
 ```sh
-wrapi add https://chat.example.com                 # a chat site: one more AI
+wrapi add https://chat.example.com --type driver   # a chat site: one more AI
 wrapi add https://api.example.com/v1 --key-env KEY # an OpenAI-compatible API
 wrapi add shop https://example.com/openapi.json    # one action per operation
-wrapi add video -- yt-dlp -J '{url}'               # a program; {url} is an argument
+wrapi add video -- yt-dlp -J -- '{url}'               # a program; {url} is an argument
 wrapi add report.py --arg 'day (string): which day' # a script
 wrapi add title https://example.com --js '() => document.title'
 wrapi add find --var q=cats --result 'items[*].title' 'curl "https://example.com/api?q=cats"'
@@ -1277,9 +1277,10 @@ mix freely, and every action can be called whatever the types are:
 | `cloud` | one more entry of `wrapi cloud` |
 | `custom`, or any word of your own | something to call, in its own terms |
 
-**Sources.** Without `--type`, WRAPI finds out what a URL is:
+**Sources.** WRAPI finds out what a URL is; only a chat site has to be named:
 
-- *A chat site.* WRAPI finds the composer, sends two short messages whose
+- *A chat site*, with `--type driver` (it is written to, and a field to write in
+  may as well be a comment or somebody's inbox). WRAPI finds the composer, sends two short messages whose
   answers it knows, sees where they show up, writes a [driver](#drivers-adding-any-siteai)
   and keeps it only when a third question is answered through it (a quarter to
   one minute). It does not log in, accept terms or solve captchas; log in first
@@ -1323,14 +1324,18 @@ out. An action has exactly one of `http`, `exec` and `page`:
 }
 ```
 
-- **Arguments never become code**: they are escaped in URLs, stay values in
-  JSON, stay on one line in headers and are single words for a program.
+- **Arguments stay values**: they are escaped in URLs, stay values in JSON,
+  stay on one line in headers and are single words for a program. Inside code
+  for an interpreter (`sh -c "… {x}"`) they are refused: use `$ARG_X` or `"$1"`
+  there. A program may take a value that begins with `-` for an option; put `--`
+  before it where the program knows that.
   `${NAME}` is filled in from the server's environment before they are put in.
 - **Programs run with your rights, outside the sandbox** (functions run in it).
   Adding and removing wrappers therefore needs the [admin key](#the-admin-key);
   calling one does not.
 - An id cannot be that of a driver that is there. Files are readable by you
-  only, and keys in headers are not shown; `${NAME}` keeps them out altogether.
+  only. Without the admin key the API tells how to call a wrapper, not how it
+  works; keys in headers are never shown; `${NAME}` keeps them out altogether.
 
 ## Managing the browser
 
@@ -1706,7 +1711,7 @@ time). In-REPL commands:
 
 ## Drivers: adding any site/AI
 
-The fast way is [`wrapi add URL`](#wrappers), which writes the driver of a chat
+The fast way is [`wrapi add URL --type driver`](#wrappers), which writes the driver of a chat
 site by itself. This section is about writing one by hand.
 
 **The catalog.** `wrapi drivers catalog` lists every site WRAPI knows — the

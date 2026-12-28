@@ -234,6 +234,9 @@ func (a *Action) check() error {
 		if (len(x.Argv) > 0) == (x.Code != "") {
 			return errors.New("exec needs either argv or lang and code")
 		}
+		if err := checkCode(x.Argv); err != nil {
+			return err
+		}
 		if x.Code != "" {
 			if x.Lang == "" {
 				x.Lang = "sh"
@@ -244,6 +247,28 @@ func (a *Action) check() error {
 		}
 	default:
 		return checkURL(a.Page.URL)
+	}
+	return nil
+}
+
+var (
+	shellRE = regexp.MustCompile(`^(ba|z|da|k|fi|a)?sh$|^(python|node|perl|ruby|lua|php|deno|bun|pwsh|powershell)[0-9.]*$`)
+	evalRE  = regexp.MustCompile(`^(-[a-zA-Z]*[cerp]|--eval|--print|--command|-Command|eval)$`)
+)
+
+// checkCode refuses arguments inside the code that a program line hands to an
+// interpreter (sh -c "… {x}"): what a caller sends would run.
+func checkCode(argv []string) error {
+	shell := ""
+	for i, w := range argv {
+		if name := w[strings.LastIndexAny(w, `/\\`)+1:]; shell == "" && shellRE.MatchString(name) {
+			shell = name
+			continue
+		}
+		if m := holeRE.FindString(w); shell != "" && i > 0 && evalRE.MatchString(argv[i-1]) && m != "" {
+			return fmt.Errorf(`%s inside the code for %s would let a caller run anything: use the variable $ARG_%s there, or "$1" with %s as a word of its own at the end`,
+				m, shell, strings.ToUpper(m[1:len(m)-1]), m)
+		}
 	}
 	return nil
 }
@@ -326,8 +351,10 @@ func (a *Action) Kind() string {
 		return "http"
 	case a.Exec != nil:
 		return "exec"
+	case a.Page != nil:
+		return "page"
 	}
-	return "page"
+	return "" // not told, see Public
 }
 
 // PromptArg is the argument that takes a prompt: "prompt", else the first
@@ -395,9 +422,9 @@ func (s *Spec) driverSpec() (*driver.Spec, error) {
 	home := ""
 	switch {
 	case a.HTTP != nil:
-		home = a.HTTP.URL
+		home = bare(a.HTTP.URL)
 	case a.Page != nil:
-		home = a.Page.URL
+		home = bare(a.Page.URL)
 	}
 	api := map[string]any{"kind": driver.KindWrapper, "url": "wrapper:" + s.ID + "/" + name, "home": home}
 	b, err := json.Marshal(map[string]any{"id": s.ID, "label": s.Label, "api": api, "timeout_s": a.TimeoutS})
@@ -405,6 +432,16 @@ func (s *Spec) driverSpec() (*driver.Spec, error) {
 		return nil, err
 	}
 	return driver.Parse(b)
+}
+
+// bare is an address without what may hold a key.
+func bare(u string) string {
+	u, _, _ = strings.Cut(u, "?")
+	if scheme, rest, ok := strings.Cut(u, "://"); ok {
+		host, path, _ := strings.Cut(rest, "/")
+		return scheme + "://" + host[strings.LastIndex(host, "@")+1:] + "/" + path
+	}
+	return ""
 }
 
 // Provider is the wrapper as an entry of the cloud catalog.
@@ -428,9 +465,9 @@ func (s *Spec) Provider() cloud.Provider {
 	if p.URL == "" {
 		for _, n := range s.Names() {
 			if a := s.Actions[n]; a.HTTP != nil {
-				p.URL = a.HTTP.URL
+				p.URL = bare(a.HTTP.URL)
 			} else if a.Page != nil {
-				p.URL = a.Page.URL
+				p.URL = bare(a.Page.URL)
 			}
 			if p.URL != "" {
 				break

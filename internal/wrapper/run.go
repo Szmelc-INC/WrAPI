@@ -27,6 +27,9 @@ const (
 	defaultTimeout = 2 * time.Minute
 )
 
+// maxOutput bounds what a program may print.
+var maxOutput = maxResult
+
 var (
 	// ErrArgs marks calls with wrong arguments.
 	ErrArgs = errors.New("wrong arguments")
@@ -394,20 +397,20 @@ func (x *Exec) run(ctx context.Context, args argMap) (any, error) {
 	// A program that leaves children behind must not hold the call.
 	cmd.WaitDelay = 2 * time.Second
 	killGroup(cmd)
-	stdout, stderr := &capped{max: maxResult}, &capped{max: 64 << 10, drop: true}
+	stdout, stderr := &capped{max: maxOutput}, &capped{max: 64 << 10, drop: true}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%s: %w", argv[0], ctx.Err())
 	}
 	if err != nil {
-		note := strings.TrimSpace(stderr.String())
+		note := strings.TrimSpace(stderr.buf.String())
 		if note == "" {
-			note = strings.TrimSpace(stdout.String())
+			note = strings.TrimSpace(stdout.buf.String())
 		}
 		return nil, fmt.Errorf("%w: %s: %w\n%s", ErrFailed, argv[0], err, clip(note, 4000))
 	}
-	b := bytes.TrimRight(stdout.Bytes(), "\n")
+	b := bytes.TrimRight(stdout.buf.Bytes(), "\n")
 	if v, err := decodeJSON(b); err == nil {
 		return v, nil
 	}
@@ -416,19 +419,20 @@ func (x *Exec) run(ctx context.Context, args argMap) (any, error) {
 
 // capped is a buffer with a limit: past it, it fails or drops.
 type capped struct {
-	bytes.Buffer
+	// Not embedded: its ReadFrom would let io.Copy go round Write.
+	buf  bytes.Buffer
 	max  int
 	drop bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if c.Len()+len(p) > c.max {
+	if c.buf.Len()+len(p) > c.max {
 		if c.drop {
 			return len(p), nil
 		}
-		return 0, fmt.Errorf("the output is larger than %d MB", c.max>>20)
+		return 0, fmt.Errorf("the output is larger than %d bytes", c.max)
 	}
-	return c.Buffer.Write(p)
+	return c.buf.Write(p)
 }
 
 var pathRE = regexp.MustCompile(`^(?:\.?([^.\[\]]+)|\[(\*|-?\d+)\])`)

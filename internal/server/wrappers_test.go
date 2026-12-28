@@ -94,6 +94,30 @@ func TestWrapperAPI(t *testing.T) {
 	}
 }
 
+// What a wrapper is made of is not told to those without the key.
+func TestWrapperSecrets(t *testing.T) {
+	s := wrapServer(t, t.TempDir())
+	add := `{"id":"x","types":["driver"],"curl":"curl 'https://example.org/a?key=s3cret&q={prompt}' -d 't=s3cret'","vars":{"q2":"s3cret"}}`
+	if code, body := send(s, "POST", "/v1/wrappers", "k", add); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	add = `{"id":"y","types":["driver"],"curl":"curl 'https://u:s3cret@example.org/a?key=s3cret&q={prompt}'"}`
+	if code, body := send(s, "POST", "/v1/wrappers", "k", add); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	for _, path := range []string{"/v1/wrappers", "/v1/wrappers/x", "/v1/wrappers/y", "/v1/models"} {
+		if code, body := send(s, "GET", path, "", ""); code != 200 || strings.Contains(body, "s3cret") {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
+	}
+	if d, err := s.drivers.Get("y"); err != nil || strings.Contains(d.API.Home, "s3cret") {
+		t.Errorf("home %+v %v", d, err)
+	}
+	if _, body := send(s, "GET", "/v1/wrappers/y", "", ""); !strings.Contains(body, `"prompt"`) {
+		t.Errorf("how to call it is missing: %s", body)
+	}
+}
+
 // A wrapper can be the default driver and in the pool, and keeps its
 // conversations over a restart.
 func TestWrappedDriverFromStart(t *testing.T) {

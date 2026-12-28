@@ -45,7 +45,8 @@ func wrapHelp(w io.Writer) {
   path [ID]               where the files are (edits count at once)
 
 %s
-  https://chat.example.com     a chat site: WRAPI tries it out and writes the driver
+  https://chat.example.com     with --type driver a chat site: WRAPI sends it a few short
+                               messages and writes the driver; else a page to read
   https://api.example.com/v1   an OpenAI-compatible API (--key-env, --model)
   https://…/openapi.json       an OpenAPI document (or a file): one action per operation
   https://… --js 'a => …'      a function on a web page, logged in as WRAPI's browser is
@@ -59,8 +60,8 @@ func wrapHelp(w io.Writer) {
   custom   anything else; any word of your own works as well
 
 %s
-  wrapi add https://chat.example.com
-  wrapi add video --type custom -- yt-dlp -J '{url}'
+  wrapi add https://chat.example.com --type driver
+  wrapi add video --type custom -- yt-dlp -J -- '{url}'
   wrapi add search --var query=cats --result 'items[*].title' 'curl "https://example.com/api?q=cats"'
   wrapi add mybot --type driver,cloud -- ./bot --ask '{prompt}'
   wrapi x video https://youtu.be/…          POST /v1/w/video {"url": "…"}
@@ -304,8 +305,8 @@ func validJSON(name string, b []byte) error {
 }
 
 func (x *cli) wrapAdd(src wrapper.Source) error {
-	if src.URL != "" && src.JS == "" && !x.json {
-		fmt.Fprintln(os.Stderr, paintTo(os.Stderr, cDim, "looking at "+src.URL+" … (a chat site is sent two short messages; this can take some minutes)"))
+	if src.URL != "" && slices.Contains(src.Types, wrapper.TypeDriver) && src.Model == "" && !x.json {
+		fmt.Fprintln(os.Stderr, paintTo(os.Stderr, cDim, "looking at "+src.URL+" … (a chat site is sent three short messages; this can take a minute or two)"))
 	}
 	var out struct {
 		Wrapper *wrapper.Spec `json:"wrapper"`
