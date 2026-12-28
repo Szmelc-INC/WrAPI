@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"wrapi/internal/prompts"
 )
 
 func forkStore(t *testing.T) *Store {
@@ -133,5 +135,20 @@ func TestCarried(t *testing.T) {
 	}
 	if v, _ = s.View("", "talk"); v.Carried != "" || len(v.Talk()) != 3 {
 		t.Errorf("%+v", v)
+	}
+}
+
+// TestCarriedFromPreamble: the context has to stay the end of what
+// prompts.Compose writes, or Carried would take more than the conversation.
+func TestCarriedFromPreamble(t *testing.T) {
+	l := &prompts.Library{Sources: []prompts.Source{prompts.Builtin()}}
+	context := CarryContext("They planned a trip.", []Entry{{Prompt: "old", Answer: "gen0"}})
+	system, err := l.Compose(prompts.Choice{Role: "coder", Context: "Be kind.\n\n" + context}, prompts.Site{ID: "chatgpt", Label: "ChatGPT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Summary of the earlier part:\n\nThey planned a trip.\n\nThe conversation so far:\n\nUser: old\n\nAssistant: gen0"
+	if got := Carried([]Entry{{System: system, Prompt: "p", Answer: "a"}}); got != want {
+		t.Errorf("Carried = %q, want %q", got, want)
 	}
 }
