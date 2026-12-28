@@ -204,3 +204,38 @@ func TestStatsStream(t *testing.T) {
 		t.Fatalf("split %q %q", text, stats)
 	}
 }
+
+// Deleting a conversation ends the request that waits for its answer and the
+// one queued behind it, long before their deadline.
+func TestDeleteEndsWaitingRequests(t *testing.T) {
+	asked, hang := make(chan struct{}, 2), make(chan struct{})
+	js := newJimmyServer(t, func(int, map[string]any) (int, string) {
+		asked <- struct{}{}
+		<-hang
+		return 200, "late"
+	})
+	defer close(hang)
+	e := newTestEngine(t)
+	s := jimmySession(t, e, "s", js.URL)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := e.Ask(context.Background(), s, Fresh, "hi", time.Minute, nil)
+			errs <- err
+		}()
+	}
+	<-asked
+	if err := e.DeleteSession("s"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case err := <-errs:
+			if !errors.Is(err, ErrNotFound) {
+				t.Errorf("got %v, want ErrNotFound", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a request outlived its conversation")
+		}
+	}
+}

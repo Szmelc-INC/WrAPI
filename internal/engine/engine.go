@@ -170,7 +170,6 @@ type tab struct {
 	sem  chan struct{}
 	page pw.Page   // guarded by sem
 	used time.Time // guarded by sem
-	gone bool      // guarded by sem: its conversation was deleted
 }
 
 func newTab() *tab { return &tab{sem: make(chan struct{}, 1)} }
@@ -194,6 +193,9 @@ type Session struct {
 	spec      *driver.Spec
 	tab       *tab
 	ephemeral bool
+	// gone is done once the conversation was deleted; end does that.
+	gone context.Context
+	end  context.CancelFunc
 	// claims counts the requests between Claim and Release; guarded by
 	// Engine.mu. A claimed session is never handed to another driver, even
 	// before its first answer.
@@ -204,6 +206,24 @@ type Session struct {
 	turns int
 	// history is the conversation of an api driver, sent with each prompt.
 	history []Message
+}
+
+// live runs fn with a context that also ends when the session is deleted. A
+// request that fails because of that reports ErrNotFound; an answer that was
+// complete by then still counts.
+func (s *Session) live(ctx context.Context, fn func(ctx context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.gone, cancel)()
+	err := fn(ctx)
+	if err != nil && s.gone.Err() != nil {
+		return s.deletedErr()
+	}
+	return err
+}
+
+func (s *Session) deletedErr() error {
+	return fmt.Errorf("session %q was deleted: %w", s.ID, ErrNotFound)
 }
 
 // Turns returns the number of answered prompts.
@@ -512,6 +532,7 @@ func (e *Engine) Close() error {
 // newSession builds a session; the caller holds e.mu.
 func (e *Engine) newSession(id string, spec *driver.Spec) *Session {
 	s := &Session{ID: id, Driver: spec.ID, spec: spec, Created: time.Now()}
+	s.gone, s.end = context.WithCancel(context.Background())
 	if spec.SingleTab {
 		if e.shared[spec.ID] == nil {
 			e.shared[spec.ID] = newTab()
@@ -732,10 +753,14 @@ func (e *Engine) reapTabs(idle time.Duration) {
 	}
 }
 
-// closeTab closes a session's own tab, for good when its session is gone.
+// closeTab closes a session's own tab, for good when its session is gone:
+// that also ends the requests which still use the session or wait for it.
 // Shared tabs stay open. A request that still uses the tab holds the caller
 // up for a moment only; the tab closes as soon as it is done.
 func (e *Engine) closeTab(s *Session, gone bool) {
+	if gone {
+		s.end()
+	}
 	if s.spec.SingleTab {
 		return
 	}
@@ -744,7 +769,6 @@ func (e *Engine) closeTab(s *Session, gone bool) {
 		defer close(closed)
 		s.tab.sem <- struct{}{}
 		defer s.tab.unlock()
-		s.tab.gone = s.tab.gone || gone
 		if s.tab.page != nil {
 			_ = s.tab.page.Close()
 			s.tab.page = nil

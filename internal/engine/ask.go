@@ -38,8 +38,13 @@ const pollEvery = 500 * time.Millisecond
 // up before a missing answer counts as refused: the two do not come at once.
 const limitGrace = 3 * time.Second
 
-// use runs fn on the session's tab with the browser held open.
+// use runs fn on the session's tab with the browser held open, until ctx or
+// the session ends.
 func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) error {
+	return s.live(ctx, func(ctx context.Context) error { return e.useTab(ctx, s, fn) })
+}
+
+func (e *Engine) useTab(ctx context.Context, s *Session, fn func(p *run) error) error {
 	if err := e.acquire(ctx); err != nil {
 		return err
 	}
@@ -48,9 +53,9 @@ func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) err
 		return err
 	}
 	defer s.tab.unlock()
-	if s.tab.gone {
+	if s.gone.Err() != nil {
 		// Deleted while this request waited: a new tab would never close.
-		return fmt.Errorf("session %q: %w", s.ID, ErrNotFound)
+		return s.deletedErr()
 	}
 	e.mu.Lock()
 	bctx := e.ctx
@@ -62,6 +67,11 @@ func (e *Engine) use(ctx context.Context, s *Session, fn func(p *run) error) err
 			return fmt.Errorf("opening page: %w", err)
 		}
 		s.tab.page = page
+	}
+	if page := s.tab.page; !s.spec.SingleTab {
+		// Page loads and waits do not follow ctx: closing the tab of a
+		// deleted session ends them.
+		defer context.AfterFunc(s.gone, func() { _ = page.Close() })()
 	}
 	defer func() { s.tab.used = time.Now() }()
 	return fn(&run{e: e, s: s, ctx: ctx, page: s.tab.page, spec: s.spec})
@@ -75,7 +85,10 @@ func (e *Engine) Ask(ctx context.Context, s *Session, mode, prompt string, timeo
 	var a *Answer
 	var err error
 	if s.spec.API != nil {
-		a, err = e.askAPI(ctx, s, mode, prompt, onDelta)
+		err = s.live(ctx, func(ctx context.Context) (err error) {
+			a, err = e.askAPI(ctx, s, mode, prompt, onDelta)
+			return err
+		})
 	} else {
 		err = e.use(ctx, s, func(r *run) (err error) {
 			r.prompt, r.onDelta = prompt, onDelta
