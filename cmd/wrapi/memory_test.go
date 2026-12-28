@@ -1,15 +1,20 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"wrapi/internal/mcp"
 	"wrapi/internal/memory"
 )
 
@@ -130,6 +135,46 @@ func TestMemoryCmd(t *testing.T) {
 	}
 	if _, err = runMemory(t, "sql", "SELECT 1"); err != nil && !errors.Is(err, memory.ErrNoSQL) {
 		t.Errorf("sql: %v", err)
+	}
+}
+
+// An embedding model that fails is said where the answer goes, without the
+// address of its endpoint, and asked once per prompt.
+func TestMemoryKeysOnlyNote(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	t.Setenv("WRAPI_MEMORY_DIR", t.TempDir())
+	t.Setenv("WRAPI_MEMORY_RAG", "on")
+	t.Setenv("WRAPI_EMBED_URL", server.URL)
+	t.Setenv("WRAPI_EMBED_MODEL", "m")
+	t.Setenv("NO_COLOR", "1")
+	if _, err := runMemory(t, "add", "-title", "Replay", "The track starts again when enter is pressed."); err != nil {
+		t.Fatal(err)
+	}
+	const note = "(searched by key words only: the embedding model failed)"
+	x := &cli{}
+	got := x.expandMemory("@memory: enter pressed\n@memory: zucchini")
+	if strings.Count(got, note) != 2 || !strings.Contains(got, "--- note ") || !strings.Contains(got, "nothing found") || strings.Contains(got, "127.0.0.1") {
+		t.Errorf("hook: %q", got)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("hook: the model was asked %d times", n)
+	}
+	for _, tool := range x.mcpToolkit(t.TempDir(), false) {
+		if tool.Name != "wrapi_memory_search" {
+			continue
+		}
+		for query, want := range map[string]string{"enter": "Replay", "zucchini": "nothing in memory"} {
+			args, _ := json.Marshal(map[string]string{"query": query})
+			out, err := tool.Run(context.Background(), mcp.Call{Args: args})
+			if err != nil || !strings.Contains(out, want) || !strings.Contains(out, note) || strings.Contains(out, "127.0.0.1") {
+				t.Errorf("mcp %s: %q %v", query, out, err)
+			}
+		}
 	}
 }
 

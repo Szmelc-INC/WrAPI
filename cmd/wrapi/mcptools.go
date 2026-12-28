@@ -119,7 +119,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 					return "", err
 				}
 				if len(found) == 0 {
-					return "nothing in memory for: " + a.Query, nil
+					return "nothing in memory for: " + a.Query + keysOnlyNote(s.MeaningOff), nil
 				}
 				var b strings.Builder
 				for i, r := range found {
@@ -135,6 +135,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 				if !a.Full {
 					b.WriteString("(full: true returns the text; wrapi_memory_add writes one)\n")
 				}
+				b.WriteString(strings.TrimPrefix(keysOnlyNote(s.MeaningOff), " "))
 				return b.String(), nil
 			},
 		},

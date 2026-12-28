@@ -2,7 +2,9 @@ package memory
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,7 +46,8 @@ const fuseRank = 60
 
 // Search returns the k notes that best answer a query, among those that
 // have every tag given. Key words always take part; meaning joins when the
-// store has an embedder and it answers.
+// store has an embedder and it answers in time; MeaningOff says why it did
+// not.
 func (s *Store) Search(query string, k int, tags ...string) ([]Result, error) {
 	if k <= 0 {
 		k = 5
@@ -70,9 +73,13 @@ func (s *Store) Search(query string, k int, tags ...string) ([]Result, error) {
 	depth := max(3*k, 12)
 	keys := NewIndex(chunks).Search(query, depth)
 	var mean []Hit
+	s.MeaningOff, s.MeaningErr = "", nil
 	if s.Embed != nil {
-		var err error
-		if mean, err = s.byMeaning(chunks, query, depth); err != nil && s.progress != nil {
+		if mean, err = s.byMeaning(chunks, query, depth); err != nil {
+			s.MeaningOff, s.MeaningErr = "the embedding model failed", err
+			if errors.Is(err, errQueryTimeout) {
+				s.MeaningOff = err.Error()
+			}
 			s.say("meaning is left out: %v", err)
 		}
 	}
@@ -179,17 +186,24 @@ func split(notes []Note) (chunks []Chunk, pos map[int]int) {
 
 func chunkText(c Chunk) string { return c.Title + "\n\n" + c.Text }
 
-// byMeaning returns the chunks closest to a query by its vector.
+// byMeaning returns the chunks closest to a query by its vector. The query
+// goes first and has to be quick: once it is answered the model is loaded,
+// and the chunks that have no vector yet may take their time.
 func (s *Store) byMeaning(chunks []Chunk, query string, k int) ([]Hit, error) {
+	wait := cmp.Or(s.queryTimeout, queryTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	q, err := s.Embed.Embed(ctx, []string{query})
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, fmt.Errorf("%w within %s", errQueryTimeout, wait)
+	case err != nil:
+		return nil, err
+	case len(q) != 1:
+		return nil, errNoVector
+	}
 	cache, err := s.ensureVectors(chunks)
 	if err != nil {
-		return nil, err
-	}
-	q, err := s.Embed.Embed([]string{query})
-	if err != nil || len(q) != 1 {
-		if err == nil {
-			err = errNoVector
-		}
 		return nil, err
 	}
 	var hits []Hit
@@ -212,6 +226,9 @@ func (s *Store) byMeaning(chunks []Chunk, query string, k int) ([]Hit, error) {
 // errNoVector is an embedder that answered without a vector.
 var errNoVector = errors.New("the embedding model answered without a vector")
 
+// errQueryTimeout is an embedder too slow for a search.
+var errQueryTimeout = errors.New("the embedding model did not answer")
+
 // ensureVectors gives every chunk its vector, embedding and caching the
 // ones that have none.
 func (s *Store) ensureVectors(chunks []Chunk) (*vectorCache, error) {
@@ -230,7 +247,7 @@ func (s *Store) ensureVectors(chunks []Chunk) (*vectorCache, error) {
 	}
 	add := map[string][]float32{}
 	for start := 0; start < len(texts); start += 64 {
-		vecs, err := s.Embed.Embed(texts[start:min(start+64, len(texts))])
+		vecs, err := s.Embed.Embed(context.Background(), texts[start:min(start+64, len(texts))])
 		if err != nil {
 			s.addVectors(cache, add) // what is there is kept
 			return cache, err

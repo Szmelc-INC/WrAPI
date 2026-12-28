@@ -156,11 +156,18 @@ type Store struct {
 	Embed Embedder
 	// EmbedOff is why there is no embedder, for stats.
 	EmbedOff string
+	// MeaningOff is why meaning took no part in the last Search though there
+	// is an embedder; empty when it did. MeaningErr is the error behind it,
+	// which can name the endpoint.
+	MeaningOff string
+	MeaningErr error
 	NoSQL    bool // leaves the SQLite catalog out even where sqlite3 is
 
 	sql      string // the sqlite3 command; "" when it is not installed
 	noFTS    bool   // the sqlite3 there has no FTS5
 	progress func(string)
+
+	queryTimeout time.Duration // 0: the constant; tests shorten it
 }
 
 // The files that are not notes.
