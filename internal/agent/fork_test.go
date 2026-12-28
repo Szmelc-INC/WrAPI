@@ -84,7 +84,7 @@ func TestForkApply(t *testing.T) {
 	}
 	c, err := j.Changes(rec)
 	slices.Sort(c.Left)
-	if err != nil || strings.Join(c.Written, " ") != "edit sub/fresh.sh tool" || strings.Join(c.Removed, " ") != "gone.sh" || strings.Join(c.Left, " ") != ".env out" || c.Ignored != 1 {
+	if err != nil || strings.Join(c.Written, " ") != "edit sub/fresh.sh tool" || strings.Join(c.Removed, " ") != "gone.sh" || strings.Join(c.Left, " ") != ".env out" || len(c.Ignored) != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
 
@@ -177,7 +177,7 @@ func TestForkGit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if c, err := j.Changes(rec); err != nil || strings.Join(c.Written, " ") != "żółw \"x\".txt" || c.Ignored != 1 {
+	if c, err := j.Changes(rec); err != nil || strings.Join(c.Written, " ") != "żółw \"x\".txt" || len(c.Ignored) != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
 }
@@ -199,5 +199,90 @@ func TestSandboxAs(t *testing.T) {
 	}
 	if exists(filepath.Join(dir, "f")) || !exists(filepath.Join(rec.Dir, "f")) {
 		t.Error("the command wrote to the original")
+	}
+}
+
+// What was there before: build output stays as it is, tracked files count
+// whatever .gitignore says, and code is code even in a directory credentials.
+func TestForkKnownFiles(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir, j := t.TempDir(), &Journal{Dir: filepath.Join(t.TempDir(), "agents")}
+	put := func(dir, p, text string) {
+		t.Helper()
+		p = filepath.Join(dir, p)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(text), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(dir string, args ...string) {
+		t.Helper()
+		args = append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s %v", args, out, err)
+		}
+	}
+	lib := t.TempDir()
+	put(lib, "lib.txt", "old")
+	git(lib, "init", "-q")
+	git(lib, "add", ".")
+	git(lib, "commit", "-qm", "x")
+	git(dir, "init", "-q")
+	git(dir, "submodule", "--quiet", "add", lib, "sub")
+	put(dir, ".gitignore", "out/\n")
+	for _, p := range []string{"out/changed", "out/removed", "out/tracked", "vendor/x/credentials/c.go", "internal/credentials/c.go", "agents.md"} {
+		put(dir, p, "old")
+	}
+	put(dir, "credentials", "secret")
+	if err := os.Symlink("agents.md", filepath.Join(dir, "claude.md")); err != nil {
+		t.Fatal(err)
+	}
+	git(dir, "add", "-f", "out/tracked")
+
+	rec := forkOne(t, j, dir)
+	for _, p := range []string{"vendor/x/credentials/c.go", "internal/credentials/c.go"} {
+		if !exists(filepath.Join(rec.Dir, p)) {
+			t.Errorf("%s was not copied", p)
+		}
+	}
+	if exists(filepath.Join(rec.Dir, "credentials")) {
+		t.Error("a secret was copied")
+	}
+	if err := errors.Join(os.Remove(filepath.Join(rec.Dir, "out/removed")), os.Remove(filepath.Join(rec.Dir, "claude.md"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"out/changed", "out/tracked", "sub/lib.txt", "claude.md"} {
+		put(rec.Dir, p, "new")
+	}
+	c, err := j.Apply(rec.ID, false)
+	if err != nil || strings.Join(c.Written, " ") != "out/tracked sub/lib.txt" || len(c.Removed) != 0 ||
+		strings.Join(c.Ignored, " ") != "out/changed out/removed" || strings.Join(c.Left, " ") != "claude.md" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for p, want := range map[string]string{"out/changed": "old", "out/removed": "old", "out/tracked": "new", "sub/lib.txt": "new", "agents.md": "old"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, p)); string(b) != want {
+			t.Errorf("%s: %q, want %q", p, b, want)
+		}
+	}
+}
+
+func TestApplyEndsRace(t *testing.T) {
+	dir, j := t.TempDir(), &Journal{Dir: filepath.Join(t.TempDir(), "agents")}
+	list, err := j.Fork(Record{Task: "x", Dir: dir}, []string{"a", "b"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(list[0].Dir, "f"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.Apply(list[0].ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if w := j.Winner(list[1]); w != list[0].ID || exists(list[1].Dir) {
+		t.Errorf("the race is still open: %q", w)
+	}
+	if _, err := j.Apply(list[1].ID, false); err == nil || !strings.Contains(err.Error(), "won by "+list[0].ID) {
+		t.Error(err)
 	}
 }

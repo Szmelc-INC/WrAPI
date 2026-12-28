@@ -366,11 +366,8 @@ func (x *cli) mcpAgentRuns(ctx context.Context, c mcp.Call, task, mode string, s
 		return "", err
 	}
 	text := fannedText(mode, outs, runOut.String)
-	switch {
-	case err != nil: // a winner that does not fit: its summary still counts
+	if err != nil { // a winner that does not fit: its summary still counts
 		text += "\n\n[" + err.Error() + "]"
-	case mode == driver.RouteRace:
-		text += fmt.Sprintf("\n\n[%s won; its changes are in the directory, wrapi agent undo %s takes them back]", outs[0].site, outs[0].out.id)
 	}
 	return text, nil
 }

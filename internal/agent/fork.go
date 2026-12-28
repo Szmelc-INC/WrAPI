@@ -128,6 +128,13 @@ func inGit(p string) bool {
 	return slices.ContainsFunc(strings.Split(p, "/"), func(part string) bool { return strings.EqualFold(part, ".git") })
 }
 
+// leftOut reports whether a file may hold secrets, by the rule for what commands
+// may see (secrets): code in a directory called credentials is needed to build,
+// and so are the certificates of packages.
+func leftOut(p string, d fs.DirEntry) bool {
+	return !d.IsDir() && secret(d.Name()) && !slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(part string) bool { return skipDirs[part] })
+}
+
 // walkCopy visits what a copy of dir consists of: not files that may hold
 // secrets, nor what earlier runs left in .wrapi/agent.
 func walkCopy(dir string, visit func(p string, d fs.DirEntry) error) error {
@@ -140,7 +147,7 @@ func walkCopy(dir string, visit func(p string, d fs.DirEntry) error) error {
 			return err
 		}
 		p := filepath.ToSlash(rel)
-		if !inGit(p) && secret(d.Name()) || p == ".wrapi/agent" {
+		if leftOut(p, d) || p == ".wrapi/agent" {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -242,10 +249,8 @@ func hashFile(f *os.File, err error) (string, error) {
 type Changes struct {
 	Written []string // new or changed
 	Removed []string
-	// Left are changes that do not go back: secrets, symlinks and the like,
-	// and what git ignores.
-	Left    []string
-	Ignored int
+	Left    []string // do not go back: secrets, symlinks and the like
+	Ignored []string // nor do these: git ignores them, or tools generate them
 }
 
 // Empty reports whether there is nothing to bring back.
@@ -264,19 +269,21 @@ func (c Changes) String() string {
 			s += fmt.Sprintf(" and %d more", n-20)
 		}
 	}
-	if n := len(c.Left); n > 0 {
-		s += "; left out (secrets, links or special files): " + strings.Join(c.Left[:min(n, 5)], ", ")
-		if n > 5 {
-			s += fmt.Sprintf(" and %d more", n-5)
+	for _, l := range []struct {
+		what string
+		list []string
+	}{{"secrets, links or special files", c.Left}, {"ignored or generated", c.Ignored}} {
+		if n := len(l.list); n > 0 {
+			s += "; left out (" + l.what + "): " + strings.Join(l.list[:min(n, 5)], ", ")
+			if n > 5 {
+				s += fmt.Sprintf(" and %d more", n-5)
+			}
 		}
-	}
-	if c.Ignored > 0 {
-		s += fmt.Sprintf("; %d ignored or generated file(s) left out", c.Ignored)
 	}
 	return s
 }
 
-// generated are directories left out where no git says what to ignore.
+// generated are directories left out where git does not say what to ignore.
 var generated = map[string]bool{"node_modules": true, "__pycache__": true, ".venv": true}
 
 // Changes compares the copy of a run with what was copied.
@@ -300,6 +307,8 @@ func (j *Journal) changes(rec Record) (c Changes, was manifest, err error) {
 	add := func(list *[]string, p string) {
 		if _, err := origin.resolve(filepath.FromSlash(p)); err != nil {
 			list = &c.Left
+		} else if info, err := origin.root.Lstat(filepath.FromSlash(p)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			list = &c.Left // a file in place of a link: writing would follow the link
 		}
 		*list = append(*list, p)
 	}
@@ -355,48 +364,58 @@ func (j *Journal) changes(rec Record) (c Changes, was manifest, err error) {
 		}
 	}
 	slices.Sort(c.Removed)
-	// Only new files can be ignored: what was there is part of the work.
-	var fresh []string
-	for _, p := range c.Written {
-		if _, known := was[p]; !known {
-			fresh = append(fresh, p)
+	// Files that git tracks are never ignored, whatever .gitignore says.
+	ignored := origin.ignored(context.Background(), slices.Concat(c.Written, c.Removed))
+	drop := func(p string) bool {
+		if ignored[p] {
+			c.Ignored = append(c.Ignored, p)
 		}
+		return ignored[p]
 	}
-	ignored, err := origin.ignored(context.Background(), fresh)
-	if err != nil {
-		return c, nil, err
-	}
-	n := len(c.Written)
-	c.Written = slices.DeleteFunc(c.Written, func(p string) bool { return ignored[p] })
-	c.Ignored = n - len(c.Written)
+	c.Written, c.Removed = slices.DeleteFunc(c.Written, drop), slices.DeleteFunc(c.Removed, drop)
 	return c, was, nil
 }
 
-// ignored tells which of the paths git ignores, or, outside a repository, lie
-// in directories that tools generate.
-func (w *Workspace) ignored(ctx context.Context, paths []string) (map[string]bool, error) {
+// ignored tells which of the paths git ignores, or, where git does not know
+// (outside a repository, in a submodule), lie in directories that tools generate.
+func (w *Workspace) ignored(ctx context.Context, paths []string) map[string]bool {
 	out := map[string]bool{}
-	if len(paths) == 0 {
-		return out, nil
-	}
-	if !w.InGit(ctx) {
-		for _, p := range paths {
+	guess := func(list []string) {
+		for _, p := range list {
 			if slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(d string) bool { return generated[d] }) {
 				out[p] = true
 			}
 		}
-		return out, nil
+	}
+	if len(paths) == 0 {
+		return out
+	}
+	if !w.InGit(ctx) {
+		guess(paths)
+		return out
+	}
+	// One path in a submodule or behind a link fails the whole command, so the
+	// paths of a failed one are asked again in halves.
+	var ask func(list []string)
+	ask = func(list []string) {
+		text, err := w.gitInput(ctx, "./"+strings.Join(list, "\x00./")+"\x00", "check-ignore", "-z", "--stdin")
+		switch {
+		case err != nil && err.Error() == "git: exit status 1": // none is ignored
+		case err != nil && len(list) == 1:
+			guess(list)
+		case err != nil:
+			ask(list[:len(list)/2])
+			ask(list[len(list)/2:])
+		default:
+			for _, p := range strings.Split(text, "\x00") {
+				out[strings.TrimPrefix(p, "./")] = true
+			}
+		}
 	}
 	for list := range slices.Chunk(paths, gitFiles) {
-		text, err := w.gitInput(ctx, "./"+strings.Join(list, "\x00./")+"\x00", "check-ignore", "-z", "--stdin")
-		if err != nil && err.Error() != "git: exit status 1" { // none is ignored
-			return nil, err
-		}
-		for _, p := range strings.Split(text, "\x00") {
-			out[strings.TrimPrefix(p, "./")] = true
-		}
+		ask(list)
 	}
-	return out, nil
+	return out
 }
 
 // Apply brings the changes of a run back from its copy to the directory, all
@@ -415,6 +434,19 @@ func (j *Journal) Apply(id string, force bool) (Changes, error) {
 	rec, _, err := j.Load(id) // as the lock found it
 	if err != nil {
 		return Changes{}, err
+	}
+	if rec.Race != "" {
+		// Choosing a run ends its race: no other one may be applied later.
+		winner, err := j.Claim(rec)
+		if err != nil {
+			return Changes{}, err
+		}
+		if winner != id {
+			return Changes{}, fmt.Errorf("the race was won by %s: the copy of %s is gone", winner, id)
+		}
+		if err := j.CloseRace(rec, winner); err != nil {
+			return Changes{}, err
+		}
 	}
 	return j.ApplyHeld(rec, force)
 }

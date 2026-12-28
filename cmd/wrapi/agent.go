@@ -179,7 +179,7 @@ func agentCmd(x *cli) error {
 		if err != nil {
 			return err
 		}
-		return x.done(map[string]any{"applied": rest[0], "written": changes.Written, "removed": changes.Removed, "left_out": changes.Left}, "applied "+changes.String())
+		return x.done(map[string]any{"applied": rest[0], "written": changes.Written, "removed": changes.Removed, "left_out": changes.Left, "ignored": changes.Ignored}, "applied "+changes.String())
 	case "undo":
 		files, err := j.Undo(rest[0], *force)
 		if errors.Is(err, agent.ErrChanged) {
@@ -385,11 +385,11 @@ func (x *cli) agentFan(list []agent.Record, mode string, background, quiet bool)
 		return err
 	}
 	if mode == driver.RouteRace {
-		fmt.Println(outs[0].out)
+		fmt.Println(outs[0].out.text)
 		id := outs[0].out.id
 		fmt.Fprintf(os.Stderr, "wrapi: race won by %s (%s)\n", outs[0].site, id)
-		if err == nil && !list[0].ReadOnly {
-			fmt.Fprintf(os.Stderr, "wrapi: its changes are in %s; take them back with: wrapi agent undo %s\n", list[0].Origin, id)
+		if note := outs[0].out.note; note != "" {
+			fmt.Fprintln(os.Stderr, "wrapi: "+note)
 		}
 		return err
 	}
@@ -422,7 +422,7 @@ func (x *cli) fanRuns(ctx context.Context, list []agent.Record, mode string, onE
 		out := runOut{id: rec.ID}
 		var err error
 		out.text, err = x.agentRun(ctx, rec.ID, func(e agent.Event) {
-			if e.Type == "copy" {
+			if e.Type == "copy" || e.Type == "apply" && e.OK {
 				out.note = e.Text
 			}
 			onEvent(rec, e)
@@ -632,7 +632,11 @@ func (x *cli) agentDeliver(j *agent.Journal, rec agent.Record, onEvent func(agen
 		err = fmt.Errorf("%w but in the copy %s: %w; bring them over with: %s", errNotApplied, rec.Dir, err, hint)
 		return errors.Join(err, tell("apply", false, err.Error()))
 	}
-	return tell("apply", true, "applied to "+rec.Origin+": "+changes.String())
+	text := "applied to " + rec.Origin + ": " + changes.String()
+	if !changes.Empty() {
+		text += "; take back with: wrapi agent undo " + rec.ID
+	}
+	return tell("apply", true, text)
 }
 
 func checkSandbox(ctx context.Context, s *agent.Sandbox) error {

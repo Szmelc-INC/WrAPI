@@ -964,8 +964,8 @@ wrapi agent apply ID                                              # … until yo
   made stops it, unless `--force`. A race's winner then stays in its copy.
   `wrapi agent undo ID` takes applied changes back, those of commands included.
 - Not copied: files that may hold secrets. Not brought back: those, `.git`
-  (commits too), links, and new files that git ignores (without git:
-  `node_modules`, `__pycache__`, `.venv`).
+  (commits too), links, and files that git ignores (without git:
+  `node_modules`, `__pycache__`, `.venv`); the summary names them.
 - Commands see the copy under the path of the original and share its cache. With
   `-C` below the top of a repository the copy has no `.git`: `@diff` and
   `@status` do not work there.
