@@ -131,6 +131,12 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 		return prop("string", "site to ask, or several in order of preference: \"a,b\"; \"pool\" is the configured list, \"auto\" the site of it that is best now, \"auto:TAG\" one good at TAG ("+strings.Join(driver.Tags, ", ")+") (default: "+def+"). See wrapi_drivers.")
 	}
 	driverProp := siteProp(orDefault(drv, "the default site"))
+	// For tools that can ask several sites at once.
+	fanProp := func(def string) map[string]any {
+		p := siteProp(def)
+		p["description"] = fmt.Sprint(p["description"]) + " \"each\" (the pool) or \"each:a,b\" asks all of them at once and returns every answer under ### SITE; \"race\" or \"race:a,b\" returns the first valid one and stops the others."
+		return p
+	}
 	systemProp := prop("string", "system prompt put before the first message: auto (the Szmelc agent), none, built-in names (plain, strict, agent) or your own text")
 	roleProp := prop("string", "role to take on: coder, reviewer, architect, planner, researcher, writer, critic, translator, summarizer, tester, debugger, teacher, or your own text")
 	saveProp := prop("string", "write the answer to this file (relative to the project) and return only its path and a preview, to keep a long answer out of your context")
@@ -151,28 +157,29 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 		if body["driver"] == "" {
 			body["driver"] = drv
 		}
+		if mode, spec := driver.Route(fmt.Sprint(body["driver"])); mode != "" {
+			if path != "/v1/ask" {
+				return "", errors.New("each and race ask several sites at once: use wrapi_ask, a conversation is with one site")
+			}
+			sites, err := x.routeSites(ctx, mode, spec)
+			if err != nil {
+				return "", err
+			}
+			text, _, err := x.fanText(ctx, mode, sites, body, sources)
+			return text, err
+		}
 		var out apiAnswer
 		if err := x.api().Call(ctx, "POST", path, body, &out); err != nil {
 			return "", err
 		}
-		text := out.Answer
-		if out.Partial {
-			text += "\n\n[cut short by the time limit]"
-		}
-		if sources && len(out.Sources) > 0 {
-			text += "\n\nSources:"
-			for _, s := range out.Sources {
-				text += "\n- " + strings.TrimSpace(s.Title+" "+s.URL)
-			}
-		}
-		return text, nil
+		return answerText(out, sources), nil
 	}
 	tools := []mcp.Tool{
 		{
 			Name:        "wrapi_ask",
 			Description: "Ask a web AI one question without context and get its answer as Markdown.",
 			Schema: schema([]string{"prompt"}, map[string]any{
-				"prompt": prop("string", "the question, self-contained"), "driver": driverProp,
+				"prompt": prop("string", "the question, self-contained"), "driver": fanProp(orDefault(drv, "the default site")),
 				"sources":   prop("boolean", "append the links the answer cites"),
 				"timeout_s": prop("integer", "time limit in seconds"),
 				"system":    systemProp, "role": roleProp,
@@ -259,18 +266,22 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 				return b.String(), nil
 			},
 		},
-		x.mcpBatchTool(drv, root, siteProp(orDefault(drv, "auto, then the pool")), systemProp, roleProp),
+		x.mcpBatchTool(drv, root, fanProp(orDefault(drv, "auto, then the pool")), systemProp, roleProp),
 	}
 	if dir != "" {
 		what := "read"
 		if write {
 			what = "read, change and run things in"
 		}
+		agentProp := siteProp(orDefault(drv, "auto:code, then the pool"))
+		if !write {
+			agentProp = fanProp(orDefault(drv, "auto:code, then the pool"))
+		}
 		tools = append(tools, mcp.Tool{
 			Name: "wrapi_agent", ReadOnly: !write,
 			Description: "Hand a task to a web AI that may " + what + " the directory " + dir + " step by step. Whatever it reads goes to that site. Takes minutes; returns its summary.",
 			Schema: schema([]string{"task"}, map[string]any{
-				"task": prop("string", "what to do, with a way to check it"), "driver": siteProp(orDefault(drv, "auto:code, then the pool")),
+				"task": prop("string", "what to do, with a way to check it"), "driver": agentProp,
 				"steps": prop("integer", "limit on replies (default 30)"),
 				"role":  roleProp,
 			}),
@@ -286,7 +297,25 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 				if err != nil {
 					return "", err
 				}
-				return x.mcpAgent(ctx, c, a.Task, orDefault(a.Driver, drv), dir, a.Steps, write, prompts.Choice{Role: role})
+				choice := prompts.Choice{Role: role}
+				mode, spec := driver.Route(orDefault(a.Driver, drv))
+				if mode == "" {
+					return x.mcpAgent(ctx, c, a.Task, spec, dir, a.Steps, write, choice)
+				}
+				if write {
+					return "", errors.New("each and race need a read-only server (wrapi mcp without -write): agents of several sites would overwrite each other's changes")
+				}
+				sites, err := x.routeSites(ctx, mode, spec)
+				if err != nil {
+					return "", err
+				}
+				outs, err := fan(ctx, mode, sites, func(ctx context.Context, site string) (string, error) {
+					return x.mcpAgent(ctx, c, a.Task, site, dir, a.Steps, false, choice)
+				})
+				if err != nil {
+					return "", err
+				}
+				return fannedText(mode, outs, func(s string) string { return s }), nil
 			},
 		})
 	}

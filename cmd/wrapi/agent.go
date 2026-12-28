@@ -16,6 +16,7 @@ import (
 
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
+	"wrapi/internal/driver"
 	"wrapi/internal/functions"
 	"wrapi/internal/runs"
 )
@@ -118,7 +119,7 @@ func agentVerb(args []string, all bool) (verb string, rest []string) {
 
 func agentCmd(x *cli) error {
 	x.client()
-	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on at once when a site fails, refuses, times out or replies with nothing usable: to a random healthy one of pool/auto, to the next of a list (default: auto:code, then the pool)")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; with a list (a,b, pool, auto or auto:TAG) the task moves on at once when a site fails, refuses, times out or replies with nothing usable: to a random healthy one of pool/auto, to the next of a list; with -read-only, each or each:a,b gives the task to all sites of the pool or list at once and prints every summary, race or race:a,b the first one (default: auto:code, then the pool)")
 	dir := x.fs.String("C", ".", "`directory` to work on")
 	steps := x.fs.Int("steps", 30, "stop after this many replies in all (0: no limit; resume takes a new one)")
 	turns := x.fs.Int("turns", 0, "messages per chat before a new one begins with a hand-over (0: the site's own number, none if it sets none; -1: never)")
@@ -179,6 +180,9 @@ func agentCmd(x *cli) error {
 			return x.agentResumeAll()
 		}
 		if set["driver"] {
+			if mode, _ := driver.Route(*drv); mode != "" {
+				return usageError("a run goes on at one site at a time: --driver " + mode + " does not go with resume")
+			}
 			if err := x.agentMove(j, rest[0], *drv); err != nil {
 				return err
 			}
@@ -226,6 +230,14 @@ func agentCmd(x *cli) error {
 		return usageError("usage: wrapi agent [flags] [run|start] TASK   (- reads it from stdin; see wrapi agent --help)")
 	}
 	background := verb == "start"
+	mode, spec := driver.Route(*drv)
+	switch {
+	case mode == "":
+	case !*readOnly:
+		return usageError("--driver " + mode + " needs --read-only: agents of several sites in one directory would overwrite each other's changes")
+	case background && mode == driver.RouteRace:
+		return usageError("--driver race needs someone to stop the losers: use run instead of start, or --driver each")
+	}
 	run := strings.Fields(*runner)
 	if set["runner"] {
 		// Falling back to bubblewrap would weaken what was asked for.
@@ -287,6 +299,13 @@ func agentCmd(x *cli) error {
 	if !background || set["timeout"] {
 		rec.Timeout = max(*timeout, 0)
 	}
+	if mode != "" {
+		sites, err := x.routeSites(context.Background(), mode, spec)
+		if err != nil {
+			return err
+		}
+		return x.agentFan(j, rec, mode, sites, background, *quiet)
+	}
 	if rec, err = j.Create(rec); err != nil {
 		return err
 	}
@@ -294,6 +313,71 @@ func agentCmd(x *cli) error {
 		return x.agentBackground(rec.ID)
 	}
 	return x.agentExec(rec.ID, *quiet)
+}
+
+// agentFan gives a read-only task to several sites at once, each a run of its
+// own.
+func (x *cli) agentFan(j *agent.Journal, rec agent.Record, mode string, sites []string, background, quiet bool) error {
+	ids := map[string]string{}
+	for _, site := range sites {
+		own := rec
+		own.Driver = site
+		own, err := j.Create(own)
+		if err != nil {
+			return err
+		}
+		ids[site] = own.ID
+	}
+	if background {
+		var errs []error
+		for _, site := range sites {
+			if err := x.agentBackground(ids[site]); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", site, err))
+			}
+		}
+		return errors.Join(errs...)
+	}
+	type tagged struct {
+		Run    string `json:"run"`
+		Driver string `json:"driver"`
+		agent.Event
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	var mu sync.Mutex // the sites report at the same time
+	outs, err := fan(context.Background(), mode, sites, func(ctx context.Context, site string) (string, error) {
+		out, err := x.agentRun(ctx, ids[site], func(e agent.Event) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case x.json:
+				_ = enc.Encode(tagged{ids[site], site, e})
+			case !quiet:
+				fmt.Fprint(os.Stderr, paintTo(os.Stderr, cAcc, site)+" ")
+				printEventTo(os.Stderr, e, rec.Steps, false)
+			}
+		})
+		if err != nil && ctx.Err() == nil {
+			mu.Lock()
+			defer mu.Unlock()
+			if x.json {
+				_ = enc.Encode(map[string]any{"type": "error", "run": ids[site], "driver": site, "text": err.Error()})
+			} else {
+				fmt.Fprintf(os.Stderr, "wrapi: %s: %v (%s)\n", site, err, ids[site])
+			}
+		}
+		return out, err
+	})
+	if err != nil || x.json {
+		return err
+	}
+	if mode == driver.RouteRace {
+		fmt.Println(outs[0].out)
+		fmt.Fprintf(os.Stderr, "wrapi: race won by %s (%s)\n", outs[0].site, ids[outs[0].site])
+		return nil
+	}
+	fmt.Println(sections(outs, func(s string) string { return s }))
+	return nil
 }
 
 // moveWait is how long a run that is moved may take to stop.

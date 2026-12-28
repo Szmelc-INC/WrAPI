@@ -11,6 +11,7 @@ import (
 	"wrapi/internal/agent"
 	"wrapi/internal/client"
 	"wrapi/internal/digest"
+	"wrapi/internal/driver"
 	"wrapi/internal/prompts"
 )
 
@@ -562,14 +563,13 @@ func (r *Runner) driver(c *Chain, s *Step) string {
 
 // Routing modes of ask steps beside plain failover.
 const (
-	routeEach = "each" // ask every site, keep every answer
-	routeRace = "race" // ask every site at once, the first valid answer wins
+	routeEach = driver.RouteEach
+	routeRace = driver.RouteRace
 )
 
 // route is the driver of a step, the run's over the step's over the
 // chain's, split into its routing mode ("" for plain failover, routeEach or
-// routeRace) and its sites: "each" and "race" alone mean the pool,
-// "each:SPEC" and "race:SPEC" the sites of SPEC.
+// routeRace) and its sites, see driver.Route.
 func (r *Runner) route(c *Chain, s *Step) (mode, spec string) {
 	for _, d := range []string{r.Driver, s.Driver, c.Driver} {
 		if d = strings.TrimSpace(d); d != "" {
@@ -577,16 +577,7 @@ func (r *Runner) route(c *Chain, s *Step) (mode, spec string) {
 			break
 		}
 	}
-	for _, m := range []string{routeEach, routeRace} {
-		if rest, ok := strings.CutPrefix(spec, m); ok && (rest == "" || rest[0] == ':') {
-			rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
-			if rest == "" {
-				rest = "pool"
-			}
-			return m, rest
-		}
-	}
-	return "", spec
+	return driver.Route(spec)
 }
 
 // closeChats ends the conversations of a chain and of those it uses.

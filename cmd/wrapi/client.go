@@ -86,7 +86,7 @@ func sayCmd(x *cli) error { return x.prompt(true) }
 func (x *cli) prompt(say bool) error {
 	x.client()
 	session := x.fs.String("session", "", "session `id` (say: default is the current one)")
-	drv := x.fs.String("driver", "", "`driver` (site) to use; a list (a,b, pool, auto or auto:TAG) tries them in order")
+	drv := x.fs.String("driver", "", "`driver` (site) to use; a list (a,b, pool, auto or auto:TAG) tries them in order; ask: each or each:a,b asks all of the pool or list and prints every answer, race or race:a,b the first valid one")
 	sources := x.fs.Bool("sources", false, "print sources too")
 	timeout := x.fs.Int("timeout", 0, "request timeout in `seconds`")
 	pc := x.promptFlags()
@@ -107,6 +107,10 @@ func (x *cli) prompt(say bool) error {
 		if err := strayFile(x.args); err != nil {
 			return err
 		}
+	}
+	mode, spec := driver.Route(*drv)
+	if mode != "" && (say || *session != "") {
+		return errNoRoute
 	}
 	text, err := promptText(x.args)
 	if err != nil {
@@ -160,8 +164,28 @@ func (x *cli) prompt(say bool) error {
 	case *session == "":
 		body["ephemeral"] = true
 	}
+	var sites []string
+	if mode != "" {
+		if sites, err = x.routeSites(context.Background(), mode, spec); err != nil {
+			return err
+		}
+	}
+	var every []fanned[apiAnswer] // of -driver each
 	post := func(prompt string) (apiAnswer, error) {
 		body["prompt"] = prompt
+		if mode != "" {
+			outs, err := x.fanAsk(context.Background(), mode, sites, body)
+			if err != nil {
+				return apiAnswer{}, err
+			}
+			if mode == driver.RouteEach {
+				every = outs
+				return apiAnswer{}, nil
+			}
+			won := outs[0].out
+			won.Driver = outs[0].site
+			return won, nil
+		}
 		var out apiAnswer
 		err := x.post(path, body, &out)
 		return out, err
@@ -174,7 +198,7 @@ func (x *cli) prompt(say bool) error {
 			return err
 		}
 		extra := map[string]any{"timeout_s": *timeout, "system": body["system"], "role": body["role"], "context": body["context"]}
-		_, err = x.withFiles(ctx, text, inputs, orDefault(*drv, "pool"), *drv, extra, false, func(_ context.Context, prompt string) (string, error) {
+		_, err = x.withFiles(ctx, text, inputs, orDefault(spec, "pool"), spec, extra, false, func(_ context.Context, prompt string) (string, error) {
 			var err error
 			out, err = post(prompt)
 			return out.Answer, err
@@ -188,25 +212,35 @@ func (x *cli) prompt(say bool) error {
 	if say && *session == "" && (*drv == "" || carried) {
 		saveCurrentSession(out.Session)
 	}
+	if mode == driver.RouteEach {
+		return x.printEach(every, *sources)
+	}
 	if x.json {
 		return printJSON(out)
 	}
 	fmt.Println(out.Answer)
+	if mode == driver.RouteRace {
+		fmt.Fprintln(os.Stderr, "wrapi: race won by "+out.Driver)
+	}
 	if out.Partial {
 		fmt.Fprintln(os.Stderr, "wrapi: the timeout cut this answer short")
 	}
 	if *sources {
-		var rows [][]string
-		for _, s := range out.Sources {
-			name := s.Site
-			if name == "" {
-				name = s.Title
-			}
-			rows = append(rows, []string{"  " + paint(cAcc, name), paint(cURL, s.URL)})
-		}
-		table(os.Stdout, nil, rows)
+		printSources(out)
 	}
 	return nil
+}
+
+func printSources(out apiAnswer) {
+	var rows [][]string
+	for _, s := range out.Sources {
+		name := s.Site
+		if name == "" {
+			name = s.Title
+		}
+		rows = append(rows, []string{"  " + paint(cAcc, name), paint(cURL, s.URL)})
+	}
+	table(os.Stdout, nil, rows)
 }
 
 // --- conversations ---

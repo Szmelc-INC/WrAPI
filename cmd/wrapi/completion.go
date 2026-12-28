@@ -61,9 +61,9 @@ const listDrivers = `wrapi drivers --no-color 2>/dev/null | awk 'NR>1 { sub(/^[*
 // server (none when it has no router).
 const listRoutes = `wrapi drivers --routes 2>/dev/null`
 
-// autoTags are the choices auto:TAG.
+// autoTags are the choices auto:TAG and the routing modes.
 func autoTags() string {
-	var out []string
+	out := []string{driver.RouteEach, driver.RouteRace}
 	for _, t := range driver.Tags {
 		out = append(out, driver.AutoID+":"+t)
 	}
