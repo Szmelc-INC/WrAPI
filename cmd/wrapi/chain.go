@@ -17,6 +17,7 @@ import (
 	"wrapi/internal/chain"
 	"wrapi/internal/client"
 	"wrapi/internal/driver"
+	"wrapi/internal/functions"
 	"wrapi/internal/prompts"
 	"wrapi/plugin"
 )
@@ -50,6 +51,7 @@ type chainFlags struct {
 	driver   string
 	dir      string
 	write    bool
+	net      bool
 	ro       dirList
 	rounds   int
 	asks     int
@@ -96,6 +98,7 @@ func chainCmd(x *cli) error {
 	x.fs.StringVar(&f.driver, "driver", "", "`driver` (site) to use instead of those of the template; a list (a,b, pool, auto or auto:TAG) is tried in order")
 	x.fs.StringVar(&f.dir, "C", "", "`directory` the chain may work on; its contents go to the sites")
 	x.fs.BoolVar(&f.write, "write", false, "let the chain change files there")
+	x.fs.BoolVar(&f.net, "net", false, "let functions that need it, commands and agents of the chain use the network")
 	x.fs.Var(&f.ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
 	x.fs.IntVar(&f.rounds, "rounds", 0, "stop after this many rounds")
 	x.fs.IntVar(&f.asks, "asks", 0, "stop after this many messages to web AIs")
@@ -250,6 +253,7 @@ func (x *cli) chainCheck(names []string) error {
 		Error   string `json:"error,omitempty"`
 		Dir     bool   `json:"needs_dir"`
 		Write   bool   `json:"needs_write"`
+		Net     bool   `json:"needs_net"`
 		Forever bool   `json:"forever"`
 	}
 	var out []result
@@ -263,6 +267,16 @@ func (x *cli) chainCheck(names []string) error {
 		} else {
 			r.OK = true
 			r.Dir, r.Write, r.Forever = l.Needs(c)
+			for _, name := range l.Functions(c) {
+				f, err := functionLibrary("").Get(name)
+				if err != nil {
+					// The project it will run on may bring it.
+					fmt.Fprintf(os.Stderr, "wrapi: %s: %v\n", n, err)
+					continue
+				}
+				r.Write = r.Write || f.Need(functions.NeedWrite)
+				r.Net = r.Net || f.Need(functions.NeedNet)
+			}
 		}
 		out = append(out, r)
 	}
@@ -280,6 +294,9 @@ func (x *cli) chainCheck(names []string) error {
 			}
 			if r.Write {
 				needs = append(needs, "-write")
+			}
+			if r.Net {
+				needs = append(needs, "-net")
 			}
 			text := "ok      " + r.Name
 			if len(needs) > 0 {
@@ -364,7 +381,7 @@ func journal() *chain.Journal { return &chain.Journal{Dir: filepath.Join(stateDi
 // with the templates it consists of.
 func (x *cli) chainCreate(name, input string, f chainFlags) (chain.Record, error) {
 	rec := chain.Record{
-		Inputs: map[string]string{}, Write: f.write, RO: f.ro, Driver: f.driver, Rounds: f.rounds,
+		Inputs: map[string]string{}, Write: f.write, Net: f.net, RO: f.ro, Driver: f.driver, Rounds: f.rounds,
 		MaxAsks: f.asks, Patience: f.patience, Notify: f.notify,
 	}
 	for k, v := range f.inputs {
@@ -400,7 +417,7 @@ func (x *cli) chainCreate(name, input string, f chainFlags) (chain.Record, error
 	if _, _, forever := l.Needs(c); !f.patienceSet && (f.background || forever && rec.Rounds == 0) {
 		rec.Patience = 0
 	}
-	if err := chain.Verify(l, c, rec); err != nil {
+	if err := chain.Verify(l, functionLibrary(rec.Dir), c, rec); err != nil {
 		return rec, err
 	}
 	return journal().Create(rec, l.Templates(c))
@@ -511,7 +528,8 @@ func (x *cli) chainStart(ctx context.Context, j *chain.Journal, rec chain.Record
 			return "", err
 		}
 		defer r.Work.Close()
-		box := &agent.Sandbox{RO: rec.RO, Timeout: 5 * time.Minute}
+		r.Functions = functionLibrary(rec.Dir)
+		box := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Timeout: 5 * time.Minute}
 		if err := box.Check(ctx); err != nil {
 			fmt.Fprintf(os.Stderr, "wrapi: %v; steps cannot run commands\n", err)
 		} else {

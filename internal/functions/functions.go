@@ -48,6 +48,9 @@ const DefaultTimeout = 30 * time.Second
 // maxFile bounds a function file.
 const maxFile = 64 << 10
 
+// maxArg bounds one argument: Linux takes no variable above 128 KiB.
+const maxArg = 120 << 10
+
 // Arg is one argument of a function.
 type Arg struct {
 	Name     string `json:"name"`
@@ -531,6 +534,9 @@ func (f *Function) Call(ctx context.Context, r Runner, args map[string]any) (str
 		if !ok {
 			b, _ := json.Marshal(v)
 			s = string(b)
+		}
+		if len(s) > maxArg {
+			return "", fmt.Errorf("%s: %s has %d bytes, more than the %d an argument may have; put it into a file of the directory", f.Name, k, len(s), maxArg)
 		}
 		x.Env = append(x.Env, "ARG_"+strings.ToUpper(k)+"="+strings.ReplaceAll(s, "\x00", ""))
 	}

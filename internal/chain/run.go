@@ -12,6 +12,7 @@ import (
 	"wrapi/internal/client"
 	"wrapi/internal/digest"
 	"wrapi/internal/driver"
+	"wrapi/internal/functions"
 	"wrapi/internal/prompts"
 )
 
@@ -85,6 +86,8 @@ type Runner struct {
 	// Choice overrides the prompts of the templates.
 	Choice prompts.Choice
 	Work   *agent.Workspace // nil: no directory
+	// Functions are those that "do: fn" steps call (nil: none).
+	Functions *functions.Library
 	// Write lets steps save files and agents change them.
 	Write  bool
 	RunID  string
@@ -189,7 +192,13 @@ func (r *Runner) allowed(c *Chain) error {
 	case write && !r.Write:
 		return fmt.Errorf("%s saves files: allow it (-write)", c.Name)
 	}
-	return nil
+	if r.Work == nil {
+		return nil
+	}
+	if names := r.Lib.Functions(c); len(names) > 0 && r.Work.Sandbox == nil {
+		return fmt.Errorf("%s calls the function %s, which runs in the sandbox: it is not available", c.Name, names[0])
+	}
+	return r.Lib.checkFunctions(c, r.Functions, r.workspace())
 }
 
 func newFrame(c *Chain, inputs map[string]string) (*Frame, error) {
@@ -474,7 +483,7 @@ func (r *Runner) once(ctx context.Context, c *Chain, s *Step, f *Frame, path, it
 	if n > 0 {
 		label = fmt.Sprintf("%s %d", s.Name, n)
 	}
-	r.event(Event{Type: "step", Chain: c.Name, Step: label, Round: f.Round, OK: true, Text: s.Do})
+	r.event(Event{Type: "step", Chain: c.Name, Step: label, Round: f.Round, OK: true, Text: strings.TrimSpace(s.Do + " " + s.Fn)})
 	fill := r.filled(c, f, item, n)
 	ok = true
 	switch s.Do {
@@ -486,6 +495,8 @@ func (r *Runner) once(ctx context.Context, c *Chain, s *Step, f *Frame, path, it
 		out, ok, err = r.agent(ctx, c, s, f, label, fill)
 	case DoRun:
 		out, ok, err = r.commands(ctx, s, fill)
+	case DoFn:
+		out, ok, err = r.function(ctx, s, fill)
 	case DoUse:
 		out, ok, err = r.use(ctx, c, s, f, path, n, fill)
 	case DoMap:

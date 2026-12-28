@@ -23,6 +23,7 @@ type Record struct {
 	Inputs   map[string]string `json:"inputs"`
 	Dir      string            `json:"dir,omitempty"`
 	Write    bool              `json:"write,omitempty"`
+	Net      bool              `json:"net,omitempty"` // the sandbox reaches the network
 	RO       []string          `json:"ro,omitempty"`
 	Driver   string            `json:"driver,omitempty"`
 	Rounds   int               `json:"rounds,omitempty"`

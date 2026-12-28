@@ -13,7 +13,7 @@ import (
 	"wrapi/internal/functions"
 )
 
-var fnVerbs = []string{"list", "show", "test", "path", "check"}
+var fnVerbs = []string{"list", "show", "test", "new", "path", "check"}
 
 func userFunctions() string { return filepath.Join(configDir(), "functions") }
 
@@ -48,7 +48,7 @@ func functionLibrary(dir string) *functions.Library {
 
 func fnCmd(x *cli) error {
 	x.withJSON()
-	dir := x.fs.String("C", "", "project `directory`: its .wrapi/functions are searched and test runs there (default: the working directory)")
+	dir := x.fs.String("C", "", "project `directory`: its .wrapi/functions are searched, test runs there and new writes there (default: the working directory)")
 	network := x.fs.Bool("net", false, "test: let a function that needs the network use it")
 	write := x.fs.Bool("write", false, "test: let a function that needs to change the directory do so")
 	timeout := x.fs.Duration("timeout", 0, "test: time limit instead of the function's own")
@@ -86,6 +86,11 @@ func fnCmd(x *cli) error {
 			return usageError("usage: wrapi fn test NAME ['{\"key\": \"value\"}' | key=value …]")
 		}
 		return x.fnTest(l, rest[0], rest[1:], *dir, *network, *write, *timeout)
+	case "new":
+		if len(rest) != 1 {
+			return usageError("usage: wrapi fn new NAME   (-C DIR: for that project)")
+		}
+		return x.fnNew(rest[0], *dir)
 	case "path":
 		base := *dir
 		if base == "" {
@@ -108,6 +113,62 @@ func fnCmd(x *cli) error {
 		return x.fnCheck(l)
 	}
 	return usageError("usage: wrapi fn [" + strings.Join(fnVerbs, "|") + "]")
+}
+
+const newFunction = `---
+about: greet somebody (one line for the list)
+args:
+- name (string, required): who to greet
+- times (integer): how often (default 1)
+timeout: 10s
+---
+Notes for people go here, above the code. Arguments arrive as ARG_<NAME>
+variables and as a JSON object on stdin, never inside the code. The language
+of the block picks the program: sh, bash, js, python, lua, ruby, perl, awk,
+or a #! line. "needs: net, write" in the head asks for the network or for a
+directory it may change.
+
+~~~sh
+i=0
+while [ "$i" -lt "${ARG_TIMES:-1}" ]; do
+	printf 'Hello, %s!\n' "$ARG_NAME"
+	i=$((i + 1))
+done
+~~~
+`
+
+// fnNew writes a function to begin with: the user's, or that of the project
+// in dir. It never replaces one.
+func (x *cli) fnNew(name, dir string) error {
+	name = strings.TrimSuffix(name, ".md")
+	if !functions.Valid(name) {
+		return usageError(fmt.Sprintf("the name %q may only have lower-case letters, digits, - and _", name))
+	}
+	base := userFunctions()
+	if dir != "" {
+		if info, err := os.Stat(dir); err != nil {
+			return err
+		} else if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", dir)
+		}
+		base = filepath.Join(dir, ".wrapi", "functions")
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(base, name+".md")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(newFunction)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return x.done(map[string]string{"path": path}, path)
 }
 
 func describeRun(f *functions.Function) string {

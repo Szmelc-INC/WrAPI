@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"wrapi/internal/functions"
 	"wrapi/internal/prompts"
 )
 
@@ -52,6 +53,7 @@ const (
 	DoText  = "text"  // the text itself, no AI
 	DoUse   = "use"   // another chain
 	DoMap   = "map"   // ask about texts of any size, part by part
+	DoFn    = "fn"    // call one of our own functions in the sandbox
 )
 
 // Step is one section of a template.
@@ -59,6 +61,7 @@ type Step struct {
 	Name     string            `json:"name"`
 	Do       string            `json:"do"`
 	Use      []string          `json:"use,omitempty"` // chains, each fed with the output of the one before
+	Fn       string            `json:"fn,omitempty"`  // the function to call; the body holds its arguments
 	With     map[string]string `json:"with,omitempty"`
 	Body     string            `json:"-"`
 	Driver   string            `json:"driver,omitempty"`
@@ -277,7 +280,7 @@ func (c *Chain) option(key, value string) (err error) {
 	return err
 }
 
-var stepOptions = []string{"do", "use", "with", "driver", "chat", "when", "expect", "tries", "each", "parallel", "max", "save", "append", "remember", "optional", "timeout", "steps", "over", "join", "system", "role", "context"}
+var stepOptions = []string{"do", "use", "with", "driver", "chat", "when", "expect", "tries", "each", "parallel", "max", "save", "append", "remember", "optional", "timeout", "steps", "over", "join", "fn", "system", "role", "context"}
 
 // promptOption sets the system prompt, role or context of a chain or step.
 func promptOption(c *prompts.Choice, key, value string) {
@@ -342,6 +345,8 @@ func (s *Step) option(key, value string) (err error) {
 		s.Steps, err = number(key, value, 1)
 	case "over":
 		s.Over = value
+	case "fn":
+		s.Fn = value
 	case "join":
 		s.Join, err = yes(key, value)
 	case "system", "role", "context":
@@ -453,6 +458,12 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 			}
 		}
 	}
+	if s.Fn != "" {
+		if s.Do != "" && s.Do != DoFn {
+			return fmt.Errorf("fn does not go with \"do: %s\"", s.Do)
+		}
+		s.Do = DoFn
+	}
 	switch s.Do {
 	case "":
 		s.Do = DoAsk
@@ -468,13 +479,21 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 		if s.Parallel == 0 {
 			s.Parallel = maxParallel - 1
 		}
+	case DoFn:
+		// The name is fixed: what an AI wrote must not choose the code.
+		if !functions.Valid(s.Fn) {
+			return fmt.Errorf("say which function: \"fn: name\" (see wrapi fn list), not %q", s.Fn)
+		}
+		if _, err := fnArgs(s.Body); err != nil {
+			return err
+		}
 	default:
-		return fmt.Errorf("do: %q is none of ask, agent, run, text, map", s.Do)
+		return fmt.Errorf("do: %q is none of ask, agent, run, text, map, fn", s.Do)
 	}
 	if s.Do != DoMap && (s.Over != "" || s.Join) {
 		return fmt.Errorf("over and join belong to \"do: map\"")
 	}
-	if s.Body == "" {
+	if s.Body == "" && s.Do != DoFn {
 		if s.Do != DoUse {
 			return fmt.Errorf("the text is missing")
 		}
@@ -505,7 +524,7 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 	if s.Steps == 0 {
 		s.Steps = defaultSteps
 	}
-	if s.Timeout == 0 {
+	if s.Timeout == 0 && s.Do != DoFn { // a function brings its own
 		s.Timeout = defaultTimeout
 	}
 	if err := text("the text", s.Body); err != nil {
@@ -553,7 +572,7 @@ func (c *Chain) validateStep(s *Step, refer, text func(where, s string) error) e
 func (c *Chain) needs() (dir, write bool) {
 	texts := []string{c.Preamble}
 	for _, s := range c.Steps {
-		dir = dir || s.Do == DoAgent || s.Do == DoRun || s.Do == DoMap && !anyBraces.MatchString(s.Over)
+		dir = dir || s.Do == DoAgent || s.Do == DoRun || s.Do == DoFn || s.Do == DoMap && !anyBraces.MatchString(s.Over)
 		write = write || s.Save != "" || s.Append != ""
 		texts = append(texts, s.Body, s.Over)
 		for _, v := range s.With {
