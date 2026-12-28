@@ -1361,18 +1361,21 @@ and ~40 more) behind one OpenAI endpoint. The two use each other:
   usage come from the router); `/v1/ask`, `wrapi ask --driver router/fast`,
   and the MCP tool `wrapi_ask` get an answer with `via` (the provider and
   model that answered). The router keeps no conversation, so WRAPI keeps
-  those of `router/…` itself, in memory (6 h unused, 256 at most): `say`,
+  those of `router/…` itself, in memory (6 h unused, 256 at most, gone with a
+  restart): `say`,
   `/v1/followup`, batches, chains and agents send the whole history each
   turn, with the system prompt, role and context as its system message;
   with `redact` on, the history is scrubbed as a whole, one token per secret.
   A `router/…` name need not be listed (`router/PROVIDER/MODEL` works).
   In a list or the `pool` setting (`google-ai,router/fast`) it is one site
-  among others for one-shot requests: its failures cool it down and the next
-  site answers, and the other way round; the answer says `via`. `auto` takes
+  among others, for one-shot requests and for new conversations (`/v1/say`):
+  its failures cool it down and the next site answers, and the other way
+  round; the answer says `via`. A conversation stays where its first answer
+  came from, and its id is refused (409) for any other site. `auto` takes
   members of the pool for a little worse than any measured site, until the
-  results here say otherwise. A conversation that the server places
-  (`/v1/say` with a list, `pool` or `auto`) leaves them out; agents, chains
-  and batches choose one site themselves and use them. With the router off
+  results here say otherwise. `/v1/sessions` lists, resets and deletes the
+  conversations with the router too; one made ahead there with `auto` gets a
+  site, not a `router/…`. With the router off
   they are skipped. `/v1/models` lists the route
   aliases (cached for 5 minutes; `wrapi drivers --routes`, shell completion
   and `wrapi doctor` read them). `router_token` is the router's bearer token.
@@ -1381,9 +1384,8 @@ and ~40 more) behind one OpenAI endpoint. The two use each other:
   `wrapi/google-ai`, `wrapi/chain/research` and the rest of `/v1/models`.
 - **router as a driver**: the API driver `szmelc-router`
   (`wrapi/szmelc-router`, kind `openai`, the router's `auto` route at
-  `${SZMELC_ROUTER_URL:-http://127.0.0.1:8788}/v1`) is the router as a site
-  with conversations: unlike `router/…` it also gets those that the server
-  places by a list, `pool` or `auto`.
+  `${SZMELC_ROUTER_URL:-http://127.0.0.1:8788}/v1`) is the router as a site:
+  unlike those of `router/…`, its conversations outlive a restart.
 - **No loops**: every Szmelc layer adds its name to `X-Szmelc-Hop` when it
   hands a request on (WRAPI `wrapi`, the router `szmelc-router`), keeps the
   hops it got in front, and refuses (508) a request that already carries its

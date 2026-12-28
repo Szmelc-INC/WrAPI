@@ -14,14 +14,15 @@ import (
 )
 
 // A "router/<model>" in a list or in the pool is one site among others: it
-// takes one-shot requests, its failures cool it down, and the next site gets
-// the prompt. Conversations of a list skip it (see order).
+// takes one-shot requests and new conversations, its failures cool it down,
+// and the next site gets the prompt. A conversation that it answered stays
+// with it (see routerSessions).
 
 // askRouted asks the router's model id a one-shot request, as send does
 // with a site, and notes the result in the ledger.
 func (s *Server) askRouted(ctx context.Context, req request, id string, onDelta func(string), ex *exchange) (*engine.Answer, *engine.Session, error) {
 	sess := &engine.Session{ID: routedSession, Driver: id}
-	prompt := req.prompt(sess)
+	prompt := req.prompt(false)
 	ex.sess, ex.prompt, ex.system = sess, prompt, ""
 	pre, err := s.preamble(req, &driver.Spec{ID: id, Label: id})
 	if err != nil {
@@ -46,7 +47,46 @@ func (s *Server) askRouted(ctx context.Context, req request, id string, onDelta 
 	return a, sess, nil
 }
 
-// routedSession is the session of answers that the router gave to a list.
+// sayRouted asks the router's model id the next message of the conversation
+// held, as send does with a site, and keeps it.
+func (s *Server) sayRouted(ctx context.Context, req request, id string, held *routerSession, onDelta func(string), ex *exchange) (*engine.Answer, *engine.Session, error) {
+	sess := &engine.Session{ID: sessionID(req.session), Driver: id}
+	goesOn := held.turns() > 0 && req.mode != engine.Fresh
+	var history []map[string]string
+	if goesOn {
+		history = held.msgs
+	}
+	msgs, out, tokens, err := s.routerMsgs(req, id, history, req.plain(goesOn))
+	if err != nil {
+		return nil, nil, err
+	}
+	// The record gets what left: with tokens in the place of secrets.
+	ex.sess, ex.prompt, ex.system = sess, out[len(out)-1]["content"], ""
+	if !goesOn && out[0]["role"] == "system" {
+		ex.system = out[0]["content"]
+	}
+	start := time.Now()
+	a, err := s.routedAnswer(ctx, req.timeout, id, out)
+	if goesOn && errors.Is(err, engine.ErrTooLong) {
+		err = fmt.Errorf("%s: %w; start a new conversation (%v)", id, engine.ErrChatFull, err)
+	}
+	if ctx.Err() == nil {
+		s.health.note(id, err, time.Since(start))
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	s.rsess.store(held, id, append(msgs, map[string]string{"role": "assistant", "content": tokens.Apply(a.Answer)}))
+	if s.opt.Redact {
+		req.tokens(tokens) // those of the whole conversation, not of this prompt
+	}
+	if onDelta != nil {
+		onDelta(a.Answer)
+	}
+	return a, sess, nil
+}
+
+// routedSession is the session of one-shot answers that the router gave to a list.
 const routedSession = "router"
 
 func (s *Server) routedAnswer(ctx context.Context, timeout time.Duration, id string, msgs []map[string]string) (*engine.Answer, error) {

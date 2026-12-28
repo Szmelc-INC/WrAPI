@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -212,12 +213,22 @@ func TestRouterSessionsEvict(t *testing.T) {
 	var rs routerSessions
 	now := time.Now()
 	for i := range routerSessionMax + 5 {
-		rs.put(string(rune('a'+i%26))+strings.Repeat("x", i), nil, now.Add(time.Duration(i)*time.Second))
+		id := fmt.Sprint("s", i)
+		sess, err := rs.claim(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs.store(sess, "router/fast", nil)
+		sess.used = now.Add(time.Duration(i) * time.Second)
+		if i > 0 {
+			rs.release(id, sess) // the first one stays under way
+		}
 	}
-	if len(rs.m) != routerSessionMax {
-		t.Errorf("kept %d", len(rs.m))
+	if len(rs.m) != routerSessionMax || rs.m["s0"] == nil || rs.m["s1"] != nil {
+		t.Errorf("kept %d, the first %v", len(rs.m), rs.m["s0"])
 	}
-	if _, ok := rs.get("a", now.Add(routerSessionTTL+time.Hour*24)); ok || len(rs.m) != 0 {
+	rs.expire(now.Add(routerSessionTTL + 24*time.Hour))
+	if len(rs.m) != 1 || rs.m["s0"] == nil {
 		t.Errorf("old sessions stay: %d", len(rs.m))
 	}
 }
