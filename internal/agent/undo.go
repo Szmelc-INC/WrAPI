@@ -30,11 +30,12 @@ type checkpoint struct {
 
 // saved is a file as it was before an action.
 type saved struct {
-	Path   string   `json:"path"`
-	New    bool     `json:"new,omitempty"` // the action created it
-	Before []byte   `json:"before,omitempty"`
-	After  string   `json:"after"`          // hash of what the action wrote
-	Made   []string `json:"made,omitempty"` // directories it created, innermost first
+	Path   string      `json:"path"`
+	New    bool        `json:"new,omitempty"` // the action created it
+	Before []byte      `json:"before,omitempty"`
+	After  string      `json:"after"`          // hash of what the action wrote, "" if it removed the file
+	Mode   fs.FileMode `json:"mode,omitempty"` // permissions before, if the action changed them
+	Made   []string    `json:"made,omitempty"` // directories it created, innermost first
 }
 
 func hash(b []byte) string {
@@ -81,7 +82,10 @@ func (c *Checkpoints) add(cp checkpoint) (drop func(), err error) {
 func (w *Workspace) commit(tool string, changes ...*change) error {
 	cp := checkpoint{Time: time.Now(), Tool: tool}
 	for _, c := range changes {
-		s := saved{Path: filepath.ToSlash(c.path), After: hash([]byte(c.text))}
+		s := saved{Path: filepath.ToSlash(c.path)}
+		if !c.gone {
+			s.After = hash([]byte(c.text))
+		}
 		b, err := w.current(c.path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -94,6 +98,12 @@ func (w *Workspace) commit(tool string, changes ...*change) error {
 			}
 		case err != nil:
 			return fmt.Errorf("%s: %w", s.Path, err)
+		case c.gone || c.mode != 0:
+			info, err := w.root.Stat(c.path)
+			if err != nil {
+				return fmt.Errorf("%s: %w", s.Path, err)
+			}
+			s.Mode = info.Mode().Perm()
 		}
 		s.Before = b
 		cp.Files = append(cp.Files, s)
@@ -106,7 +116,7 @@ func (w *Workspace) commit(tool string, changes ...*change) error {
 		}
 	}
 	for i, c := range changes {
-		if err := w.store(c.path, c.text); err != nil {
+		if err := w.carryOut(c); err != nil {
 			err = fmt.Errorf("%s: %w (nothing was changed)", c.path, err)
 			for _, s := range cp.Files[:i+1] {
 				if rerr := w.restore(s); rerr != nil {
@@ -119,6 +129,20 @@ func (w *Workspace) commit(tool string, changes ...*change) error {
 		}
 	}
 	return nil
+}
+
+// carryOut makes one change.
+func (w *Workspace) carryOut(c *change) error {
+	if c.gone {
+		if err := w.root.Remove(c.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := w.store(c.path, c.text); err != nil || c.mode == 0 {
+		return err
+	}
+	return w.root.Chmod(c.path, c.mode)
 }
 
 // current reads a regular file whatever it holds.
@@ -141,9 +165,12 @@ func (w *Workspace) restore(s saved) error {
 	}
 	if !s.New {
 		if b, err := w.current(p); err == nil && hash(b) == hash(s.Before) {
-			return nil
+			return w.restoreMode(p, s.Mode)
 		}
-		return w.store(p, string(s.Before))
+		if err := w.store(p, string(s.Before)); err != nil {
+			return err
+		}
+		return w.restoreMode(p, s.Mode)
 	}
 	if err := w.root.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -154,6 +181,13 @@ func (w *Workspace) restore(s saved) error {
 		}
 	}
 	return nil
+}
+
+func (w *Workspace) restoreMode(p string, mode fs.FileMode) error {
+	if mode == 0 {
+		return nil
+	}
+	return w.root.Chmod(p, mode)
 }
 
 // ErrChanged means that files are no longer as the agent left them.
@@ -258,14 +292,19 @@ func (w *Workspace) undoLast() (string, error) {
 	return fmt.Sprintf("restored %s; %d earlier change(s) can be undone", strings.Join(done, ", "), left), nil
 }
 
-// Checkpoints are those of a run.
-func (j *Journal) Checkpoints(id string) *Checkpoints { return &Checkpoints{Dir: j.Path(id, "undo")} }
+// Checkpoints are those of a run in the directory it works on: a copy has its
+// own, which go with it.
+func (j *Journal) Checkpoints(rec Record) *Checkpoints {
+	if rec.Origin != "" {
+		return &Checkpoints{Dir: j.Path(rec.ID, copyUndo)}
+	}
+	return &Checkpoints{Dir: j.Path(rec.ID, "undo")}
+}
 
 // Undo takes back every change a run made with @write, @edit and @patch. The
 // run must not be in progress; a resume is told.
 func (j *Journal) Undo(id string, force bool) ([]string, error) {
-	rec, _, err := j.Load(id)
-	if err != nil {
+	if _, _, err := j.Load(id); err != nil {
 		return nil, err
 	}
 	unlock, err := j.Lock(id)
@@ -273,7 +312,7 @@ func (j *Journal) Undo(id string, force bool) ([]string, error) {
 		return nil, err
 	}
 	defer unlock()
-	_, st, err := j.Load(id) // as the lock found it
+	rec, st, err := j.Load(id) // as the lock found it
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +321,7 @@ func (j *Journal) Undo(id string, force bool) ([]string, error) {
 		return nil, err
 	}
 	defer w.Close()
-	w.Undo = j.Checkpoints(id)
+	w.Undo = j.Checkpoints(rec)
 	done, err := w.UndoAll(force)
 	if err != nil {
 		return nil, err

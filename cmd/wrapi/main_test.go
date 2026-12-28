@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"wrapi/internal/memory"
@@ -12,6 +14,12 @@ import (
 // another model lets a call wait for minutes. An endpoint without a model is
 // refused before anything is called, so searches go by key words alone.
 func TestMain(m *testing.M) {
+	// A test that starts something in the background starts this binary, with
+	// the arguments of wrapi: it would run all tests again, and so on.
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintln(os.Stderr, "this is the test binary, not wrapi")
+		os.Exit(2)
+	}
 	os.Setenv("WRAPI_EMBED_URL", "http://127.0.0.1:1")
 	os.Unsetenv("WRAPI_EMBED_MODEL")
 	os.Unsetenv("WRAPI_EMBED_KEY")

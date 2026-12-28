@@ -30,7 +30,7 @@ var (
 )
 
 // Verbs of `wrapi agent` that take a run.
-var agentRunVerbs = []string{"log", "stop", "resume", "undo", "rm"}
+var agentRunVerbs = []string{"log", "stop", "resume", "apply", "undo", "rm"}
 
 // listChains, listRuns and listAgents list names like listProfiles.
 const (

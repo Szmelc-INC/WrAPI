@@ -274,9 +274,9 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 		if write {
 			what = "read, change and run things in"
 		}
-		agentProp := siteProp(orDefault(drv, "auto:code, then the pool"))
-		if !write {
-			agentProp = fanProp(orDefault(drv, "auto:code, then the pool"))
+		agentProp := fanProp(orDefault(drv, "auto:code, then the pool"))
+		if write {
+			agentProp["description"] = fmt.Sprint(agentProp["description"]) + " Each site then works on a copy of the directory: a race brings the changes of the winner back; after each, `wrapi agent apply ID` brings those of the run you choose."
 		}
 		tools = append(tools, mcp.Tool{
 			Name: "wrapi_agent", ReadOnly: !write,
@@ -303,12 +303,12 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 				if mode == "" {
 					return x.mcpAgent(ctx, c, a.Task, spec, dir, a.Steps, write, choice)
 				}
-				if write {
-					return "", errors.New("each and race need a read-only server (wrapi mcp without -write): agents of several sites would overwrite each other's changes")
-				}
 				sites, err := x.routeSites(ctx, mode, spec)
 				if err != nil {
 					return "", err
+				}
+				if write {
+					return x.mcpAgentRuns(ctx, c, a.Task, mode, sites, dir, a.Steps, choice)
 				}
 				var mu sync.Mutex
 				outs, err := fan(ctx, mode, sites, func(ctx context.Context, site string) (string, error) {
@@ -328,6 +328,48 @@ func (x *cli) mcpTools(drv, dir, root string, write bool) []mcp.Tool {
 		})
 	}
 	return append(append(tools, x.mcpToolkit(root, write)...), x.mcpChains(dir, write)...)
+}
+
+// mcpAgentRuns gives a task that changes the directory to several sites, each
+// with a copy of it. Unlike mcpAgent it keeps the runs: their copies are to be
+// chosen from, or their changes undone, with wrapi agent.
+func (x *cli) mcpAgentRuns(ctx context.Context, c mcp.Call, task, mode string, sites []string, dir string, steps int, choice prompts.Choice) (string, error) {
+	if steps <= 0 {
+		steps = 30
+	}
+	if strings.TrimSpace(task) == "" {
+		return "", errors.New("the task is missing")
+	}
+	work, err := agent.OpenWorkspace(dir)
+	if err != nil {
+		return "", err
+	}
+	work.Close()
+	if err := checkSandbox(ctx, &agent.Sandbox{}); err != nil {
+		return "", err
+	}
+	list, err := agentJournal().Fork(agent.Record{
+		Task: task, Dir: work.Dir, Steps: steps, Reply: 2 * time.Minute, Command: 2 * time.Minute, Patience: 10 * time.Minute, Prompts: choice,
+	}, sites, mode == driver.RouteRace)
+	if err != nil {
+		return "", err
+	}
+	var mu sync.Mutex
+	outs, err := x.fanRuns(ctx, list, mode, func(rec agent.Record, e agent.Event) {
+		if e.Action != nil {
+			mu.Lock()
+			defer mu.Unlock()
+			c.Progress(fmt.Sprintf("%s %d/%d %s %s", rec.Driver, e.Step, steps, e.Action.Tool, printable(e.Action.Arg)))
+		}
+	}, func(agent.Record, error) {})
+	if len(outs) == 0 {
+		return "", err
+	}
+	text := fannedText(mode, outs, runOut.String)
+	if err != nil { // a winner that does not fit: its summary still counts
+		text += "\n\n[" + err.Error() + "]"
+	}
+	return text, nil
 }
 
 func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, steps int, write bool, choice prompts.Choice) (string, error) {

@@ -184,6 +184,8 @@ type change struct {
 	old, text  string
 	isNew      bool
 	adds, dels int
+	gone       bool        // the file is removed
+	mode       fs.FileMode // new permissions; 0: as they are
 }
 
 // Patch applies a unified diff, all of it or nothing, and returns the files
