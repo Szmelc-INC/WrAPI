@@ -1,0 +1,23 @@
+{
+  "id": "agnaistic",
+  "label": "Agnaistic (Robot)",
+  "max_context": 20000,
+  "guard_js": "() => location.hostname === 'agnai.chat'",
+  "start": {
+    "strategy": "input",
+    "url": "https://agnai.chat/chats/create",
+    "open_selector": "button.btn-primary:text-is(\"Create\")",
+    "wait_selector": "#chatInput",
+    "reload": true
+  },
+  "followup": {
+    "input_selector": "#chatInput",
+    "input_mode": "fill",
+    "focus_click": true,
+    "max_chars": 12000
+  },
+  "consent_js": "() => { const first = [\"reject all\", \"do not consent\", \"alle ablehnen\"], then = [\"more options\", \"manage options\"]; const vis = [...document.querySelectorAll('button, [role=button]')].filter(b => b.getClientRects().length); for (const names of [first, then]) for (const b of vis) { const n = (b.innerText || '').trim().toLowerCase(); if (names.includes(n)) { b.click(); return n; } } const tour = [...document.querySelectorAll('.shepherd-cancel-icon')].find(b => b.getClientRects().length); if (tour) { tour.click(); return 'tour'; } return null; }",
+  "state_js": "() => chat({\"user\": \"[data-sender=user] .rendered-markdown\", \"ai\": \"[data-sender=bot] .rendered-markdown\", \"done\": \"[data-sender=bot][data-last=true] .rendered-markdown.not-streaming\"})",
+  "extract_js": "() => chat({\"user\": \"[data-sender=user] .rendered-markdown\", \"ai\": \"[data-sender=bot] .rendered-markdown\", \"done\": \"[data-sender=bot][data-last=true] .rendered-markdown.not-streaming\"})",
+  "cleanup": {}
+}
