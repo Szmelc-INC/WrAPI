@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"wrapi/internal/digest"
 )
@@ -104,5 +105,42 @@ func TestParseToolUX(t *testing.T) {
 	acts, _ = parse("```text\n@digest big.html 1-2000 what is it about?\n```")
 	if len(acts) != 1 || acts[0].Arg != "big.html 1-2000" || acts[0].Body != "what is it about?" {
 		t.Errorf("digest with a range on one line: %+v", acts)
+	}
+}
+
+// A match far into a long line must be visible in the result; a cut from
+// the start of the line made models read every hit again (T-0392).
+func TestSearchShowsMatchInLongLine(t *testing.T) {
+	line := strings.Repeat("ą filler ", 60) + "in the end it was storage" + strings.Repeat(" filler", 100) + " until 07:52" + strings.Repeat(" ż", 200)
+	w, err := OpenWorkspace(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := w.WriteFile("a.md", "short in the end\n"+line+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.Do(context.Background(), Action{Tool: "search", Arg: `in the end|\d\d:\d\d`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := strings.Split(got, "\n")
+	if len(hits) != 2 || hits[0] != "a.md:1: short in the end" {
+		t.Fatalf("search = %q", got)
+	}
+	for _, want := range []string{"a.md:2: …", "in the end it was storage", "until 07:52", "…"} {
+		if !strings.Contains(hits[1], want) {
+			t.Errorf("%q misses %q", hits[1], want)
+		}
+	}
+	if len(hits[1]) > maxHitLine+40 || !utf8.ValidString(hits[1]) {
+		t.Errorf("bad excerpt (%d bytes): %q", len(hits[1]), hits[1])
+	}
+	// Many matches and one longer than the room stay within the limit.
+	for _, re := range []string{"filler", ".*"} {
+		got, err := w.Do(context.Background(), Action{Tool: "search", Arg: re})
+		if err != nil || len(got) > 2*(maxHitLine+60) {
+			t.Errorf("search %s: %d bytes, %v", re, len(got), err)
+		}
 	}
 }

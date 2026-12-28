@@ -196,7 +196,7 @@ const (
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
 	digestParts = 300
-	nextAction  = "Reply only with the next action in a fenced code block, or @done when the task is finished and checked."
+	nextAction  = "Reply only with your next actions, each in its own fenced code block (independent ones, such as reads of several files, together in one reply), or @done when the task is finished and checked."
 )
 
 // Run works on the task until the model reports it done and returns its
