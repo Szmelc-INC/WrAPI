@@ -346,6 +346,12 @@ func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, s
 			return "", err
 		}
 		work.Sandbox = box
+		tmp, err := os.MkdirTemp("", "wrapi-undo")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(tmp)
+		work.Undo = &agent.Checkpoints{Dir: tmp}
 	}
 	model, err := x.api().Converse(ctx, drv, "code", stateDir(), 2*time.Minute)
 	if err != nil {

@@ -164,7 +164,7 @@ file, like a chain.
       Python, Rust, C) in the first message and on request (`@map`).
 - [x] `@patch`: unified diffs, applied with context matching and a clear
       error naming the hunk that does not fit.
-- [ ] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
+- [x] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
 - [ ] `@diff` and `@status` (read-only git), `@test` (the project's check,
       `.wrapi/check.sh` or detected from the project).
 - [ ] A check after each round of edits, its failure sent back at once.

@@ -231,17 +231,10 @@ func (w *Workspace) Patch(arg, body string) (string, []string, error) {
 		}
 	}
 	var paths, done []string
-	for i, c := range changes {
-		if err := w.store(c.path, c.text); err != nil {
-			for _, b := range changes[:i] {
-				if b.isNew {
-					err = errors.Join(err, w.root.Remove(b.path))
-				} else {
-					err = errors.Join(err, w.store(b.path, b.old))
-				}
-			}
-			return "", nil, fmt.Errorf("%s: %w (nothing was changed)", c.path, err)
-		}
+	if err := w.commit("patch", changes...); err != nil {
+		return "", nil, err
+	}
+	for _, c := range changes {
 		p := filepath.ToSlash(c.path)
 		paths = append(paths, p)
 		if c.isNew {

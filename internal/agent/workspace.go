@@ -23,7 +23,8 @@ import (
 type Workspace struct {
 	Dir      string
 	ReadOnly bool
-	Sandbox  *Sandbox // nil: no commands
+	Sandbox  *Sandbox     // nil: no commands
+	Undo     *Checkpoints // nil: changes cannot be undone
 
 	root *os.Root
 	// doc is the last document turned into text, so that reading it page
@@ -102,6 +103,8 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 	case "patch":
 		text, _, err := w.Patch(a.Arg, a.Body)
 		return text, err
+	case "undo":
+		return w.undoLast()
 	case "run":
 		return w.run(ctx, a.Body)
 	}
@@ -453,7 +456,7 @@ func (w *Workspace) write(arg, body string) (string, error) {
 	if info, err := w.root.Stat(p); body == "" && err == nil && info.Size() > 0 {
 		return "", errors.New("the body is empty; the file was not changed")
 	}
-	if err := w.store(p, body); err != nil {
+	if err := w.commit("write", &change{path: p, text: body}); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("wrote %s (%d lines)", p, strings.Count(body, "\n")), nil
@@ -537,7 +540,7 @@ func (w *Workspace) edit(arg, body string) (string, error) {
 	if crlf {
 		text = strings.ReplaceAll(text, "\n", "\r\n")
 	}
-	if err := w.store(p, text); err != nil {
+	if err := w.commit("edit", &change{path: p, text: text}); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("edited %s (%d replacement(s))", p, len(edits)), nil

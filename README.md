@@ -182,6 +182,7 @@ model does not follow the protocol.
 | `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used |
 | `@write` `@edit` | replace a file, or exact lines of it; a missed edit says where the lines really are (same lines apart from whitespace, or where its first line is) |
 | `@patch` | a unified diff of one or more files, all of it or nothing; a hunk goes where its old lines are (wrong line numbers and counts do not matter), an error names the hunk that does not fit; it creates files but does not delete or rename them |
+| `@undo` | take back the last `@write`, `@edit` or `@patch`, again for the one before; not what commands changed |
 | `@run` | shell commands in the sandbox |
 | `@plan` | the model's checklist (`- [ ] step`), kept by the harness |
 | `@note` | a note to itself: findings, decisions, what is left |
@@ -255,6 +256,11 @@ wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume I
   every hand-over; you can read them in `.wrapi/agent/RUN/plan.md` and
   `notes.md` of the directory (in the run's state with `-read-only`; that
   directory carries a `.gitignore`).
+- **File changes can be undone**: `wrapi agent undo ID` puts every file that the
+  run changed with `@write`, `@edit` or `@patch` back as it was before and
+  removes those it created. Changes made by commands (`@run`, `@fn`) are not
+  recorded; a file that something else changed since stops the undo before it
+  begins, unless `--force`. The checkpoints live with the run, `rm` drops them.
 - **Runs are saved after every step** in `~/.local/state/wrapi/agents/`, the
   foreground ones too: after Ctrl-C, a crash or a reboot, `wrapi agent resume
   ID` goes on in a new chat with a hand-over. `start` runs the task as a

@@ -31,7 +31,7 @@ var (
 
 // tools maps each tool to whether it takes a body.
 var tools = map[string]bool{
-	"list": false, "read": false, "search": false,
+	"list": false, "read": false, "search": false, "undo": false,
 	"write": true, "edit": true, "patch": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 	"fn": true,
@@ -208,6 +208,9 @@ You work on a directory through a script. You see and change it only through act
 @edit PATH - body: a line <<<<, the exact old lines, a line ====, the new lines, a line >>>> (repeatable)
 @patch - body: a unified diff (--- a/PATH, +++ b/PATH, @@ hunks) of one or more files; needs unchanged lines around each change
 `)
+		if a.Work.Undo != nil {
+			b.WriteString("@undo - take back your last @write, @edit or @patch (repeatable)\n")
+		}
 	}
 	if a.Work.Sandbox != nil {
 		b.WriteString("@run - body: shell commands, run in the directory")
