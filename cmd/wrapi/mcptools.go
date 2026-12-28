@@ -110,7 +110,8 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 				if err := toolArgs(c, &a); err != nil {
 					return "", err
 				}
-				s, err := openMemory("", false)
+				// Without a model ("keys" or "off") nothing waits for one.
+				s, err := openMemory("", memoryRAG() != "on")
 				if err != nil {
 					return "", err
 				}
