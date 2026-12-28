@@ -25,6 +25,10 @@ type Workspace struct {
 	ReadOnly bool
 	Sandbox  *Sandbox     // nil: no commands
 	Undo     *Checkpoints // nil: changes cannot be undone
+	// RO are absolute directories outside Dir that @list and @read may
+	// look into by absolute path, as commands can (--ro); nothing writes
+	// there.
+	RO []string
 
 	root *os.Root
 	// doc is the last document turned into text, so that reading it page
@@ -141,6 +145,15 @@ func (w *Workspace) resolve(p string) (string, error) {
 	if !filepath.IsLocal(p) {
 		return "", errors.New("the path is outside the directory")
 	}
+	if err := policy(w.Dir, p); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// policy refuses .git, files that may hold secrets, and symlinks out of
+// base for p, a local path of base.
+func policy(base, p string) error {
 	check := func(p string) error {
 		for _, part := range strings.Split(filepath.ToSlash(p), "/") {
 			if strings.EqualFold(part, ".git") {
@@ -153,30 +166,71 @@ func (w *Workspace) resolve(p string) (string, error) {
 		return nil
 	}
 	if err := check(p); err != nil {
-		return "", err
+		return err
 	}
 	// The name behind symlinks counts too.
-	if real, err := filepath.EvalSymlinks(filepath.Join(w.Dir, p)); err == nil {
-		rel, err := filepath.Rel(w.Dir, real)
+	if real, err := filepath.EvalSymlinks(filepath.Join(base, p)); err == nil {
+		rel, err := filepath.Rel(base, real)
 		if err != nil || !filepath.IsLocal(rel) {
-			return "", errors.New("the path is outside the directory")
+			return errors.New("the path is outside the directory")
 		}
 		if err := check(rel); err != nil {
-			return "", err
+			return err
 		}
 	}
-	return p, nil
+	return nil
+}
+
+// reader resolves a path to read: one of the directory, or an absolute path
+// in one of the read-only directories. It returns the root to read p from,
+// the name to show, and a func that releases the root.
+func (w *Workspace) reader(arg string) (root *os.Root, p, name string, done func(), err error) {
+	done = func() {}
+	if dir, rel, ok := w.roPath(arg); ok {
+		if err := policy(dir, rel); err != nil {
+			return nil, "", "", done, err
+		}
+		r, err := os.OpenRoot(dir)
+		if err != nil {
+			return nil, "", "", done, err
+		}
+		return r, rel, filepath.ToSlash(filepath.Join(dir, rel)), func() { r.Close() }, nil
+	}
+	p, err = w.resolve(arg)
+	if err != nil && len(w.RO) > 0 && filepath.IsAbs(arg) {
+		err = fmt.Errorf("%w (readable outside it: %s)", err, strings.Join(w.RO, ", "))
+	}
+	return w.root, p, filepath.ToSlash(p), done, err
+}
+
+// roPath finds the read-only directory an absolute path outside Dir lies in.
+func (w *Workspace) roPath(p string) (dir, rel string, ok bool) {
+	if !filepath.IsAbs(p) {
+		return "", "", false
+	}
+	p = filepath.Clean(p)
+	if r, err := filepath.Rel(w.Dir, p); err == nil && filepath.IsLocal(r) {
+		return "", "", false
+	}
+	for _, d := range w.RO {
+		d = filepath.Clean(d)
+		if r, err := filepath.Rel(d, p); err == nil && (r == "." || filepath.IsLocal(r)) {
+			return d, r, true
+		}
+	}
+	return "", "", false
 }
 
 func (w *Workspace) list(arg string) (string, error) {
 	if arg == "" {
 		arg = "."
 	}
-	p, err := w.resolve(arg)
+	root, p, _, done, err := w.reader(arg)
+	defer done()
 	if err != nil {
 		return "", err
 	}
-	entries, err := fs.ReadDir(w.root.FS(), filepath.ToSlash(p))
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(p))
 	if err != nil {
 		return "", err
 	}
@@ -230,11 +284,13 @@ func (w *Workspace) load(p string) (string, error) {
 // FROM-TO" (to 0: the end). Documents such as PDFs are turned into text.
 func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []string, from, to int, err error) {
 	from = 1
-	p, err = w.resolve(arg)
+	root, p, name, done, err := w.reader(arg)
+	defer func() { done() }()
 	ranged := false
-	if m := rangeArg.FindStringSubmatch(arg); m != nil && (err != nil || !exists(filepath.Join(w.Dir, p))) {
+	if m := rangeArg.FindStringSubmatch(arg); m != nil && (err != nil || !existsIn(root, p)) {
 		ranged = true
-		p, err = w.resolve(m[1])
+		done()
+		root, p, name, done, err = w.reader(m[1])
 		from, _ = strconv.Atoi(m[2])
 		to, _ = strconv.Atoi(m[4])
 		if m[3] == "" {
@@ -244,13 +300,13 @@ func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []st
 	if err != nil {
 		return "", nil, 0, 0, err
 	}
-	text, err := w.loadText(ctx, p)
+	text, err := w.loadText(ctx, root, p)
 	if errors.Is(err, fs.ErrNotExist) {
 		hint := "@list a directory to see its files"
 		if !ranged && strings.ContainsAny(strings.TrimSpace(arg), " \t") {
 			hint = "a line range is two numbers: @read PATH 120-180"
 		}
-		return "", nil, 0, 0, fmt.Errorf("%s: no such file (%s)", filepath.ToSlash(p), hint)
+		return "", nil, 0, 0, fmt.Errorf("%s: no such file (%s)", name, hint)
 	}
 	if err != nil {
 		return "", nil, 0, 0, err
@@ -263,7 +319,7 @@ func (w *Workspace) Lines(ctx context.Context, arg string) (p string, lines []st
 	if from > to {
 		return "", nil, 0, 0, fmt.Errorf("the file has %d lines", len(lines))
 	}
-	return filepath.ToSlash(p), lines, from, to, nil
+	return name, lines, from, to, nil
 }
 
 func (w *Workspace) read(ctx context.Context, arg string) (string, error) {
@@ -280,8 +336,8 @@ func (w *Workspace) read(ctx context.Context, arg string) (string, error) {
 
 // loadText reads a file to show it, up to files.MaxFile; documents are
 // converted.
-func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
-	info, err := w.root.Stat(p)
+func (w *Workspace) loadText(ctx context.Context, root *os.Root, p string) (string, error) {
+	info, err := root.Stat(p)
 	if err != nil {
 		return "", err
 	}
@@ -292,7 +348,7 @@ func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
 		return "", fmt.Errorf("the file is too large (%d bytes)", info.Size())
 	}
 	_, isDoc := files.Document(p)
-	key := fmt.Sprintf("%s\x00%d\x00%d", p, info.Size(), info.ModTime().UnixNano())
+	key := fmt.Sprintf("%s\x00%s\x00%d\x00%d", root.Name(), p, info.Size(), info.ModTime().UnixNano())
 	if isDoc && w.doc != nil {
 		w.doc.mu.Lock()
 		hit, text := w.doc.key == key, w.doc.text
@@ -301,7 +357,7 @@ func (w *Workspace) loadText(ctx context.Context, p string) (string, error) {
 			return text, nil
 		}
 	}
-	b, err := w.root.ReadFile(p)
+	b, err := root.ReadFile(p)
 	if err != nil {
 		return "", err
 	}
@@ -348,7 +404,7 @@ func (w *Workspace) Text(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
-	text, err := w.loadText(ctx, p)
+	text, err := w.loadText(ctx, w.root, p)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
@@ -672,4 +728,13 @@ func missHint(p, text, old string) string {
 		}
 	}
 	return fmt.Sprintf("@read %s and copy them exactly", p)
+}
+
+// existsIn reports whether p exists in root.
+func existsIn(root *os.Root, p string) bool {
+	if root == nil {
+		return false
+	}
+	_, err := root.Stat(p)
+	return err == nil
 }

@@ -512,6 +512,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	}
 	defer work.Close()
 	work.ReadOnly = rec.ReadOnly
+	work.RO = rec.RO
 	work.Undo = j.Checkpoints(rec.ID)
 	if !rec.NoRun {
 		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command}

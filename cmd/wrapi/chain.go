@@ -528,6 +528,7 @@ func (x *cli) chainStart(ctx context.Context, j *chain.Journal, rec chain.Record
 			return "", err
 		}
 		defer r.Work.Close()
+		r.Work.RO = rec.RO
 		r.Functions = functionLibrary(rec.Dir)
 		box := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Timeout: 5 * time.Minute}
 		if err := box.Check(ctx); err != nil {
