@@ -244,7 +244,7 @@ func memoryHelp(w io.Writer) {
 	table(w, nil, rows)
 	fmt.Fprintf(w, "\n%s\n", paint(cAccB, "A search"))
 	fmt.Fprintf(w, "%s\n", paint(cAcc, "key words")+"  BM25 over title, tags and text; always on")
-	fmt.Fprintf(w, "%s\n", paint(cAcc, "meaning")+"    vectors of a local embedding model (Ollama, found by itself) or WRAPI_EMBED_URL; joined by reciprocal rank fusion;\n           a model that does not answer in 5 seconds is left out, and the search says so")
+	fmt.Fprintf(w, "%s\n", paint(cAcc, "meaning")+"    vectors of a local embedding model (Ollama, found by itself) or WRAPI_EMBED_URL; joined by reciprocal rank fusion;\n           a model that does not answer in 10 seconds is left out, and the search says so")
 	fmt.Fprintf(w, "%s\n", paint(cAcc, "SQL")+"        index.db through the sqlite3 command, kept up to date with the notes")
 	fmt.Fprintf(w, "\n%s\n", paint(cDim, "SCORE ranks the results of one search (the best is 1.00); FOUND BY says which way found the note.\nThe notes are Markdown files in the store (-dir, WRAPI_MEMORY_DIR, ~/.local/share/wrapi/memory): the files are the truth."))
 }

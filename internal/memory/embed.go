@@ -37,9 +37,13 @@ type EmbedOptions struct {
 const OllamaAddress = "http://127.0.0.1:11434"
 
 // queryTimeout is how long a search waits for the vector of its query. An
-// Ollama busy with another model queues the call for minutes; key words
-// answer at once. It leaves time to load a small embedding model.
-const queryTimeout = 5 * time.Second
+// Ollama busy with another model queues the call until that one is done, which
+// can take minutes; key words answer at once. It leaves time to load a small
+// embedding model: qwen3-embedding:0.6b took 4.9 to 5.4 s from a hard disk,
+// with a 17 GB model to evict or without, and 1.2 to 1.7 s from the page cache
+// (Ollama 0.40.21, 2026-12-28). Ollama drops a load whose client has gone: a
+// limit just short of the load wastes it, and the next search loads again.
+const queryTimeout = 10 * time.Second
 
 // embedBatch is how many texts go in one call.
 const embedBatch = 16
