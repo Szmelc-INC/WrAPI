@@ -125,8 +125,6 @@ func (w *Workspace) check(ctx context.Context, limit time.Duration) (string, err
 // edits tells the actions that change files, after which a check is due.
 var edits = map[string]bool{"write": true, "edit": true, "patch": true, "undo": true}
 
-var digits = regexp.MustCompile(`\d+`)
-
 // checkEdits runs the project's check by itself after edits that nothing
 // checked yet. ok is false when there is nothing to say.
 func (a *Agent) checkEdits(ctx context.Context, step int) (head, text string, ok bool) {
@@ -137,9 +135,11 @@ func (a *Agent) checkEdits(ctx context.Context, step int) (head, text string, ok
 	a.unchecked = false
 	a.event(Event{Type: "action", Step: step, Action: &Action{Tool: "test", Arg: "(automatic)"}})
 	text, err := w.check(ctx, autoCheck)
+	if ctx.Err() != nil {
+		return "", "", false // the run ends; this is no result
+	}
 	head = "@test (it runs by itself after changes)"
 	if err == nil {
-		a.lastFailure = ""
 		a.event(Event{Type: "result", Step: step, OK: true, Text: text})
 		return head + " OK", firstLine(text), true
 	}
@@ -152,15 +152,9 @@ func (a *Agent) checkEdits(ctx context.Context, step int) (head, text string, ok
 	case failed.sandboxed() != "":
 		a.checkOff = true
 		text += "\nThis may say nothing about your changes: " + failed.sandboxed() + ". It will not run by itself again; check your work with @run."
-	default:
-		// The same failure again, but for times and line numbers, is no news.
-		same := digits.ReplaceAllString(failed.out, "0")
-		if same == a.lastFailure {
-			text = fmt.Sprintf("FAILED: exit code %d of `%s`, with the same output as last time", failed.code, failed.command)
-		} else if a.lastFailure == "" {
-			text += "\nIf this failed before your changes too and is not part of the task, leave it."
-		}
-		a.lastFailure = same
+	case !a.failedOnce:
+		a.failedOnce = true
+		text += "\nIf this failed before your changes too and is not part of the task, leave it."
 	}
 	a.event(Event{Type: "result", Step: step, Text: text})
 	return head + " FAILED", text, true

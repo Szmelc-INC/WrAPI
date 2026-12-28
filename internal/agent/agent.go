@@ -156,10 +156,9 @@ type Agent struct {
 	size  int // characters of the current conversation
 	page  int // units a @read shows at most
 	// unchecked: files changed since the last check or command; checkOff:
-	// the check does not work here; lastFailure: its output, without numbers.
-	unchecked, checkOff bool
-	lastFailure         string
-	evMu                sync.Mutex
+	// the check does not work here; failedOnce: it failed in this run.
+	unchecked, checkOff, failedOnce bool
+	evMu                            sync.Mutex
 }
 
 var (

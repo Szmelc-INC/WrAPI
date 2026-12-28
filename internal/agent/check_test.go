@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -44,9 +45,9 @@ func TestCheckAfterEdits(t *testing.T) {
 		return m.prompts
 	}
 	const auto = "@test (it runs by itself after changes)"
-	const good = "grep -q good f || { echo f:$(date +%N) is bad; exit 1; }\n"
-	p := run(good, false, reply("@write f\nbad"), reply("@list"), reply("@write f\nworse"), reply("@write f\ngood"), reply("@test"))
-	for i, want := range []string{"@test - run the project's check: sh .wrapi/check.sh; it also", auto + " FAILED", "", "same output as last time", auto + " OK", "RESULT @test OK\n`sh .wrapi/check.sh` passed"} {
+	const good = "grep -q good f || { echo got $(cat f), is bad; exit 1; }\n"
+	p := run(good, false, reply("@write f\nbad"), reply("@list"), reply("@write f\n7"), reply("@write f\ngood"), reply("@test"))
+	for i, want := range []string{"@test - run the project's check: sh .wrapi/check.sh; it also", auto + " FAILED", "", "got 7, is bad", auto + " OK", "RESULT @test OK\n`sh .wrapi/check.sh` passed"} {
 		if want == "" {
 			if strings.Contains(p[i], auto) {
 				t.Errorf("a check without a change: %q", p[i])
@@ -57,6 +58,22 @@ func TestCheckAfterEdits(t *testing.T) {
 	}
 	if !strings.Contains(p[1], "is bad") {
 		t.Errorf("%q", p[1])
+	}
+	// A run that ends during the check does not take that for a failure.
+	ctx, cancel := context.WithCancel(context.Background())
+	w := workspace(t)
+	w.Sandbox = s
+	put(t, w, map[string]string{".wrapi/check.sh": "sleep 5\n"})
+	var last State
+	a := &Agent{Model: &flaky{replies: []any{reply("@write f\n1") + "\n" + reply("@read nope"), reply("@done\nok")}}, Work: w, MaxPrompt: 8000,
+		Save: func(st State) error { last = st; return nil },
+		OnEvent: func(e Event) {
+			if e.Action != nil && e.Action.Tool == "test" {
+				time.AfterFunc(200*time.Millisecond, cancel)
+			}
+		}}
+	if _, err := a.Run(ctx, "x"); !errors.Is(err, context.Canceled) || strings.Contains(last.Pending, "@test") {
+		t.Errorf("%v %q", err, last.Pending)
 	}
 	// The reply checked its work already.
 	p = run(good, false, reply("@write f\nbad")+"\n"+reply("@run\ntrue"))
