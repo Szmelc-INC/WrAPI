@@ -204,3 +204,83 @@ func TestStatsStream(t *testing.T) {
 		t.Fatalf("split %q %q", text, stats)
 	}
 }
+
+// Deleting a conversation ends the request that waits for its answer and the
+// one queued behind it, long before their deadline.
+func TestDeleteEndsWaitingRequests(t *testing.T) {
+	asked, hang := make(chan struct{}, 2), make(chan struct{})
+	js := newJimmyServer(t, func(int, map[string]any) (int, string) {
+		asked <- struct{}{}
+		<-hang
+		return 200, "late"
+	})
+	defer close(hang)
+	e := newTestEngine(t)
+	s := jimmySession(t, e, "s", js.URL)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := e.Ask(context.Background(), s, Fresh, "hi", time.Minute, nil)
+			errs <- err
+		}()
+	}
+	<-asked
+	if err := e.DeleteSession("s"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case err := <-errs:
+			if !errors.Is(err, ErrNotFound) {
+				t.Errorf("got %v, want ErrNotFound", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a request outlived its conversation")
+		}
+	}
+}
+
+// A retired conversation leaves the table, but the request that already runs
+// on it gets its answer.
+func TestRetireLetsTheRunningRequestFinish(t *testing.T) {
+	asked, hang := make(chan struct{}, 1), make(chan struct{})
+	js := newJimmyServer(t, func(int, map[string]any) (int, string) {
+		asked <- struct{}{}
+		<-hang
+		return 200, "late"
+	})
+	e := newTestEngine(t)
+	s := jimmySession(t, e, "s", js.URL)
+	answered := make(chan error, 1)
+	go func() {
+		a, err := e.Ask(context.Background(), s, Fresh, "hi", time.Minute, nil)
+		if err == nil && a.Answer != "late" {
+			err = errors.New(a.Answer)
+		}
+		answered <- err
+	}()
+	<-asked
+	retired := make(chan error, 1)
+	go func() { retired <- e.RetireSession("s") }()
+	for {
+		if _, err := e.Find("s"); err != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case err := <-answered:
+		t.Errorf("the running request ended early: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		close(hang)
+		if err := <-answered; err != nil {
+			t.Errorf("the running request: %v", err)
+		}
+	}
+	if err := <-retired; err != nil {
+		t.Error(err)
+	}
+	if _, err := e.Ask(context.Background(), s, Fresh, "x", time.Second, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a retired conversation took a prompt: %v", err)
+	}
+}

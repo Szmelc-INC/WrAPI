@@ -384,7 +384,7 @@ func testChatSite(t *testing.T, mode string) {
 		t.Run("delete", func(t *testing.T) {
 			t.Parallel()
 			// Deleting a conversation while it waits for its answer closes its tab
-			// for good, for the waiting request and for one queued behind it.
+			// for good and ends the waiting request and one queued behind it.
 			doomed, err := e.Session("doomed", "guest")
 			if err != nil {
 				t.Fatal(err)
@@ -394,14 +394,20 @@ func testChatSite(t *testing.T, mode string) {
 				waiting.Add(1)
 				go func() {
 					defer waiting.Done()
-					_, _ = e.Ask(context.Background(), doomed, Fresh, "slow", 12*time.Second, nil)
+					if _, err := e.Ask(context.Background(), doomed, Fresh, "slow", time.Minute, nil); !errors.Is(err, ErrNotFound) {
+						t.Errorf("a request of a deleted conversation: %v, want ErrNotFound", err)
+					}
 				}()
 			}
 			time.Sleep(500 * time.Millisecond)
+			deleted := time.Now()
 			if err := e.DeleteSession("doomed"); err != nil {
 				t.Fatal(err)
 			}
 			waiting.Wait()
+			if d := time.Since(deleted); d > 8*time.Second {
+				t.Errorf("the requests of a deleted conversation ended after %s", d)
+			}
 			if _, err := e.Ask(context.Background(), doomed, Fresh, "x", 12*time.Second, nil); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("a deleted conversation took a prompt: %v", err)
 			}

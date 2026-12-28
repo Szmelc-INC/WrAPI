@@ -253,7 +253,7 @@ func (s *Server) keepRouted(id string, sess *routerSession, driver string, msgs 
 		return
 	}
 	if old, err := s.eng.Find(id); err == nil && old.Turns() == 0 {
-		_ = s.eng.DeleteSession(old.ID) // gone already is fine
+		_ = s.eng.RetireSession(old.ID) // gone already is fine
 		s.setPending(old.ID, false)
 	}
 }

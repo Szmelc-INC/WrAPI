@@ -101,8 +101,8 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 		return nil, err
 	}
 	defer s.tab.unlock()
-	if s.tab.gone {
-		return nil, fmt.Errorf("session %q: %w", s.ID, ErrNotFound)
+	if s.gone.Err() != nil {
+		return nil, s.deletedErr()
 	}
 	size := units(prompt)
 	if limit := spec.Followup.MaxChars; limit > 0 && size > limit {
