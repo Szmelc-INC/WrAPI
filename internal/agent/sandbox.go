@@ -3,6 +3,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +27,9 @@ type Sandbox struct {
 	// for example in a container that has the directory mounted. What they may
 	// see and change is up to the runner; Net and RO do not apply.
 	Runner []string
+	// NoCache turns off the cache directory: without it every command starts
+	// with an empty home, so Go, npm and pip download and build from scratch.
+	NoCache bool
 
 	bin string
 }
@@ -58,7 +63,7 @@ func (s *Sandbox) Check(ctx context.Context) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	out, code, err := s.run(ctx, dir, false, nil, "true")
+	out, code, err := s.exec(ctx, dir, false, nil, job{argv: []string{"/bin/sh", "-c", "true"}, noCache: true})
 	if err == nil && code != 0 {
 		err = errors.New(strings.TrimSpace(out))
 	}
@@ -68,8 +73,45 @@ func (s *Sandbox) Check(ctx context.Context) error {
 	return nil
 }
 
-func (s *Sandbox) args(dir string, readOnly, net bool, mask []string) []string {
-	const home = "/tmp/home"
+// sandboxHome is the home directory inside the sandbox, an empty tmpfs.
+const sandboxHome = "/tmp/home"
+
+// cacheEnv points build tools at the cache directory inside the sandbox.
+// GOFLAGS=-modcacherw keeps the module cache removable from outside.
+var cacheEnv = [][2]string{
+	{"XDG_CACHE_HOME", sandboxHome + "/.cache"},
+	{"GOCACHE", sandboxHome + "/.cache/go-build"},
+	{"GOMODCACHE", sandboxHome + "/.cache/go-mod"},
+	{"GOFLAGS", "-modcacherw"},
+	{"npm_config_cache", sandboxHome + "/.cache/npm"},
+	{"PIP_CACHE_DIR", sandboxHome + "/.cache/pip"},
+	{"CARGO_HOME", sandboxHome + "/.cache/cargo"},
+}
+
+// CacheDir is the cache directory of the commands run in dir: one per
+// directory, so that what one workspace's commands leave there reaches no
+// other workspace, and it lasts from one command, and one run, to the next.
+// It lives outside the directory and is not part of the work.
+func CacheDir(dir string) (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(abs))
+	name := filepath.Base(abs) + "-" + hex.EncodeToString(sum[:6])
+	p := filepath.Join(base, "wrapi", "sandbox", name)
+	if err := os.MkdirAll(p, 0o700); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+func (s *Sandbox) args(dir string, readOnly, net bool, mask []string, cache string) []string {
+	const home = sandboxHome
 	a := []string{
 		"--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
 		"--setenv", "PATH", strings.Join(append(s.binDirs(), "/usr/local/bin", "/usr/bin", "/bin", "/run/current-system/sw/bin"), ":"),
@@ -77,6 +119,12 @@ func (s *Sandbox) args(dir string, readOnly, net bool, mask []string) []string {
 		"--setenv", "NO_COLOR", "1", "--setenv", "CI", "1", "--setenv", "PAGER", "cat",
 		"--ro-bind", "/usr", "/usr",
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", home,
+	}
+	if cache != "" {
+		a = append(a, "--bind", cache, home+"/.cache")
+		for _, kv := range cacheEnv {
+			a = append(a, "--setenv", kv[0], kv[1])
+		}
 	}
 	if net {
 		a = append(a, "--share-net")
@@ -138,6 +186,7 @@ type job struct {
 	binds   [][2]string // read-only: host path, path inside
 	net     bool
 	timeout time.Duration // 0: the sandbox's own
+	noCache bool          // no cache directory, as for a throwaway directory
 }
 
 // exec runs a program and returns its combined output.
@@ -158,7 +207,14 @@ func (s *Sandbox) exec(ctx context.Context, dir string, readOnly bool, mask []st
 		}
 		bin, a = s.Runner[0], slices.Clone(s.Runner[1:])
 	} else {
-		a = s.args(dir, readOnly, j.net && s.Net, mask)
+		cache := ""
+		if !s.NoCache && !j.noCache && dir != "" {
+			var err error
+			if cache, err = CacheDir(dir); err != nil {
+				return "", 0, fmt.Errorf("cache directory: %w", err)
+			}
+		}
+		a = s.args(dir, readOnly, j.net && s.Net, mask, cache)
 	}
 	for _, b := range j.binds {
 		a = append(a, "--ro-bind", b[0], b[1])

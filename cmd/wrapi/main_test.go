@@ -15,7 +15,16 @@ func TestMain(m *testing.M) {
 	os.Setenv("WRAPI_EMBED_URL", "http://127.0.0.1:1")
 	os.Unsetenv("WRAPI_EMBED_MODEL")
 	os.Unsetenv("WRAPI_EMBED_KEY")
-	os.Exit(m.Run())
+	// Sandboxed commands keep a cache per workspace; keep the tests' own out
+	// of this machine's cache.
+	cache, err := os.MkdirTemp("", "wrapi-test-cache")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CACHE_HOME", cache)
+	code := m.Run()
+	os.RemoveAll(cache)
+	os.Exit(code)
 }
 
 func TestNoEmbedderInTests(t *testing.T) {

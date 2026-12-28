@@ -221,7 +221,10 @@ text it reads, so:
   `@list` and `@read` also take absolute paths in a `-ro DIR`, read-only;
 - commands run in bubblewrap: no network, no home directory, no environment
   variables, only the directory is writable (`.git` read-only), with a time
-  limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off;
+  limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off. The home
+  is empty on every command except `~/.cache`, kept per directory in
+  `~/.cache/wrapi/sandbox/NAME-HASH` (Go, npm, pip and cargo caches point
+  there), so builds and checks start warm; delete it to start cold;
 - `-runner "PROG ARGS"` hands every command to a program of yours instead, as
   `PROG ARGS -- argv…` (stdin, combined output and exit code pass through): for
   directories you do not trust, e.g. a container that has the directory mounted.
