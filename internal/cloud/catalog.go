@@ -29,16 +29,16 @@ type Provider struct {
 	Limits string `json:"limits"`
 	Caveat string `json:"caveat,omitempty"`
 	URL    string `json:"url"`
-	// Backend names what WRAPI can do with it ("tunnel"); empty means the
+	// Backend names what WRAPI can do with it ("tunnel", "media"); empty means the
 	// entry is information only.
 	Backend string `json:"backend,omitempty"`
 }
 
 var (
-	Categories = []string{"tunnel", "static", "compute", "vps", "database", "storage", "ai", "automation"}
+	Categories = []string{"tunnel", "static", "compute", "vps", "database", "storage", "ai", "image", "video", "music", "speech", "automation"}
 	Accounts   = []string{"none", "account", "card"}
 	Statuses   = []string{"active", "trial", "sunset", "gone"}
-	Backends   = []string{"tunnel"}
+	Backends   = []string{"tunnel", "media"}
 )
 
 //go:embed providers.json

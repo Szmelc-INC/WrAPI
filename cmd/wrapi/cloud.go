@@ -112,7 +112,7 @@ func (x *cli) cloudProviders(f cloud.Filter) error {
 		rows = append(rows, []string{id, p.Category, accountCell(p.Account), statusCell(p.Status), clip(p.Limits, 70)})
 	}
 	table(os.Stdout, []string{"ID", "CATEGORY", "ACCOUNT", "STATUS", "FREE LIMITS"}, rows)
-	fmt.Println(paint(cDim, fmt.Sprintf("%d offers; [tunnel] = usable through `wrapi cloud tunnel`; `wrapi cloud show ID` for details", len(sel))))
+	fmt.Println(paint(cDim, fmt.Sprintf("%d offers; [tunnel], [media] = usable through `wrapi cloud tunnel`, `wrapi media`; `wrapi cloud show ID` for details", len(sel))))
 	return nil
 }
 
@@ -170,7 +170,11 @@ func (x *cli) cloudShow(id string) error {
 	}
 	rows = append(rows, []string{paint(cDim, "url"), paint(cURL, p.URL)})
 	if p.Backend != "" {
-		rows = append(rows, []string{paint(cDim, "wrapi"), "wrapi cloud " + p.Backend + " -via " + p.ID + " PORT"})
+		how := "wrapi cloud tunnel -via " + p.ID + " PORT"
+		if p.Backend == "media" {
+			how = "wrapi media " + p.Category + " PROMPT (see `wrapi media providers`)"
+		}
+		rows = append(rows, []string{paint(cDim, "wrapi"), how})
 	}
 	table(os.Stdout, nil, rows)
 	return nil
