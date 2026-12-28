@@ -10,6 +10,7 @@ package agent
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,13 +24,15 @@ type Action struct {
 var (
 	fenceLine  = regexp.MustCompile("^([ \\t]*)(`{3,}|~{3,})[ \\t]*([\\w+#.-]*)[ \\t]*$")
 	innerFence = regexp.MustCompile(`(?m)^([ \t>]*)@@@([\w+#.-]*[ \t]*)$`)
+	// In a diff the stand-in follows the sign of the line.
+	diffFence  = regexp.MustCompile(`(?m)^([ \t>+-]*)@@@([\w+#.-]*[ \t]*)$`)
 	actionLine = regexp.MustCompile(`^@([a-z]+)(?:[ \t]+(.*?))?[ \t]*$`)
 )
 
 // tools maps each tool to whether it takes a body.
 var tools = map[string]bool{
 	"list": false, "read": false, "search": false,
-	"write": true, "edit": true, "run": true, "done": true,
+	"write": true, "edit": true, "patch": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 	"fn": true,
 }
@@ -72,7 +75,12 @@ func parse(reply string) (actions []Action, cut bool) {
 	}
 	// An empty body next to loose text: the site ended the block too early.
 	for _, a := range actions {
-		if (a.Tool == "write" || a.Tool == "edit") && a.Body == "" && strings.TrimSpace(strings.Join(outside, "")) != "" {
+		loose := strings.TrimSpace(strings.Join(outside, "")) != ""
+		if (a.Tool == "write" || a.Tool == "edit" || a.Tool == "patch") && a.Body == "" && loose {
+			cut = true
+		}
+		// A fence among the context lines ends a patch in the middle.
+		if a.Tool == "patch" && (fence != "" || slices.ContainsFunc(outside, diffLine)) && patchCut(a.Body) {
 			cut = true
 		}
 	}
@@ -86,6 +94,11 @@ func parse(reply string) (actions []Action, cut bool) {
 		}
 	}
 	return actions, cut
+}
+
+// diffLine reports whether loose text looks like a line of a diff.
+func diffLine(l string) bool {
+	return strings.TrimSpace(l) != "" && strings.ContainsRune(" +-@", rune(l[0]))
 }
 
 var lineRange = regexp.MustCompile(`^\d+-\d*$`)
@@ -106,7 +119,11 @@ func parseAction(block []string) (Action, bool) {
 	}
 	a := Action{Tool: m[1], Arg: strings.Trim(m[2], "\"'`")}
 	if tools[a.Tool] {
-		a.Body = innerFence.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
+		inner := innerFence
+		if a.Tool == "patch" {
+			inner = diffFence
+		}
+		a.Body = inner.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
 		switch {
 		case a.Body == "" && inline[a.Tool]:
 			a.Body, a.Arg = m[2], ""
@@ -189,6 +206,7 @@ You work on a directory through a script. You see and change it only through act
 	if !a.Work.ReadOnly {
 		b.WriteString(`@write PATH - body: the complete new content of the file
 @edit PATH - body: a line <<<<, the exact old lines, a line ====, the new lines, a line >>>> (repeatable)
+@patch - body: a unified diff (--- a/PATH, +++ b/PATH, @@ hunks) of one or more files; needs unchanged lines around each change
 `)
 	}
 	if a.Work.Sandbox != nil {

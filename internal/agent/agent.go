@@ -191,7 +191,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @patch, @run, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -584,6 +584,10 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 		return a.delegate(ctx, act.Arg, act.Body)
 	case "read":
 		return a.read(ctx, act.Arg)
+	case "patch":
+		text, paths, err := a.Work.Patch(act.Arg, act.Body)
+		a.touch(paths...)
+		return text, err
 	case "digest":
 		return a.digest(ctx, act.Arg, act.Body)
 	case "fn":
