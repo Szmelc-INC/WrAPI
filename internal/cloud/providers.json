@@ -146,7 +146,7 @@
    "runs": "hosted model playground and API", "limits": "retired July 30 2026", "url": "https://github.com/marketplace/models"},
 
   {"id": "pollinations", "label": "Pollinations", "category": "image", "account": "none", "status": "active", "backend": "media",
-   "runs": "images over a plain URL, no key", "limits": "no published quota; one model (sana), watermarked", "caveat": "the newer gen.pollinations.ai API (video, audio, more models) needs a key", "url": "https://pollinations.ai"},
+   "runs": "images over a plain URL, no key", "limits": "1 image every 45 s per network; one model (sana), watermarked", "caveat": "the newer gen.pollinations.ai API (video, audio, more models) needs a key", "url": "https://pollinations.ai"},
   {"id": "ai-horde", "label": "AI Horde", "category": "image", "account": "none", "status": "active", "backend": "media",
    "runs": "images on volunteers' GPUs", "limits": "no quota; anonymous jobs go last (about 40 min on 2026-12-28)", "url": "https://aihorde.net"},
   {"id": "krea", "label": "Krea", "category": "image", "account": "account", "status": "active",

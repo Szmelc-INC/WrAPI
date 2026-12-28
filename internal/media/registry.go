@@ -26,7 +26,7 @@ func Providers() []Provider {
 		},
 		{
 			ID: "pollinations", Label: "Pollinations", Kinds: []Kind{Image},
-			Limits: "no key, no published quota", Note: "one model (sana), with a watermark",
+			Limits: "no key, 1 image every 45 s per network", Note: "one model (sana), with a watermark",
 			make: pollinations("https://image.pollinations.ai", 10*time.Second),
 		},
 		{

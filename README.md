@@ -1177,7 +1177,7 @@ wrapi media providers                  # who makes what, limits, which keys are 
 |----------|-------|-------|------------|-----------------|
 | `gemini` | speech | `GEMINI_API_KEY` | free tier, speech models only | yes, 3 s |
 | `cloudflare` | image, speech | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY` | 10,000 neurons/day over all models | yes, 1024x1024 pictures only |
-| `pollinations` | image | - | none published; watermark | yes, 1 to 3 s |
+| `pollinations` | image | - | 1 image every 45 s per network; watermark | yes, 1 to 3 s |
 | `hf-edge-tts` | speech | - | none published | yes, 11 s |
 | `hf-musicgen` | music | - | none published | yes, 145 s (CPU) |
 | `hf-flux`, `hf-ltx`, `hf-qwen-tts` | image, video, speech | - | ZeroGPU, anonymous: 2 GPU min/day and a few runs, shared | the Spaces answered the same calls by hand; anonymous runs ended after 3 |
