@@ -41,6 +41,11 @@ const (
 	maxFile    = 2 << 20
 	maxEntries = 200
 	maxHits    = 100
+	// A hit on a line longer than maxHitLine bytes shows the text around
+	// its matches: hitBefore bytes before each and hitAfter after it.
+	maxHitLine = 300
+	hitBefore  = 80
+	hitAfter   = 120
 )
 
 // skipDirs are left out of listings below the top and of searches.
@@ -416,11 +421,8 @@ func (w *Workspace) search(ctx context.Context, pattern string) (string, error) 
 			return nil
 		}
 		for i, line := range strings.Split(text, "\n") {
-			if re.MatchString(line) {
-				if len(line) > 200 {
-					line = strings.ToValidUTF8(line[:200], "") + "…"
-				}
-				if hits = append(hits, fmt.Sprintf("%s:%d: %s", p, i+1, line)); len(hits) == maxHits {
+			if at := re.FindAllStringIndex(line, maxHits); at != nil {
+				if hits = append(hits, fmt.Sprintf("%s:%d: %s", p, i+1, excerpt(line, at))); len(hits) == maxHits {
 					hits = append(hits, "[… more matches left out]")
 					return nil
 				}
@@ -435,6 +437,34 @@ func (w *Workspace) search(ctx context.Context, pattern string) (string, error) 
 		return "no matches", nil
 	}
 	return strings.Join(hits, "\n"), nil
+}
+
+// excerpt shortens a long line to the text around its matches (byte ranges
+// in order): a cut from the start would hide them, and each hidden match
+// costs a @read of its own.
+func excerpt(line string, matches [][]int) string {
+	if len(line) <= maxHitLine {
+		return line
+	}
+	var b strings.Builder
+	end, left := 0, maxHitLine
+	for _, m := range matches {
+		from := max(m[0]-hitBefore, end)
+		to := min(max(m[1]+hitAfter, from), len(line), from+left)
+		if to <= from {
+			continue // shown with the match before it, or no room left
+		}
+		if from > end {
+			b.WriteString("…")
+		}
+		b.WriteString(strings.ToValidUTF8(line[from:to], ""))
+		left -= to - from
+		end = to
+	}
+	if end < len(line) {
+		b.WriteString("…")
+	}
+	return b.String()
 }
 
 // store replaces a file's content, keeping its permissions.

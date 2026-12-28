@@ -179,7 +179,7 @@ model does not follow the protocol.
 
 | Action | |
 |--------|-|
-| `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used |
+| `@list` `@read` `@search` | look around (line ranges, regular expressions); `@read` shows a page at a time and says where the next one begins; PDFs and documents are read as text; ranges copied with placeholder words (`FROM-1-40`, `lines 1-40`, `L1-40`, `1..40`) are accepted, a pattern sent in the body of `@search` is used; a hit on a long line shows the text around its matches |
 | `@map [PATH]` | the files below a path with their top-level symbols and line numbers (Go, JS/TS, Python, Rust, C/C++, shell); shortened to fit, symbols first. The first message carries the map of a directory with code |
 | `@write` `@edit` | replace a file, or exact lines of it; a missed edit says where the lines really are (same lines apart from whitespace, or where its first line is) |
 | `@patch` | a unified diff of one or more files, all of it or nothing; a hunk goes where its old lines are (wrong line numbers and counts do not matter), an error names the hunk that does not fit; it creates files but does not delete or rename them |

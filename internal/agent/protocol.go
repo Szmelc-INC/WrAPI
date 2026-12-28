@@ -248,7 +248,7 @@ You work on a directory through a script. You see and change it only through act
 	} else {
 		b.WriteString("```text\n@edit src/main.py\n<<<<\nx = 1\n====\nx = 2\n>>>>\n```\n")
 	}
-	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks. Begin a long task with @plan and keep it current: the chat may be renewed, plan and notes are carried over.\n")
+	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Every reply costs time: send all independent actions together, e.g. one @read block for each of several files or ranges. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks. Begin a long task with @plan and keep it current: the chat may be renewed, plan and notes are carried over.\n")
 	if listing != "" {
 		b.WriteString("The directory now:\n" + listing + "\n")
 	}
