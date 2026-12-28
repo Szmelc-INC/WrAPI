@@ -165,14 +165,14 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 	return mcp.Tool{
 		Name: "wrapi_batch",
 		Description: "Fan out many independent, self-contained prompts to web AIs at once and collect every answer. " +
-			"Each prompt runs in a fresh conversation; \"auto\", the default, sends each to the site that is best for it at the moment; with a list, parallel prompts start on different sites and fail over to the others. " +
+			"Each prompt runs in a fresh conversation; \"auto\", the default, sends each to the site that is best for it at the moment; with a list, parallel prompts start on different sites and fail over to the others; \"each\" (or \"each:a,b\") gives the answers of all sites to every prompt, \"race\" the fastest valid one. " +
 			"Use it for bulk work: one prompt per file, item, function or question. With save_dir the answers go to files and only a short index comes back.",
 		Schema: schema(nil, map[string]any{
 			"prompts":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the prompts, each self-contained"},
 			"template":  prop("string", "instead of prompts: one prompt with {{item}} (and optionally {{n}}, its number), sent once per item"),
 			"items":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "values for {{item}} of the template"},
 			"driver":    driverProp,
-			"parallel":  prop("integer", fmt.Sprintf("prompts in flight at once, 1-%d (default %d)", batchParallelN, batchParallel)),
+			"parallel":  prop("integer", fmt.Sprintf("prompts in flight at once, 1-%d (default %d; 1 with each and race, which ask several sites per prompt)", batchParallelN, batchParallel)),
 			"timeout_s": prop("integer", "time limit of each answer in seconds"),
 			"save_dir":  prop("string", "directory (inside the project) to write each answer to as 001.md, 002.md, …; the reply is then an index with previews"),
 			"overwrite": prop("boolean", "replace files that exist in save_dir"),
@@ -187,17 +187,27 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 			if err != nil {
 				return "", err
 			}
-			all, err := x.api().Drivers(ctx)
-			if err != nil {
-				return "", err
+			mode, spec := driver.Route(orDefault(a.Driver, drv))
+			var ids []string
+			if mode != "" {
+				ids, err = x.routeSites(ctx, mode, spec)
+			} else {
+				var all []client.Driver
+				if all, err = x.api().Drivers(ctx); err != nil {
+					return "", err
+				}
+				spec = client.Fallback(all, spec, "")
+				ids, err = client.Sites(all, spec)
 			}
-			spec := client.Fallback(all, orDefault(a.Driver, drv), "")
-			ids, err := client.Sites(all, spec)
 			if err != nil {
 				return "", err
 			}
 			n := a.Parallel
-			if n <= 0 {
+			switch {
+			case n > 0:
+			case mode != "":
+				n = 1 // more would put several prompts on one site at once
+			default:
 				n = batchParallel
 			}
 			n = min(n, batchParallelN, len(jobs))
@@ -221,13 +231,16 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 						return
 					}
 					defer func() { <-sem }()
-					var out apiAnswer
-					err := x.api().Call(ctx, "POST", "/v1/ask", map[string]any{
-						"prompt": p, "driver": spread(spec, ids, i), "timeout_s": a.TimeoutS, "ephemeral": true, "system": a.System, "role": a.Role,
-					}, &out)
-					text := out.Answer
-					if err == nil && out.Partial {
-						text += "\n\n[cut short by the time limit]"
+					body := map[string]any{"prompt": p, "timeout_s": a.TimeoutS, "ephemeral": true, "system": a.System, "role": a.Role}
+					var text, from string
+					var err error
+					if mode != "" {
+						text, from, err = x.fanText(ctx, mode, ids, body, false)
+					} else {
+						body["driver"] = spread(spec, ids, i)
+						var out apiAnswer
+						err = x.api().Call(ctx, "POST", "/v1/ask", body, &out)
+						text, from = answerText(out, false), out.Driver
 					}
 					if err == nil && strings.TrimSpace(text) == "" {
 						err = errors.New("empty answer")
@@ -238,7 +251,7 @@ func (x *cli) mcpBatchTool(drv, root string, driverProp, systemProp, roleProp ma
 					if err == nil && a.SaveDir != "" {
 						receipt, err = saveAnswer(root, filepath.Join(a.SaveDir, fmt.Sprintf("%03d.md", i+1)), text, a.Overwrite)
 					}
-					results[i] = result{text, out.Driver, receipt, err}
+					results[i] = result{text, from, receipt, err}
 					mu.Lock()
 					finished++
 					c.Progress(fmt.Sprintf("%d/%d answered", finished, len(jobs)))

@@ -56,7 +56,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | Command            | Description |
 |--------------------|-------------|
 | `wrapi say "…"`    | ask in the **current conversation** (`-driver X` keeps one running conversation per site; `-` reads stdin) |
-| `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs) |
+| `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs; `-driver each` or `race` asks [several sites at once](#several-sites-at-once-each-and-race)) |
 | `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`, `-f FILE`) |
 | `wrapi tts "…" [-o FILE] [-driver ID]` | read text aloud with a site's read-aloud button and save the audio (mp3 by default; the format follows `-o`'s extension or `-format`), see [Read aloud](docs/read-aloud.md) |
 | `wrapi speak "…"` (or stdin) | speak text out loud: `tts`, then play it with pw-play, paplay, mpv or ffplay (`-max-chars N`, `-player`, `-o FILE`); `hooks/read-aloud.sh` is an opt-in Claude Code Stop hook built on it, see [Read aloud](docs/read-aloud.md) |
@@ -870,6 +870,29 @@ An agent run, a chain step or a batch without a driver uses `auto` (agents
 `auto:code`) and then the rest of the pool. `say` and `ask` without a driver
 keep the default site.
 
+### Several sites at once: `each` and `race`
+
+```sh
+wrapi ask -driver each "…"                  # every site of the pool, each answer under ### SITE
+wrapi ask -driver race:chatgpt,mercury "…"  # the first valid answer; the others are stopped
+wrapi agent -read-only -driver each:chatgpt,mercury "Review the error handling"
+```
+
+`each` and `race` alone mean the pool, `each:a,b` and `race:a,b` these sites
+(not `auto`, which picks one at a time). Every site is asked once, on its own;
+sites that cool down are left out while others are free.
+Sites that fail are noted on stderr; the command fails only when all do. In a
+race an empty answer or one cut off by the timeout does not win. With `-json`,
+`each` prints a list of answers, with `error` for those that failed.
+
+They work in `wrapi ask` (with `-f` too), `wrapi_ask`, `wrapi_batch` (one
+prompt at a time unless `parallel` says otherwise) and the `ask` steps of
+[chains](#chains). `say` and `-session` refuse them: a conversation is with one
+site. `wrapi agent` takes them only with `-read-only` (`wrapi_agent`: without
+`-write`), since several agents would overwrite each other's changes. Each site
+gets a run of its own (`wrapi agent ps`; `-notify` runs for each), and `start`
+takes `each` but not `race`.
+
 | Site | Quality | Long prompts | Daily cap | Good at | Weak at |
 |------|---------|--------------|-----------|---------|---------|
 | `chatgpt` | 89 | 87 | 50 | code, reasoning, long | |
@@ -1601,7 +1624,7 @@ Looked at and left out:
 Selecting a driver: `-driver my-ai` on `say/ask/chat/pipe/new`, `"driver"` in
 native API requests, `"model": "wrapi/my-ai"` in `/v1/chat/completions`, the
 `driver` setting for the default. A list, `pool`, `auto` and `auto:TAG` work in
-place of one id. `wrapi drivers` lists what is installed.
+place of one id; `ask` also takes [`each` and `race`](#several-sites-at-once-each-and-race). `wrapi drivers` lists what is installed.
 
 ## Window modes
 

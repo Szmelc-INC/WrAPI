@@ -110,7 +110,7 @@ Still open: a fresh lumo guest lasts ~20 long prompts (T-0133), slow sites vs th
 | `verify` chain returns only corrections (benchmark recommendation) | T-0178 |
 | `cloud tunnel` does not check who listens on the port | T-0185 |
 | `TODO.md` §7 code tools: `@patch`, `@map`, `@test`, `@undo` | T-0179 |
-| Routing `driver: each` and `race:` | closed: chain `ask` steps (T-0180) |
+| Routing `driver: each` and `race:` | closed: chain `ask` steps (T-0180), `ask`, `wrapi_ask`, `wrapi_batch`, read-only agents (T-0370) |
 | Prompt scrubber before sending | T-0181 |
 | History fork / rewind / export | T-0182 |
 | Functions: open boxes of `TODO.md` §6 | T-0183 |
