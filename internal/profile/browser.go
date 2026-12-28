@@ -174,22 +174,28 @@ type BrowserImport struct {
 	Keyring     Keyring         // nil = SecretTool
 	KeyringApp  string          // "" = guessed from Src
 	CacheRoot   string          // where Src keeps its disk cache ("" = guessed)
+
+	PrimaryPassword string // Firefox: unlocks the saved passwords ("" = none set)
 }
 
 // ImportBrowser creates the WrAPI profile name from one profile of another
 // Chromium-family browser, which may be running. Only that profile is read:
 // other profiles of the source and their entries in its "Local State" are
 // never copied. v11 (keyring) values are re-encrypted for WrAPI's store.
+// From a Firefox profile it takes cookies and passwords.
 func (s *Store) ImportBrowser(name string, o BrowserImport) (t Transfer, err error) {
 	t.Name, t.Bytes = name, map[string]int64{}
 	if _, err := sqliteBin(); err != nil {
 		return t, err
 	}
-	userData, prof, err := splitSource(o.Src, o.FromProfile)
-	if err != nil {
-		return t, err
+	firefox := IsFirefox(o.Src)
+	var userData, prof string
+	if !firefox {
+		if userData, prof, err = splitSource(o.Src, o.FromProfile); err != nil {
+			return t, err
+		}
+		t.Source = filepath.Join(userData, prof)
 	}
-	t.Source = filepath.Join(userData, prof)
 	kinds := o.Kinds
 	if kinds == nil {
 		kinds, _ = ParseKinds("", false)
@@ -207,6 +213,16 @@ func (s *Store) ImportBrowser(name string, o BrowserImport) (t Transfer, err err
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "Default")
 	if err := os.Mkdir(out, 0o700); err != nil {
+		return t, err
+	}
+	if firefox {
+		if err := s.importFirefox(tmp, o, kinds, &t); err != nil {
+			return t, err
+		}
+		if err := writeLocalState("", "", filepath.Join(tmp, "Local State")); err != nil {
+			return t, err
+		}
+		t.Backup, err = s.commit(tmp, name, exists)
 		return t, err
 	}
 	keep := siteFilter(o.Domains)
