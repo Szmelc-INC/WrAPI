@@ -193,7 +193,7 @@ func (rs *routerSessions) list() []map[string]any {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	rs.expire(time.Now())
-	var out []map[string]any
+	out := []map[string]any{} // not null in JSON
 	for id, sess := range rs.m {
 		if sess.driver != "" {
 			out = append(out, map[string]any{

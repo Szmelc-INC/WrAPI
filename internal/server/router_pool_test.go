@@ -226,6 +226,9 @@ func TestRouterConversationEndpoints(t *testing.T) {
 	}
 	do("DELETE", "/v1/sessions?id=x", "", 200)
 	do("DELETE", "/v1/sessions?id=x", "", 404)
+	if got := do("GET", "/v1/sessions", "", 200); !strings.Contains(got, "[]") {
+		t.Errorf("no sessions: %s", got)
+	}
 	do("POST", "/v1/followup", `{"prompt":"three","session":"x"}`, 404)
 }
 
