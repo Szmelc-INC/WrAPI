@@ -230,6 +230,8 @@ func testChatSite(t *testing.T, mode string) {
 	}
 	defer e.Close()
 	// askIn asks in the conversation id, ask in the one named after the driver.
+	// The time limit covers the queue for a shared tab, and clicks take about a
+	// second in a background tab of a window: 12 s were not enough for both.
 	askIn := func(t *testing.T, id, driver, mode, prompt string, onDelta func(string)) (string, error) {
 		t.Helper()
 		s, err := e.Session(id, driver)
@@ -237,7 +239,7 @@ func testChatSite(t *testing.T, mode string) {
 			t.Error(err)
 			return "", err
 		}
-		a, err := e.Ask(context.Background(), s, mode, prompt, 12*time.Second, onDelta)
+		a, err := e.Ask(context.Background(), s, mode, prompt, 40*time.Second, onDelta)
 		if err != nil {
 			return "", err
 		}
@@ -303,7 +305,12 @@ func testChatSite(t *testing.T, mode string) {
 		})
 		t.Run("wrong chat", func(t *testing.T) {
 			t.Parallel()
-			if _, err := ask(t, "wrong", Fresh, "secret", nil); err == nil {
+			s, err := e.Session("s-wrong", "wrong")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// It waits for the right chat until the time is up.
+			if _, err := e.Ask(context.Background(), s, Fresh, "secret", 12*time.Second, nil); err == nil {
 				t.Fatal("typed into a chat that is not the AI one")
 			}
 		})
