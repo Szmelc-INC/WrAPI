@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +23,14 @@ func toolNames(tools []mcp.Tool) (names []string) {
 func TestMCPToolkit(t *testing.T) {
 	t.Setenv("WRAPI_MEMORY_DIR", t.TempDir())
 	t.Setenv("WRAPI_MEMORY_RAG", "keys")
+	// An embedding model that never answers: with "keys" nobody waits for it
+	// (it used to cost the suite up to two minutes when ollama was busy).
+	hang := make(chan struct{})
+	never := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-hang }))
+	t.Cleanup(never.Close)
+	t.Cleanup(func() { close(hang) })
+	t.Setenv("WRAPI_EMBED_URL", never.URL)
+	t.Setenv("WRAPI_EMBED_MODEL", "none")
 	t.Setenv("NO_COLOR", "1")
 	x := &cli{}
 	home, _ := os.UserHomeDir()

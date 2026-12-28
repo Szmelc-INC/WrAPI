@@ -21,8 +21,8 @@ const (
 // written down before. The setting WRAPI_MEMORY_RAG is "on" (key words and
 // meaning, when a model answers), "keys" (no model) or "off".
 func (x *cli) expandMemory(text string) string {
-	mode := strings.ToLower(orDefault(os.Getenv("WRAPI_MEMORY_RAG"), "on"))
-	if mode == "off" || mode == "0" || mode == "no" || !strings.Contains(text, "@memory:") {
+	mode := memoryRAG()
+	if mode == "off" || !strings.Contains(text, "@memory:") {
 		return text
 	}
 	queries := memoryLine.FindAllStringSubmatch(text, memoryHookMax)
@@ -63,6 +63,18 @@ func (x *cli) expandMemory(text string) string {
 		text = strings.Replace(text, m[0], b.String(), 1)
 	}
 	return text
+}
+
+// memoryRAG reads WRAPI_MEMORY_RAG as "on" (also when unset or unknown),
+// "keys" or "off" ("0" and "no" are "off").
+func memoryRAG() string {
+	switch strings.ToLower(os.Getenv("WRAPI_MEMORY_RAG")) {
+	case "off", "0", "no":
+		return "off"
+	case "keys":
+		return "keys"
+	}
+	return "on"
 }
 
 // keysOnlyNote tells the reader of a search that meaning took no part and

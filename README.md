@@ -548,7 +548,8 @@ Why does the track start over on its own now?"
 
 The notes go to the site with the prompt, so ask only for what may go
 there. `WRAPI_MEMORY_RAG` is `on` (the default), `keys` (no embedding
-model) or `off`. When the embedding model does not answer in time, the notes
+model) or `off`; the MCP tool `wrapi_memory_search` searches by key words
+only unless it is `on`. When the embedding model does not answer in time, the notes
 are found by key words only, and the prompt says so.
 
 ## Chains
