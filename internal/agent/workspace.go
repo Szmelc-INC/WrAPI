@@ -99,6 +99,9 @@ func (w *Workspace) Do(ctx context.Context, a Action) (string, error) {
 			return w.write(a.Arg, a.Body)
 		}
 		return w.edit(a.Arg, a.Body)
+	case "patch":
+		text, _, err := w.Patch(a.Arg, a.Body)
+		return text, err
 	case "run":
 		return w.run(ctx, a.Body)
 	}

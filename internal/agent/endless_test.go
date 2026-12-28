@@ -227,7 +227,9 @@ func TestRenewalBeforeTheChatOverflows(t *testing.T) {
 		replies = append(replies, reply("@list"))
 	}
 	m := &flaky{replies: append(replies, reply("@done\nok"))}
-	a := &Agent{Model: sized{flaky: m, chars: 2500}, Work: workspace(t), MaxPrompt: 3000}
+	a := &Agent{Work: workspace(t), MaxPrompt: 3000}
+	limit := Units(a.intro("x", "(empty)", "")) + 700 // room for a few turns
+	a.Model = sized{flaky: m, chars: limit}
 	var notes []string
 	a.OnEvent = func(e Event) {
 		if e.Type == "handover" {
@@ -237,7 +239,7 @@ func TestRenewalBeforeTheChatOverflows(t *testing.T) {
 	if sum, err := a.Run(context.Background(), "x"); err != nil || sum != "ok" {
 		t.Fatalf("%q %v", sum, err)
 	}
-	if m.restarts == 0 || len(notes) != m.restarts || !strings.Contains(notes[0], "would go past 2500") {
+	if m.restarts == 0 || len(notes) != m.restarts || !strings.Contains(notes[0], fmt.Sprintf("would go past %d", limit)) {
 		t.Fatalf("%d restarts, notes %q", m.restarts, notes)
 	}
 	// Each conversation stays within the limit.
@@ -247,7 +249,7 @@ func TestRenewalBeforeTheChatOverflows(t *testing.T) {
 			size = 0
 		}
 		size += Units(p) + Units(m.replies[min(i, len(m.replies)-1)].(string))
-		if size > 2500 {
+		if size > limit {
 			t.Fatalf("prompt %d carries the chat to %d characters", i, size)
 		}
 	}

@@ -191,7 +191,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @run, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @patch, @run, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -265,7 +265,7 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		problem := ""
 		switch {
 		case reply.Partial || cut:
-			problem = "Your reply arrived incomplete and nothing was done. Write @@@ instead of three backticks inside a body; build large files in several steps. " + askAgain
+			problem = "Your reply arrived incomplete and nothing was done. Write @@@ instead of three backticks inside a body (in a diff on unchanged lines too, or leave those lines out); build large files in several steps. " + askAgain
 		case len(actions) == 0:
 			problem = "Your reply contained no action. " + askAgain
 		}
@@ -584,6 +584,10 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 		return a.delegate(ctx, act.Arg, act.Body)
 	case "read":
 		return a.read(ctx, act.Arg)
+	case "patch":
+		text, paths, err := a.Work.Patch(act.Arg, act.Body)
+		a.touch(paths...)
+		return text, err
 	case "digest":
 		return a.digest(ctx, act.Arg, act.Body)
 	case "fn":

@@ -162,7 +162,7 @@ file, like a chain.
       are read and given to the agent.
 - [ ] A repository map: files with their top-level symbols (Go, JS/TS,
       Python, Rust, C) in the first message and on request (`@map`).
-- [ ] `@patch`: unified diffs, applied with context matching and a clear
+- [x] `@patch`: unified diffs, applied with context matching and a clear
       error naming the hunk that does not fit.
 - [ ] Checkpoints: every write is undoable (`@undo`, `wrapi agent undo RUN`).
 - [ ] `@diff` and `@status` (read-only git), `@test` (the project's check,
