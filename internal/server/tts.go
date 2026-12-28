@@ -60,6 +60,9 @@ func (s *Server) ttsDrivers(choice string) ([]string, error) {
 	}
 	if len(named) > 0 {
 		for _, id := range named {
+			if isRouted(id) {
+				return nil, fmt.Errorf("%s: %w", id, engine.ErrNoTTS)
+			}
 			if _, err := s.drivers.Get(id); err != nil {
 				return nil, err
 			}

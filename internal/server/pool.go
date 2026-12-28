@@ -91,7 +91,7 @@ func (s *Server) members(spec string) ([]string, error) {
 		return nil, err
 	}
 	for _, id := range ids {
-		if _, err := s.drivers.Get(id); err != nil {
+		if err := installed(s.drivers, id); err != nil {
 			return nil, err
 		}
 	}
@@ -99,15 +99,38 @@ func (s *Server) members(spec string) ([]string, error) {
 }
 
 // order are the sites to ask for a prompt of so many characters, one after
-// the other.
-func (s *Server) order(spec string, chars int) ([]string, error) {
+// the other. Without routers those of the router are left out: a
+// conversation needs a site that keeps it.
+func (s *Server) order(spec string, chars int, routers bool) ([]string, error) {
+	routers = routers && s.routerURL() != ""
 	ids, err := expand(spec, s.opt.Pool, func(tag string) ([]string, error) {
-		return chosen(rank(s.candidates(), tag, chars), chars, s.health.tillMidnight())
+		cands := s.candidates()
+		if !routers {
+			cands = slices.DeleteFunc(cands, func(c candidate) bool { return isRouted(c.id) })
+		}
+		if len(cands) == 0 {
+			return nil, errNoAuto
+		}
+		return chosen(rank(cands, tag, chars), chars, s.health.tillMidnight())
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.health.usable(ids)
+	if routers {
+		return s.health.usable(ids)
+	}
+	sites := slices.DeleteFunc(slices.Clone(ids), isRouted)
+	switch len(sites) {
+	case len(ids):
+		return s.health.usable(ids)
+	case 0:
+		if s.routerURL() == "" {
+			return nil, &routerError{http.StatusNotFound, errNoRouter}
+		}
+		return nil, &routerError{http.StatusBadRequest, strings.Join(ids, ", ") + ": a list of router/… takes one-shot requests only (ephemeral); name a single one for a conversation"}
+	}
+	// A site that is left alone here was not asked for alone.
+	return s.health.awake(sites)
 }
 
 // poolChoice reports whether a driver choice names the configured pool, whose
@@ -164,6 +187,11 @@ func (h *health) usable(ids []string) ([]string, error) {
 	if len(ids) == 1 {
 		return ids, nil
 	}
+	return h.awake(ids)
+}
+
+// awake filters the candidates that are not cooling down.
+func (h *health) awake(ids []string) ([]string, error) {
 	var out []string
 	wait := time.Duration(-1)
 	for _, id := range ids {
@@ -278,7 +306,7 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	s.choosing.Lock()
 	if ids == nil {
 		// A new conversation, so the prompt is that of an unused session.
-		if ids, err = s.order(choice, units(req.prompt(&engine.Session{}))); err != nil {
+		if ids, err = s.order(choice, units(req.prompt(&engine.Session{})), req.ephemeral); err != nil {
 			s.choosing.Unlock()
 			return nil, nil, err
 		}
@@ -306,6 +334,10 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 			done = s.health.begin(id)
 		}
 		defer func() { done(); done = nil }()
+		if isRouted(id) {
+			a, sess, err = s.askRouted(ctx, req, id, onDelta, &ex)
+			return err
+		}
 		if req.ephemeral {
 			sess, err = s.eng.Ephemeral(id)
 		} else {
@@ -422,11 +454,22 @@ func (s *Server) send(ctx context.Context, req request, sess *engine.Session, on
 // checkPool makes sure that every member is installed.
 func checkPool(drivers *driver.Registry, pool []string) error {
 	for _, id := range pool {
-		if _, err := drivers.Get(id); err != nil {
+		if err := installed(drivers, id); err != nil {
 			return fmt.Errorf("pool: %w", err)
 		}
 	}
 	return nil
+}
+
+// installed makes sure that id is an installed driver, or a model of the
+// router that WRAPI may ask for.
+func installed(drivers *driver.Registry, id string) error {
+	if isRouted(id) {
+		_, err := routerInner(id)
+		return err
+	}
+	_, err := drivers.Get(id)
+	return err
 }
 
 // isOpener reports whether prompt is the opener of a site that begins a

@@ -68,7 +68,8 @@ func TestChatContent(t *testing.T) {
 }
 
 func TestModelDriver(t *testing.T) {
-	for in, want := range map[string]string{"": "", "wrapi": "", "wrapi/meta-ai": "meta-ai", "meta-ai": "meta-ai"} {
+	for in, want := range map[string]string{"": "", "wrapi": "", "wrapi/meta-ai": "meta-ai", "meta-ai": "meta-ai",
+		"a,router/fast": "a,router/fast", "router/x/y,wrapi/a": "router/x/y,a", "wrapi/a,b": "a,b"} {
 		if got := modelDriver(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}

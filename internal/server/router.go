@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -67,12 +68,29 @@ func (s *Server) routerURL() string {
 // routerModel checks a "router/<model>" name for request r and returns
 // <model>.
 func (s *Server) routerModel(r *http.Request, model string) (string, error) {
-	inner := strings.TrimSpace(strings.TrimPrefix(model, RouterPrefix))
 	switch {
 	case s.routerURL() == "":
-		return "", &routerError{http.StatusNotFound, `no szmelc-router configured (setting "router")`}
+		return "", &routerError{http.StatusNotFound, errNoRouter}
 	case fromRouter(r) || hopSeen(r.Header, hopName):
 		return "", &routerError{http.StatusLoopDetected, "the request came through szmelc-router or WRAPI already; refusing to loop"}
+	}
+	return routerInner(model)
+}
+
+const errNoRouter = `no szmelc-router configured (setting "router")`
+
+// isRouted reports whether a driver name is one of the router's.
+func isRouted(id string) bool { return strings.HasPrefix(id, RouterPrefix) }
+
+// routedAlone reports whether a driver choice is a single model of the
+// router, which gets the request as it came and keeps conversations; in a
+// list it is one site among others, see askRouted.
+func routedAlone(choice string) bool { return isRouted(choice) && !strings.Contains(choice, ",") }
+
+// routerInner is the <model> of a "router/<model>" name.
+func routerInner(model string) (string, error) {
+	inner := strings.TrimSpace(strings.TrimPrefix(model, RouterPrefix))
+	switch {
 	case inner == "":
 		return "", &routerError{http.StatusBadRequest, `model "router/" needs a route or provider/model, e.g. router/fast`}
 	case strings.HasPrefix(strings.ToLower(inner), "wrapi/"):
@@ -195,7 +213,10 @@ func (s *Server) askRouter(ctx context.Context, r *http.Request, model string, m
 		return "", "", err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	data, rerr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if rerr != nil && ctx.Err() == context.DeadlineExceeded {
+		return "", "", &routerError{http.StatusGatewayTimeout, "szmelc-router did not answer in time"}
+	}
 	var out struct {
 		Choices []struct {
 			Message struct {
@@ -261,6 +282,46 @@ func respondRouterErr(w http.ResponseWriter, err error) {
 		return
 	}
 	respondErr(w, err)
+}
+
+// poolFor are the members of the pool that request r can use: without a
+// router, or for a request that came from it, those of the router are not.
+func (s *Server) poolFor(r *http.Request) []string {
+	if s.routerURL() != "" && !fromRouter(r) {
+		return s.opt.Pool
+	}
+	return slices.DeleteFunc(slices.Clone(s.opt.Pool), isRouted)
+}
+
+// routedModels are the routerModels with the state of those in the pool,
+// and the members of the pool that the router does not list as routes.
+func (s *Server) routedModels(r *http.Request) []map[string]any {
+	list := slices.Clone(s.routerModels(r))
+	seen := map[string]bool{}
+	for _, id := range s.poolFor(r) {
+		if !isRouted(id) || seen[id] {
+			continue
+		}
+		seen[id] = true
+		i := slices.IndexFunc(list, func(m map[string]any) bool { return m["id"] == id })
+		if i < 0 {
+			i, list = len(list), append(list, routerModel(id, s.routerURL()))
+		}
+		// The listed maps are the cached ones: describe copies.
+		m, d := maps.Clone(list[i]), maps.Clone(list[i]["wrapi"].(map[string]any))
+		s.health.describe(id, d)
+		m["wrapi"] = d
+		list[i] = m
+	}
+	return list
+}
+
+// routerModel is the /v1/models entry of a "router/<model>" id.
+func routerModel(id, base string) map[string]any {
+	return map[string]any{
+		"id": id, "object": "model", "created": 1730000000, "owned_by": routerName,
+		"wrapi": map[string]any{"id": id, "label": "szmelc-router route " + strings.TrimPrefix(id, RouterPrefix), "kind": "router", "router": base},
+	}
 }
 
 // routerModels lists the router's route aliases (the models it owns itself)
@@ -336,10 +397,7 @@ func (s *Server) readRouterModels(base string, wait time.Duration) ([]map[string
 		if m.ID == "" || (m.OwnedBy != routerName && !strings.HasPrefix(m.OwnedBy, routerName+"/")) {
 			continue // its providers' models work too (router/PROVIDER/MODEL), but are too many to list
 		}
-		list = append(list, map[string]any{
-			"id": RouterPrefix + m.ID, "object": "model", "created": 1730000000, "owned_by": routerName,
-			"wrapi": map[string]any{"id": RouterPrefix + m.ID, "label": "szmelc-router route " + m.ID, "kind": "router", "router": base},
-		})
+		list = append(list, routerModel(RouterPrefix+m.ID, base))
 	}
 	return list, nil
 }

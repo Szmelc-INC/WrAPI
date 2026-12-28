@@ -143,10 +143,21 @@ func chosen(list []ranked, chars int, rest time.Duration) ([]string, error) {
 // errNoAuto means that the pool leaves "auto" nothing to choose from.
 var errNoAuto = errors.New(`"auto" has no site to choose from: none in the pool has an "auto" object in its driver spec`)
 
+// routedAuto is what "auto" expects of a router/… member of the pool. Which
+// model answers is up to the router, so nothing is measured: the prior is
+// below that of every site that is, and the results here correct it.
+var routedAuto = driver.AutoSpec{Quality: 50}
+
 // candidates are the sites "auto" may choose, in the order of the pool.
 func (s *Server) candidates() []candidate {
 	var out []candidate
 	for _, id := range s.opt.Pool {
+		if isRouted(id) {
+			if s.routerURL() != "" && !slices.ContainsFunc(out, func(c candidate) bool { return c.id == id }) {
+				out = append(out, candidate{id: id, auto: routedAuto, siteState: s.health.state(id)})
+			}
+			continue
+		}
 		spec, err := s.drivers.Get(id)
 		if err != nil || spec.Auto == nil || slices.ContainsFunc(out, func(c candidate) bool { return c.id == spec.ID }) {
 			continue

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -114,6 +115,15 @@ func (s *Server) routerTurn(ctx context.Context, r *http.Request, req askRequest
 		}
 	}
 	answer, via, err = s.askRouter(ctx, r, req.Driver, out)
+	if r.Context().Err() == nil && slices.Contains(s.opt.Pool, req.Driver) {
+		// Clients name a member of the pool for a conversation; what became
+		// of it counts for the pool too.
+		var failed error
+		if err != nil {
+			failed = routedErr(req.Driver, err)
+		}
+		s.health.note(req.Driver, failed, time.Since(now))
+	}
 	if err != nil {
 		return "", "", err
 	}
