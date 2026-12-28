@@ -82,6 +82,7 @@ func (c *Client) Converse(ctx context.Context, spec, tag, lockDir string, timeou
 		Timeout: timeout, c: c, drivers: drivers, auto: driver.HasAuto(spec), ordered: listed(spec), lockDir: lockDir, at: -1,
 	}
 	m.cooling(drivers)
+	m.findLocal(all)
 	if err := m.next("", true); err != nil {
 		return nil, err
 	}
@@ -355,11 +356,7 @@ func (m *Conversation) Wait() time.Duration {
 // cooling notes the sites that the server leaves alone.
 func (m *Conversation) cooling(all []Driver) {
 	now := m.clock()
-	m.local = nil
 	for _, d := range all {
-		if d.RefusalLocal != "" {
-			m.local = &d
-		}
 		if m.cools == nil {
 			m.cools = map[string]time.Time{}
 		}
@@ -381,6 +378,15 @@ func (m *Conversation) refresh(ctx context.Context) {
 	defer cancel()
 	if all, err := m.c.Drivers(ctx); err == nil {
 		m.cooling(all)
+		m.findLocal(all)
+	}
+}
+
+// findLocal notes the driver that gets what others decline.
+func (m *Conversation) findLocal(all []Driver) {
+	m.local = nil
+	if i := slices.IndexFunc(all, func(d Driver) bool { return d.RefusalLocal != "" }); i >= 0 {
+		m.local = &all[i]
 	}
 }
 
