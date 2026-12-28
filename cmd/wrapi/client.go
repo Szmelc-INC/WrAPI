@@ -94,7 +94,7 @@ func (x *cli) prompt(say bool) error {
 	attached := x.fileFlag()
 	var carry *string
 	if say {
-		carry = x.fs.String("continue", "", "carry conversation `ID` of the history over to a new one (on -driver), as its context; it becomes the current one")
+		carry = x.fs.String("continue", "", "carry conversation `ID` of the history over to a new one (on -driver), as its context; it becomes the current one; ID#N: only up to exchange N, ID#-K: without the last K")
 	}
 	if err := x.parse(); err != nil {
 		return err

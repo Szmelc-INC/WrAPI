@@ -122,7 +122,7 @@ func TestAppendAndRead(t *testing.T) {
 	}
 
 	entries, _ := Read(c.Path)
-	md := Markdown(c, entries)
+	md := Markdown(c, entries, 1)
 	for _, want := range []string{"# s1", "**You:**\n\nhello", "**google-ai:**\n\nhi", "**error:** limit", "run r1"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, md)

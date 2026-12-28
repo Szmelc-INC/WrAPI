@@ -65,6 +65,8 @@ the role and the format, so that any site can take on a role we assign.
       all with `--json`.
 - [x] `wrapi say -continue ID -driver X`: carry a conversation over to
       another site, its history as context (summarized when too long).
+- [x] `wrapi history fork ID[#N]|rewind ID [K]` and `ID#N`, `ID#-K` for `show`,
+      `export` and `say -continue`: go back to an exchange, the original stays.
 - [x] An answer cache for one-shot queries (`cache: 10m`), off by default.
 - [x] Agent and chain runs link to the sessions they used.
 

@@ -81,7 +81,7 @@ func commands() []command {
 		{gSessions, "clear", "", "reset the current conversation", clearCmd, nil, false},
 		{gSessions, "sessions", "", "list conversations (* marks the current one)", sessionsCmd, nil, false},
 		{gSessions, "rm", "ID", "delete a conversation", rmCmd, nil, false},
-		{gSessions, "history", "[VERB] …", "every exchange, kept on disk: list | show ID | search REGEX | export ID | rm ID | prune | stats | path", historyCmd, historyVerbs, false},
+		{gSessions, "history", "[VERB] …", "every exchange, kept on disk: list | show ID | search REGEX | export ID | fork ID[#N] | rewind ID [K] | rm ID | prune | stats | path", historyCmd, historyVerbs, false},
 
 		{gProfiles, "profile", "VERB …", "manage browser profiles (see `wrapi profile --help`)", profileCmd, profileVerbs, false},
 

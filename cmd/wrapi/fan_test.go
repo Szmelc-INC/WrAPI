@@ -55,6 +55,12 @@ func raceSites(t *testing.T) (addr string, stopped *atomic.Int32) {
 // runCmd runs a command line and returns its stdout.
 func runCmd(t *testing.T, addr, name string, args ...string) (string, error) {
 	t.Helper()
+	return runLine(t, name, append([]string{"--addr", addr}, args...)...)
+}
+
+// runLine is runCmd for commands that need no server.
+func runLine(t *testing.T, name string, args ...string) (string, error) {
+	t.Helper()
 	old := os.Stdout
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -64,7 +70,7 @@ func runCmd(t *testing.T, addr, name string, args ...string) (string, error) {
 	defer func() { os.Stdout = old }()
 	for _, c := range commands() {
 		if c.name == name {
-			err = c.run(newCLI(c, append([]string{"--addr", addr}, args...)))
+			err = c.run(newCLI(c, args))
 		}
 	}
 	w.Close()

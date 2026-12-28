@@ -70,7 +70,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
 | `wrapi fn …`       | functions, our own tools in any language that the agent calls as `@fn`: `list`, `show NAME`, `test NAME ARGS`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
-| `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
+| `wrapi history …`  | every exchange, kept on disk: `list`, `show ID`, `search REGEX`, `export ID`, `fork ID[#N]`, `rewind ID [K]`, `rm ID`, `prune`, `stats`, `path`, see [History](#history) |
 | `wrapi profile …`  | browser profiles and caches, see below |
 | `wrapi drivers`    | list site drivers; `--rank` shows them as `auto` would try them now, and why, see [The best site](#the-best-site-auto) |
 | `wrapi login X`    | open a site's login page and wait for the login (`--qr FILE` saves the QR code as an image) |
@@ -943,6 +943,8 @@ wrapi history show say-chatgpt       # one of them, readable (-n 5: the last fiv
 wrapi history search '(?i)postgres'  # every exchange that matches, in prompt, answer or error
 wrapi history search --rank postgres index tuning   # the best matching exchanges first (BM25)
 wrapi history export ID -format json -o talk.json   # or Markdown (the default)
+wrapi history fork 'say-chatgpt#3'   # a new conversation with the first three exchanges
+wrapi history rewind say-chatgpt 2   # a new one without the last two (default 1)
 wrapi history stats                  # size, exchanges per site
 wrapi history prune -older 30d       # drop what did not change for 30 days
 wrapi history rm ID
@@ -960,7 +962,23 @@ of the cap loses its oldest exchanges. `history: off` keeps nothing;
 **Carry a conversation over.** `wrapi say -continue ID -driver chatgpt "go on"`
 starts a new conversation on another site with the old one as its context:
 the transcript, with its older part summarized by that site when it does not
-fit in one message. The new conversation becomes the current one.
+fit in one message. The new conversation becomes the current one. One that was
+carried over itself takes the earlier conversation along again.
+
+**Go back in time.** `show` and `search` number the exchanges of a
+conversation; `ID#N` is the conversation up to exchange N, `ID#-K` the one
+without its last K. `show`, `export`, `fork` and `say -continue` take both
+(quote them, `#` is special to some shells):
+
+```sh
+wrapi say -continue 'say-chatgpt#3' "now try it with a queue"   # another way from exchange 3 on
+wrapi say -continue 'say-chatgpt#-1' "in Go, please"            # ask the last question differently
+```
+
+`fork` and `rewind` only write the copy, without a server, and name the
+command that goes on from there. Nothing is ever cut from the original: the
+site still has its chat, and the history its file. The queries of a one-shot
+day are unrelated, so `oneshot-YYYY-MM-DD#N` is exchange N alone.
 
 **Answer cache.** `cache: 10m` reuses the answer to an identical one-shot
 query (same sites, prompts and text) for ten minutes; off by default, and
