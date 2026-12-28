@@ -177,9 +177,13 @@ func siteIDs(list []ranked) []string {
 
 // describeAuto adds to the metadata of the sites how "auto" sees them, and
 // returns the entry of "auto" itself (nil: nothing to choose from). Clients
-// that keep to one site for a conversation choose by it.
-func (s *Server) describeAuto(drivers []map[string]any) map[string]any {
+// that keep to one site for a conversation choose by it. Without routers the
+// members of the pool that the router answers are left out.
+func (s *Server) describeAuto(drivers []map[string]any, routers bool) map[string]any {
 	cands := s.candidates()
+	if !routers {
+		cands = slices.DeleteFunc(cands, func(c candidate) bool { return isRouted(c.id) })
+	}
 	byID := map[string]ranked{}
 	list := rank(cands, "", 0)
 	for _, r := range list {

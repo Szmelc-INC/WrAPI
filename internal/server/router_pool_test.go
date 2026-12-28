@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/history"
@@ -168,6 +169,13 @@ func TestRouterPoolLoopAndOff(t *testing.T) {
 	if f.body != nil || s.health.left("router/fast") != 0 {
 		t.Errorf("looped (%v) or cools down for %v", f.body, s.health.left("router/fast"))
 	}
+	if w := hopRequest(s, "POST", "/v1/ask", `{"prompt":"hi","driver":"router/a,router/b","ephemeral":true}`, "szmelc-router"); w.Code != http.StatusLoopDetected {
+		t.Errorf("only routers from the router: HTTP %d %s", w.Code, w.Body)
+	}
+	s.health.note("site", engine.ErrLimit, time.Second)
+	if w := hopRequest(s, "POST", "/v1/ask", ask, "szmelc-router"); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Errorf("from the router, site cooling: HTTP %d %s", w.Code, w.Body)
+	}
 	off := routedServer(t, site, "off", "router/fast,site", nil)
 	for _, choice := range []string{"pool", "auto"} {
 		if code, got := askJSON(t, off, fmt.Sprintf(`{"prompt":"hi","driver":%q,"ephemeral":true}`, choice)); code != 200 || got.Driver != "site" {
@@ -211,7 +219,45 @@ func TestModelsListRouterMembers(t *testing.T) {
 	if m := strings.Join(got["pool"].Wrapi.Members, ","); m != "site,router/fast,router/groq/x" {
 		t.Errorf("pool members %q", m)
 	}
-	if m := strings.Join(list("szmelc-router")["pool"].Wrapi.Members, ","); m != "site" {
-		t.Errorf("pool members for the router %q", m)
+	for _, id := range []string{"pool", "auto"} {
+		if m := strings.Join(list("szmelc-router")[id].Wrapi.Members, ","); m != "site" {
+			t.Errorf("%s members for the router %q", id, m)
+		}
+	}
+
+	// Clients see the cooldown of the member, and no other route as a site.
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	c := &client.Client{Addr: strings.TrimPrefix(srv.URL, "http://")}
+	all, err := c.Drivers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routed []string
+	for _, d := range all {
+		if d.Kind == "router" {
+			routed = append(routed, d.ID)
+			if d.Score == 0 {
+				t.Errorf("%s has no score", d.ID)
+			}
+		}
+	}
+	if got := strings.Join(routed, ","); got != "router/fast,router/groq/x" {
+		t.Errorf("router drivers of the client: %q", got)
+	}
+	picked, err := c.Pick(t.Context(), "pool")
+	if err != nil || len(picked) != 3 || picked[2].ID != "router/fast" {
+		t.Errorf("a cooling member goes last: %+v %v", picked, err)
+	}
+	if wait, _ := client.Cooldown(all, "pool"); wait != 0 {
+		t.Errorf("pool with free members waits %v", wait)
+	}
+	s.health.note("site", engine.ErrLimit, time.Second)
+	s.health.note("router/groq/x", engine.ErrLimit, time.Second)
+	if all, err = c.Drivers(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if wait, _ := client.Cooldown(all, "pool"); wait < 29*time.Minute {
+		t.Errorf("pool with every member cooling waits %v", wait)
 	}
 }

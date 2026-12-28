@@ -168,7 +168,8 @@ type Driver struct {
 	LastError  string   `json:"last_error,omitempty"`
 	AvgMS      int      `json:"avg_ms,omitempty"`
 	Members    []string `json:"members,omitempty"` // of the pool, and of "auto" with the best first
-	Kind       string   `json:"kind,omitempty"`    // "chain" for chains offered as models
+	Kind       string   `json:"kind,omitempty"`    // "chain" for chains offered as models, "router" for router/MODEL
+	InPool     bool     `json:"in_pool,omitempty"` // of a router/MODEL: the pool has it
 
 	// What "auto" goes by, see driver.AutoSpec.
 	Auto     *driver.AutoSpec    `json:"auto,omitempty"`      // nil: never chosen
@@ -181,7 +182,8 @@ type Driver struct {
 	Tagged   map[string][]string `json:"tagged,omitempty"`   // of "auto": its members by tag
 }
 
-// Drivers lists the installed sites; "auto" and the pool are among them.
+// Drivers lists the installed sites; "auto" and the pool are among them, and
+// so are the router/MODEL members of the pool, which cool down like sites.
 func (c *Client) Drivers(ctx context.Context) ([]Driver, error) {
 	var out struct {
 		Data []struct {
@@ -193,7 +195,7 @@ func (c *Client) Drivers(ctx context.Context) ([]Driver, error) {
 	}
 	list := make([]Driver, 0, len(out.Data))
 	for _, d := range out.Data {
-		if d.Wrapi.Kind == "" {
+		if d.Wrapi.Kind == "" || d.Wrapi.InPool {
 			list = append(list, d.Wrapi)
 		}
 	}

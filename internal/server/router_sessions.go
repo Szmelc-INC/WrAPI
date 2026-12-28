@@ -121,6 +121,8 @@ func (s *Server) routerTurn(ctx context.Context, r *http.Request, req askRequest
 		var failed error
 		if err != nil {
 			failed = routedErr(req.Driver, err)
+		} else if strings.TrimSpace(answer) == "" {
+			failed = engine.ErrNoAnswer
 		}
 		s.health.note(req.Driver, failed, time.Since(now))
 	}

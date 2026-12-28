@@ -322,7 +322,14 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		s.health.describe(d["id"].(string), d)
 	}
 	// "auto" goes before the pool: older clients take the last list for it.
-	if auto := s.describeAuto(drivers); auto != nil {
+	routed := s.routedModels(r)
+	sites := slices.Clone(drivers)
+	for _, m := range routed {
+		if d := m["wrapi"].(map[string]any); d["in_pool"] == true {
+			sites = append(sites, d) // a copy of the cached entry
+		}
+	}
+	if auto := s.describeAuto(sites, !fromRouter(r)); auto != nil {
 		drivers = append(drivers, auto)
 	}
 	if pool := s.poolFor(r); len(pool) > 0 {
@@ -339,7 +346,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	data = append(data, s.chainModels()...)
-	data = append(data, s.routedModels(r)...)
+	data = append(data, routed...)
 	respondJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 

@@ -98,6 +98,9 @@ func (s *Server) members(spec string) ([]string, error) {
 	return ids, nil
 }
 
+// errOnlyRouters: a conversation was asked of a list without a site.
+var errOnlyRouters = &routerError{http.StatusBadRequest, "a list of router/… takes one-shot requests only (ephemeral); name a single one for a conversation"}
+
 // order are the sites to ask for a prompt of so many characters, one after
 // the other. Without routers those of the router are left out: a
 // conversation needs a site that keeps it.
@@ -127,7 +130,7 @@ func (s *Server) order(spec string, chars int, routers bool) ([]string, error) {
 		if s.routerURL() == "" {
 			return nil, &routerError{http.StatusNotFound, errNoRouter}
 		}
-		return nil, &routerError{http.StatusBadRequest, strings.Join(ids, ", ") + ": a list of router/… takes one-shot requests only (ephemeral); name a single one for a conversation"}
+		return nil, errOnlyRouters
 	}
 	// A site that is left alone here was not asked for alone.
 	return s.health.awake(sites)
@@ -306,8 +309,13 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	s.choosing.Lock()
 	if ids == nil {
 		// A new conversation, so the prompt is that of an unused session.
-		if ids, err = s.order(choice, units(req.prompt(&engine.Session{})), req.ephemeral); err != nil {
+		// A request that came from the router can not go back there.
+		looped := slices.ContainsFunc(engine.Hops(ctx), func(h string) bool { return strings.EqualFold(h, routerName) })
+		if ids, err = s.order(choice, units(req.prompt(&engine.Session{})), req.ephemeral && !looped); err != nil {
 			s.choosing.Unlock()
+			if looped && errors.Is(err, errOnlyRouters) {
+				err = fmt.Errorf("%s: %w", choice, engine.ErrLoop)
+			}
 			return nil, nil, err
 		}
 		if poolChoice(choice) && !driver.HasAuto(choice) {

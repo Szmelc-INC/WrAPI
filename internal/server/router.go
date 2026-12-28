@@ -310,6 +310,7 @@ func (s *Server) routedModels(r *http.Request) []map[string]any {
 		// The listed maps are the cached ones: describe copies.
 		m, d := maps.Clone(list[i]), maps.Clone(list[i]["wrapi"].(map[string]any))
 		s.health.describe(id, d)
+		d["in_pool"], d["auto"] = true, routedAuto
 		m["wrapi"] = d
 		list[i] = m
 	}
