@@ -197,7 +197,7 @@ func (x *cli) promptList(l *prompts.Library, kinds []string) error {
 
 // offlineDrivers loads the driver specs without a server.
 func offlineDrivers() (*driver.Registry, error) {
-	return driver.Load(os.Getenv("WRAPI_DRIVER"), filepath.Join(configDir(), "drivers"), os.Getenv("WRAPI_DRIVERS_DIR"))
+	return driver.LoadWith(wrapperStore().Drivers(), os.Getenv("WRAPI_DRIVER"), filepath.Join(configDir(), "drivers"), os.Getenv("WRAPI_DRIVERS_DIR"))
 }
 
 func (x *cli) promptCompose(l *prompts.Library, p *promptChoice, drv string) error {

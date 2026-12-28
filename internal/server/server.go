@@ -23,7 +23,9 @@ import (
 	"sync"
 	"time"
 
+	"wrapi/internal/browser"
 	"wrapi/internal/client"
+	"wrapi/internal/crx"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 	"wrapi/internal/gpugate"
@@ -31,6 +33,7 @@ import (
 	"wrapi/internal/profile"
 	"wrapi/internal/prompts"
 	"wrapi/internal/redact"
+	"wrapi/internal/wrapper"
 
 	pw "github.com/mxschmitt/playwright-go"
 )
@@ -74,6 +77,11 @@ type Options struct {
 	// uncensored model; "": none. Answers that read as a refusal count as
 	// declined on every site while it is set.
 	Fallback string
+	// AdminKey opens the management endpoints (package admin); "": they stay
+	// closed.
+	AdminKey string
+	// Wrappers is the store behind /v1/wrappers and /v1/w; "": none.
+	Wrappers wrapper.Store
 }
 
 // Server wires engine calls to HTTP handlers.
@@ -96,6 +104,8 @@ type Server struct {
 	routerBusy bool       // a read is under way
 	routerList []map[string]any
 	rsess      routerSessions // conversations of "router/<model>" drivers
+
+	wrap wrappers
 }
 
 // New builds the handler set. All endpoints speak JSON (except the debug
@@ -141,6 +151,8 @@ func New(e *engine.Engine, opt Options) (*Server, error) {
 	s.mux.HandleFunc("POST /v1/profile", s.handleProfileSwitch)
 	s.mux.HandleFunc("GET /v1/screenshot", s.handleScreenshot)
 	s.mux.HandleFunc("GET /v1/page.html", s.handlePageHTML)
+	s.wrapperRoutes()
+	s.browserRoutes()
 	return s, nil
 }
 
@@ -222,6 +234,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(engine.WithHops(r.Context(), hops))
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	s.syncWrappers()
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -893,24 +906,9 @@ func (s *Server) handleProfileSwitch(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := profile.ValidName(req.Name); err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if _, err := s.opt.Profiles.Path(req.Name); err != nil {
-		respondError(w, http.StatusNotFound, err.Error())
-		return
-	}
-	_, dir, err := s.opt.Profiles.Resolve(req.Name)
-	if err == nil {
-		err = s.eng.SwitchProfile(req.Name, dir)
-	}
-	if err != nil {
+	if err := s.switchProfile(req.Name); err != nil {
 		respondErr(w, err)
 		return
-	}
-	if s.opt.ProfileDir != "" {
-		s.health.open(dir, "")
 	}
 	s.handleBrowserGet(w, r)
 }
@@ -1014,9 +1012,17 @@ func respondErr(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, engine.ErrLoggedOut):
 		status = http.StatusUnauthorized
-	case errors.Is(err, engine.ErrNotFound), errors.Is(err, driver.ErrUnknown):
+	case errors.Is(err, engine.ErrNotFound), errors.Is(err, driver.ErrUnknown), errors.Is(err, wrapper.ErrUnknown), errors.Is(err, wrapper.ErrNoAction), errors.Is(err, browser.ErrNone):
 		status = http.StatusNotFound
-	case errors.Is(err, engine.ErrConflict), errors.Is(err, profile.ErrInUse):
+	case errors.Is(err, wrapper.ErrArgs), errors.Is(err, browser.ErrArgs), errors.Is(err, crx.ErrBad), errors.Is(err, errRequest):
+		status = http.StatusBadRequest
+	case errors.Is(err, engine.ErrScript):
+		status = http.StatusUnprocessableEntity
+	case errors.Is(err, engine.ErrNoManage):
+		status = http.StatusNotImplemented
+	case errors.Is(err, wrapper.ErrFailed), errors.Is(err, crx.ErrStore):
+		status = http.StatusBadGateway
+	case errors.Is(err, wrapper.ErrExists), errors.Is(err, engine.ErrConflict), errors.Is(err, profile.ErrInUse):
 		status = http.StatusConflict
 	case errors.Is(err, engine.ErrLimit):
 		status = http.StatusTooManyRequests

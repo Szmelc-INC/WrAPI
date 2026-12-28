@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -117,8 +118,9 @@ type Config struct {
 	ProfileDir    string
 	DriverDirs    []string // extra driver directories, later ones win
 	DefaultDriver string
-	WindowMode    string // virtual | workspace | mini | visible | headless
-	Workspace     int    // dedicated workspace number
+	Wrapped       []*driver.Spec // drivers of wrappers
+	WindowMode    string         // virtual | workspace | mini | visible | headless
+	Workspace     int            // dedicated workspace number
 	MiniWidth     int
 	MiniHeight    int
 	HL            string        // hl= URL parameter (UI language)
@@ -126,6 +128,9 @@ type Config struct {
 	CacheDir      string        // HTTP cache location (empty: inside the profile)
 	CacheMB       int           // HTTP cache size limit (0: Chromium default)
 	IdleTab       time.Duration // close unused conversation tabs after this time (0: never)
+	// NoExtensions runs the browser without extensions, WRAPI's own included:
+	// it cannot be managed then.
+	NoExtensions bool
 	// Proxy routes the browser through one proxy (http://, socks5://…),
 	// e.g. a SilkRouter relay; empty: direct.
 	Proxy string
@@ -157,9 +162,14 @@ type Engine struct {
 	sessions map[string]*Session
 	shared   map[string]*tab          // driver id -> the one tab of a single_tab driver
 	apiSem   map[string]chan struct{} // driver id -> request slots of an api driver
+	wrapper  WrapperFunc              // answers the drivers of kind "wrapper"; nil: none
 
 	placeMu    sync.Mutex // serializes window placement, guards windowMode
 	windowMode string
+
+	cdp       pw.CDPSession // to the browser itself; nil when it cannot be managed
+	unmanaged string        // why not
+	extMu     sync.Mutex    // serializes changes of the extensions
 
 	quit chan struct{} // closed by Close
 }
@@ -236,7 +246,7 @@ func (s *Session) Turns() int {
 // Start launches the persistent browser context and places its window
 // according to cfg.WindowMode.
 func Start(cfg Config) (*Engine, error) {
-	registry, err := driver.Load(cfg.DefaultDriver, cfg.DriverDirs...)
+	registry, err := driver.LoadWith(cfg.Wrapped, cfg.DefaultDriver, cfg.DriverDirs...)
 	if err != nil {
 		return nil, err
 	}
@@ -302,11 +312,22 @@ func (e *Engine) launch() error {
 		args = append(args, fmt.Sprintf("--disk-cache-size=%d", e.cfg.CacheMB<<20))
 	}
 	on := surface(e.Mode())
+	// The headless shell has no extensions.
+	var extensions []string
+	drop := []string{"--enable-automation"}
+	if on != onNothing && !e.cfg.NoExtensions {
+		var err error
+		if extensions, err = e.prepareExtensions(); err != nil {
+			return fmt.Errorf("extensions: %w", err)
+		}
+		args = append(args, "--enable-unsafe-extension-debugging", "--load-extension="+strings.Join(extensions, ","))
+		drop = append(drop, "--disable-extensions")
+	}
 	opts := pw.BrowserTypeLaunchPersistentContextOptions{
 		Headless:          pw.Bool(on == onNothing),
 		Locale:            pw.String("en-US"),
 		Args:              args,
-		IgnoreDefaultArgs: []string{"--enable-automation"},
+		IgnoreDefaultArgs: drop,
 		// The server shuts Chromium down itself, after flushing state.
 		HandleSIGINT: pw.Bool(false), HandleSIGTERM: pw.Bool(false), HandleSIGHUP: pw.Bool(false),
 	}
@@ -344,8 +365,18 @@ func (e *Engine) launch() error {
 	e.mu.Lock()
 	old := e.display
 	e.ctx, e.alive, e.stopped, e.display = ctx, true, false, d
+	e.cdp, e.unmanaged = nil, ""
 	e.mu.Unlock()
 	old.stop()
+	if extensions != nil {
+		// Without them the browser still does its main job.
+		if err := e.loadExtensions(ctx, extensions); err != nil {
+			log.Printf("extensions: %v; the browser cannot be managed", err)
+			e.mu.Lock()
+			e.unmanaged = err.Error()
+			e.mu.Unlock()
+		}
+	}
 	ctx.OnClose(func(pw.BrowserContext) {
 		e.mu.Lock()
 		defer e.mu.Unlock()

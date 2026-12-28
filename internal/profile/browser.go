@@ -34,7 +34,7 @@ var AllKinds = []string{KindCookies, KindPasswords, KindStorage, KindHistory, Ki
 
 // DefaultKinds is what moves when no list is given. Sessions stay behind
 // so the first start does not reopen the source's tabs; extensions stay
-// behind because WrAPI's browser runs with --disable-extensions.
+// behind because WRAPI keeps its own (see `wrapi ext`).
 var DefaultKinds = []string{KindCookies, KindPasswords, KindStorage, KindHistory, KindBookmarks, KindSettings}
 
 // ParseKinds parses a comma-separated list of kinds ("" = DefaultKinds).

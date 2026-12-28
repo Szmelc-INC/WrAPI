@@ -18,10 +18,16 @@ import (
 	"wrapi/internal/driver"
 )
 
+// AdminHeader carries the key of the management endpoints.
+const AdminHeader = "X-Wrapi-Admin"
+
 // Client is one server.
 type Client struct {
 	Addr  string
 	Token string
+	// Admin is the key of the management endpoints (package admin); "": not
+	// sent.
+	Admin string
 	// NoLocal keeps refusals away from the local model that takes what the
 	// sites decline.
 	NoLocal bool
@@ -68,6 +74,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body any) (*http.R
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.Admin != "" {
+		req.Header.Set(AdminHeader, c.Admin)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

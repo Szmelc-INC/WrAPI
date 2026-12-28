@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"wrapi/internal/driver"
 	"wrapi/internal/engine"
 
 	pw "github.com/mxschmitt/playwright-go"
@@ -399,4 +400,11 @@ func replaceFile(path string, b []byte) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// cap notes whether a site ends its day quietly, see AutoSpec.LoudCap.
+func (h *health) cap(d *driver.Spec) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.capped[d.ID] = d.Auto != nil && d.Auto.Daily > 0 && !d.Auto.LoudCap
 }

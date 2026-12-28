@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"wrapi/internal/admin"
 	"wrapi/internal/client"
 	"wrapi/internal/driver"
 	"wrapi/internal/engine"
@@ -26,8 +28,21 @@ import (
 // --- HTTP ---
 
 // api is the server this invocation talks to.
+// adminKey is the key of the management endpoints. The one of this machine
+// only goes to this machine; for another server set WRAPI_ADMIN_KEY.
+func adminKey(addr string) string {
+	if k := os.Getenv("WRAPI_ADMIN_KEY"); k != "" {
+		return k
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if ip := net.ParseIP(host); err != nil || host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return ""
+	}
+	return admin.Read(stateDir())
+}
+
 func (x *cli) api() *client.Client {
-	return &client.Client{Addr: x.addr, Token: x.token, NoLocal: os.Getenv("WRAPI_NO_LOCAL") != ""}
+	return &client.Client{Addr: x.addr, Token: x.token, Admin: adminKey(x.addr), NoLocal: os.Getenv("WRAPI_NO_LOCAL") != ""}
 }
 
 // request performs an API call; the caller closes the body.
@@ -566,30 +581,6 @@ func (x *cli) download(path, file string) error {
 		return err
 	}
 	return os.WriteFile(file, b, 0o600)
-}
-
-func browserCmd(x *cli) error {
-	if err := x.client().parse(); err != nil {
-		return err
-	}
-	var out struct {
-		State   string `json:"state"`
-		Profile string `json:"profile"`
-		Path    string `json:"path"`
-	}
-	var err error
-	switch verb := x.arg(0); verb {
-	case "", "status":
-		err = x.get("/v1/browser", &out)
-	case "start", "stop", "restart":
-		err = x.post("/v1/browser", map[string]any{"action": verb}, &out)
-	default:
-		return usageError("usage: wrapi browser [status|start|stop|restart]")
-	}
-	if err != nil {
-		return err
-	}
-	return x.done(out, fmt.Sprintf("%s  profile %s  %s", paint(cAccB, out.State), out.Profile, paint(cDim, out.Path)))
 }
 
 type windowState struct {

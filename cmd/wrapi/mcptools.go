@@ -30,7 +30,7 @@ func toolArgs(c mcp.Call, v any) error {
 // the memory store, and — in a project directory — its files, the shell
 // and the functions, in the sandbox `wrapi agent` uses.
 func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
-	tools := []mcp.Tool{
+	tools := append(x.mcpWrappers(write), []mcp.Tool{
 		{
 			Name: "wrapi_web_search", ReadOnly: true,
 			Description: "Search the web through several engines at once: general (DuckDuckGo, Bing, Wikipedia, Hacker News), code (GitHub, GitLab, Stack Exchange, crates.io, npm, Packagist, AUR), papers (arXiv, Crossref), books (Open Library, Wiktionary), places (OpenStreetMap, Wikidata), the Internet Archive; Brave, Serper, Tavily, Exa, Jina when their key is set. Returns title, url and a snippet per hit.",
@@ -164,7 +164,8 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 				return string(b), err
 			},
 		},
-	}
+	}...)
+
 	tools = append(tools, smsFileTools(root, write)...)
 	tools = append(tools, mediaTools(root, write)...)
 	if write {
