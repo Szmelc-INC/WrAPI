@@ -31,7 +31,7 @@ var (
 
 // tools maps each tool to whether it takes a body.
 var tools = map[string]bool{
-	"list": false, "read": false, "search": false, "undo": false,
+	"list": false, "read": false, "search": false, "map": false, "undo": false,
 	"write": true, "edit": true, "patch": true, "run": true, "done": true,
 	"plan": true, "note": true, "ask": true, "delegate": true, "digest": true,
 	"fn": true,
@@ -113,6 +113,9 @@ func parseAction(block []string) (Action, bool) {
 	m := actionLine.FindStringSubmatch(strings.TrimRight(block[0], " \t"))
 	if m == nil {
 		return Action{}, false
+	}
+	if m[1] == "tree" {
+		m[1] = "map"
 	}
 	if _, ok := tools[m[1]]; !ok {
 		return Action{}, false
@@ -202,6 +205,7 @@ You work on a directory through a script. You see and change it only through act
 @list PATH - list a directory
 @read PATH - show a file, a page at a time (PDFs and documents as text); for some lines only add their range: @read PATH 120-180
 @search REGEX - find lines in all files (the regex on the action line)
+@map PATH - all files below PATH with their top-level symbols as name:line
 `)
 	if !a.Work.ReadOnly {
 		b.WriteString(`@write PATH - body: the complete new content of the file

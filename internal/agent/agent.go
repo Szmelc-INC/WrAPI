@@ -191,7 +191,7 @@ const (
 	maxHops   = 3
 	keptLog   = 200   // actions kept in the state
 	keptNotes = 20000 // UTF-16 units of notes kept
-	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @write, @edit, @patch, @undo, @run, @plan, @note, @digest or @done."
+	askAgain  = "Continue the task above. Reply only with your next action for the script: one fenced code block whose first line is @list, @read, @search, @map, @write, @edit, @patch, @undo, @run, @plan, @note, @digest or @done."
 	// digestParallel is the number of chats a @digest uses at once.
 	digestParallel = 2
 	// digestParts bounds the messages of one @digest.
@@ -230,7 +230,17 @@ func (a *Agent) Resume(ctx context.Context, st State) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		prompt = a.intro(st.Task, Clip(listing, min(room, 1500)), "")
+		listing = Clip(listing, min(room, 1500))
+		room -= Units(listing) + 50
+		more := a.Work.instructions(min(room/3, firstInstructions))
+		room -= Units(more)
+		// A map of a directory without code says no more than the listing.
+		if n := min(room/2, firstMap); n >= 300 {
+			if m, source, err := a.Work.Map(ctx, ".", n); err == nil && source {
+				more += "MAP (@map .):\n" + m + "\n"
+			}
+		}
+		prompt = a.intro(st.Task, listing, more)
 	} else {
 		prompt = a.handover("the run was interrupted and goes on in a new chat")
 	}
@@ -469,6 +479,7 @@ func (a *Agent) handover(why string) string {
 	room := a.room()
 	var b strings.Builder
 	fmt.Fprintf(&b, "This task continues earlier work (%s). Your plan, your notes and what was done so far follow; check the files rather than trusting them.\n", why)
+	b.WriteString(a.Work.instructions(min(room/6, firstInstructions)))
 	if a.st.Plan != "" {
 		b.WriteString("YOUR PLAN:\n" + Clip(a.st.Plan, room/5) + "\n")
 	}
@@ -522,7 +533,7 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 	// Reads of one reply share the message that carries the results.
 	reads := 0
 	for _, act := range actions {
-		if act.Tool == "read" {
+		if act.Tool == "read" || act.Tool == "map" {
 			reads++
 		}
 	}
@@ -584,6 +595,9 @@ func (a *Agent) do(ctx context.Context, act Action) (string, error) {
 		return a.delegate(ctx, act.Arg, act.Body)
 	case "read":
 		return a.read(ctx, act.Arg)
+	case "map":
+		text, _, err := a.Work.Map(ctx, act.Arg, min(a.page, mapUnits))
+		return text, err
 	case "patch":
 		text, paths, err := a.Work.Patch(act.Arg, act.Body)
 		a.touch(paths...)
