@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,7 +18,7 @@ import (
 // Embedder turns texts into vectors of one model.
 type Embedder interface {
 	Model() string
-	Embed(texts []string) ([][]float32, error)
+	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
 
 // EmbedOptions says where vectors come from.
@@ -34,6 +35,11 @@ type EmbedOptions struct {
 
 // OllamaAddress is where a local Ollama is expected.
 const OllamaAddress = "http://127.0.0.1:11434"
+
+// queryTimeout is how long a search waits for the vector of its query. An
+// Ollama busy with another model queues the call for minutes; key words
+// answer at once. It leaves time to load a small embedding model.
+const queryTimeout = 5 * time.Second
 
 // embedBatch is how many texts go in one call.
 const embedBatch = 16
@@ -125,7 +131,7 @@ type ollama struct {
 
 func (o *ollama) Model() string { return o.model }
 
-func (o *ollama) Embed(texts []string) ([][]float32, error) {
+func (o *ollama) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	var out [][]float32
 	for start := 0; start < len(texts); start += embedBatch {
 		end := min(start+embedBatch, len(texts))
@@ -134,7 +140,7 @@ func (o *ollama) Embed(texts []string) ([][]float32, error) {
 			Embeddings [][]float32 `json:"embeddings"`
 			Error      string      `json:"error"`
 		}
-		if err := postJSON(o.client, o.base+"/api/embed", "", body, &r); err != nil {
+		if err := postJSON(ctx, o.client, o.base+"/api/embed", "", body, &r); err != nil {
 			return nil, err
 		}
 		if r.Error != "" {
@@ -155,7 +161,7 @@ type openAI struct {
 
 func (o *openAI) Model() string { return o.model }
 
-func (o *openAI) Embed(texts []string) ([][]float32, error) {
+func (o *openAI) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	var out [][]float32
 	for start := 0; start < len(texts); start += embedBatch {
 		end := min(start+embedBatch, len(texts))
@@ -167,7 +173,7 @@ func (o *openAI) Embed(texts []string) ([][]float32, error) {
 			} `json:"data"`
 			Error *struct{ Message string } `json:"error"`
 		}
-		if err := postJSON(o.client, o.url, o.key, body, &r); err != nil {
+		if err := postJSON(ctx, o.client, o.url, o.key, body, &r); err != nil {
 			return nil, err
 		}
 		if r.Error != nil {
@@ -206,8 +212,8 @@ func ollamaTags(base string, client *http.Client) (map[string]bool, error) {
 	return names, nil
 }
 
-func postJSON(client *http.Client, url, key string, body []byte, v any) error {
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+func postJSON(ctx context.Context, client *http.Client, url, key string, body []byte, v any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

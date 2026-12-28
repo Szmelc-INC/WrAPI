@@ -33,18 +33,26 @@ func (x *cli) expandMemory(text string) string {
 	if err != nil {
 		return x.hookNote(text, queries, "the memory store does not open: "+err.Error())
 	}
+	off := ""
 	for _, m := range queries {
 		found, err := s.Search(m[1], memoryHookNotes)
 		if err != nil {
 			text = strings.Replace(text, m[0], "[memory: not searched, "+err.Error()+"]", 1)
 			continue
 		}
+		if s.MeaningOff != "" {
+			// Not asked again for this prompt: each query would wait.
+			off, s.Embed = s.MeaningOff, nil
+			if !x.json {
+				fmt.Fprintln(os.Stderr, paint(cDim, fmt.Sprintf("@memory: by key words only: %v", s.MeaningErr)))
+			}
+		}
 		if len(found) == 0 {
-			text = strings.Replace(text, m[0], "[memory: nothing found]", 1)
+			text = strings.Replace(text, m[0], "[memory: nothing found]"+keysOnlyNote(off), 1)
 			continue
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "From the memory store, for %q:", m[1])
+		fmt.Fprintf(&b, "From the memory store, for %q:%s", m[1], keysOnlyNote(off))
 		for _, r := range found {
 			n, err := s.Get(r.ID)
 			if err != nil {
@@ -55,6 +63,16 @@ func (x *cli) expandMemory(text string) string {
 		text = strings.Replace(text, m[0], b.String(), 1)
 	}
 	return text
+}
+
+// keysOnlyNote tells the reader of a search that meaning took no part and
+// why; it is empty when nothing went wrong. It may go to a web AI, so it
+// holds no address.
+func keysOnlyNote(off string) string {
+	if off == "" {
+		return ""
+	}
+	return " (searched by key words only: " + off + ")"
 }
 
 // hookNote leaves the prompt as it is and says why the hook did not run.

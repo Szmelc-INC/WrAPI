@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -224,7 +226,7 @@ type fakeEmbedder struct {
 
 func (f *fakeEmbedder) Model() string { return f.model }
 
-func (f *fakeEmbedder) Embed(texts []string) ([][]float32, error) {
+func (f *fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
 	f.calls++
 	out := make([][]float32, len(texts))
 	for i, t := range texts {
@@ -310,8 +312,63 @@ func TestSearchFusion(t *testing.T) {
 type failingEmbedder struct{}
 
 func (failingEmbedder) Model() string { return "broken" }
-func (failingEmbedder) Embed([]string) ([][]float32, error) {
+func (failingEmbedder) Embed(context.Context, []string) ([][]float32, error) {
 	return nil, errors.New("no model loaded")
+}
+
+// A model that is busy costs a search its short deadline, not the long one
+// of the client, and the search says so; reindex waits.
+func TestSearchSlowEmbedder(t *testing.T) {
+	var delay atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Input []string }
+		json.NewDecoder(r.Body).Decode(&body)
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(time.Duration(delay.Load())):
+		}
+		vecs := make([][]float32, len(body.Input))
+		for i := range vecs {
+			vecs[i] = []float32{1, 0}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"embeddings": vecs})
+	}))
+	defer server.Close()
+	s := testStore(t)
+	car := put(t, s, "", "", "The car is red.")
+	put(t, s, "", "", "An automobile, blue.")
+	s.Embed, _ = NewEmbedder(EmbedOptions{URL: server.URL, Model: "m"})
+
+	delay.Store(int64(time.Minute))
+	s.queryTimeout = 50 * time.Millisecond
+	start := time.Now()
+	got, err := s.Search("car", 5)
+	if err != nil || len(got) != 1 || got[0].ID != car.ID || got[0].Why != WhyKeys {
+		t.Errorf("a busy model: %+v %v", got, err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("a busy model held the search for %s", d)
+	}
+	if s.MeaningOff != "the embedding model did not answer within 50ms" {
+		t.Errorf("the reason: %q", s.MeaningOff)
+	}
+
+	// Reindex is not held to the deadline of a query.
+	delay.Store(int64(200 * time.Millisecond))
+	if _, err := s.Reindex(); err != nil {
+		t.Errorf("reindex with a slow model: %v", err)
+	}
+	if st, _ := s.Stats(); st.Vectors != 2 {
+		t.Errorf("reindex with a slow model: %d vectors", st.Vectors)
+	}
+
+	// A model that is back takes part, and the reason is gone.
+	delay.Store(0)
+	s.queryTimeout = 10 * time.Second
+	if got, err = s.Search("car", 5); err != nil || len(got) != 2 || s.MeaningOff != "" || s.MeaningErr != nil {
+		t.Errorf("a model that is back: %+v %v %q", got, err, s.MeaningOff)
+	}
 }
 
 func hasSQLite() bool {
@@ -472,7 +529,7 @@ func TestNewEmbedder(t *testing.T) {
 	if e == nil || why != "" || e.Model() != "m1" {
 		t.Fatalf("openai: %v %q", e, why)
 	}
-	v, err := e.Embed([]string{"a", "b"})
+	v, err := e.Embed(context.Background(), []string{"a", "b"})
 	if err != nil || len(v) != 2 || v[0][0] != 0.3 || v[1][1] != 0.2 { // put back in the order of the texts
 		t.Errorf("openai vectors: %v %v", v, err)
 	}
@@ -485,7 +542,7 @@ func TestNewEmbedder(t *testing.T) {
 	if e == nil || why != "" || e.Model() != "nomic-embed-text:latest" {
 		t.Fatalf("ollama: %v %q", e, why)
 	}
-	if _, err := e.Embed([]string{"x", "y"}); err != nil || seen[len(seen)-1].path != "/api/embed" {
+	if _, err := e.Embed(context.Background(), []string{"x", "y"}); err != nil || seen[len(seen)-1].path != "/api/embed" {
 		t.Errorf("ollama call: %v %+v", err, seen[len(seen)-1])
 	}
 	// A model it does not have is refused rather than pulled.
