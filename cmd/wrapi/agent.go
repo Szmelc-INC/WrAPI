@@ -135,6 +135,7 @@ func agentCmd(x *cli) error {
 	noRun := x.fs.Bool("no-run", false, "do not run commands")
 	noCheck := x.fs.Bool("no-check", false, "do not run the project's check (@test) by itself after changes")
 	network := x.fs.Bool("net", false, "let commands use the network, local services included")
+	noCache := x.fs.Bool("no-cache", false, "start every command with an empty ~/.cache instead of the one kept for the directory (always: WRAPI_SANDBOX_CACHE=off); no effect with -runner")
 	fns := x.fs.String("fn", "", "offer these functions to the AI as @fn: `names` (a,b; see wrapi fn list); they run in the sandbox (default: the setting functions)")
 	var ro dirList
 	x.fs.Var(&ro, "ro", "show commands this `directory` read-only, e.g. a toolchain (repeatable)")
@@ -315,7 +316,7 @@ func agentCmd(x *cli) error {
 	rec := agent.Record{
 		Task: task, Dir: work.Dir, Driver: *drv, Steps: max(*steps, 0), Turns: *turns, ChatChars: *chatChars, Depth: max(*depth, 0),
 		Reply: *replyTimeout, Command: *runTimeout, Patience: *patience,
-		ReadOnly: *readOnly, NoRun: *noRun, NoCheck: *noCheck, Net: *network, RO: ro, Runner: run, Functions: fnNames, NoLocal: *noLocal || len(run) > 0 && !set["no-local"], Keep: *keep, Notify: *notify, Prompts: choice,
+		ReadOnly: *readOnly, NoRun: *noRun, NoCheck: *noCheck, Net: *network, NoCache: *noCache, RO: ro, Runner: run, Functions: fnNames, NoLocal: *noLocal || len(run) > 0 && !set["no-local"], Keep: *keep, Notify: *notify, Prompts: choice,
 	}
 	if background && !set["patience"] {
 		rec.Patience = 0
@@ -648,6 +649,16 @@ func checkSandbox(ctx context.Context, s *agent.Sandbox) error {
 	return err
 }
 
+// sandboxCacheOff is the setting that turns off the caches of sandboxed
+// commands everywhere: agents, functions, chains and MCP.
+func sandboxCacheOff() bool {
+	switch strings.ToLower(os.Getenv("WRAPI_SANDBOX_CACHE")) {
+	case "off", "0", "false", "no":
+		return true
+	}
+	return false
+}
+
 func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record, st *agent.State, onEvent func(agent.Event)) (string, error) {
 	work, err := agent.OpenWorkspace(rec.Dir)
 	if err != nil {
@@ -659,7 +670,7 @@ func (x *cli) agentStart(ctx context.Context, j *agent.Journal, rec agent.Record
 	work.As = rec.Origin
 	work.Undo = j.Checkpoints(rec)
 	if !rec.NoRun {
-		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command, As: rec.Origin}
+		sandbox := &agent.Sandbox{Net: rec.Net, RO: rec.RO, Runner: rec.Runner, Timeout: rec.Command, As: rec.Origin, NoCache: rec.NoCache || sandboxCacheOff()}
 		if err := checkSandbox(ctx, sandbox); err != nil {
 			return "", err
 		}

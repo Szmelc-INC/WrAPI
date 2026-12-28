@@ -224,7 +224,9 @@ text it reads, so:
   limit. `-ro DIR` adds a toolchain, `-no-run` turns commands off. The home
   is empty on every command except `~/.cache`, kept per directory in
   `~/.cache/wrapi/sandbox/NAME-HASH` (Go, npm, pip and cargo caches point
-  there), so builds and checks start warm; delete it to start cold;
+  there), so builds and checks start warm; delete it to start cold. Caches
+  that no command has used for 30 days are removed. `-no-cache` does without
+  for a run, `WRAPI_SANDBOX_CACHE=off` for all agents, functions, chains and MCP tools;
 - `-runner "PROG ARGS"` hands every command to a program of yours instead, as
   `PROG ARGS -- argv…` (stdin, combined output and exit code pass through): for
   directories you do not trust, e.g. a container that has the directory mounted.

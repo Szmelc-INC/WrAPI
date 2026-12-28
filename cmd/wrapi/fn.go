@@ -285,7 +285,7 @@ func (x *cli) fnTest(l *functions.Library, name string, argv []string, dir strin
 	}
 	defer work.Close()
 	work.ReadOnly = !write
-	sandbox := &agent.Sandbox{Net: network}
+	sandbox := &agent.Sandbox{Net: network, NoCache: sandboxCacheOff()}
 	ctx := context.Background()
 	if err := sandbox.Check(ctx); err != nil {
 		return fmt.Errorf("functions run in the sandbox: %w", err)

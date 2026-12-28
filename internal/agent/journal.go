@@ -37,6 +37,7 @@ type Record struct {
 	NoRun     bool           `json:"no_run,omitempty"`
 	NoCheck   bool           `json:"no_check,omitempty"` // no automatic @test
 	Net       bool           `json:"net,omitempty"`
+	NoCache   bool           `json:"no_cache,omitempty"` // commands start with an empty cache
 	RO        []string       `json:"ro,omitempty"`
 	Runner    []string       `json:"runner,omitempty"`    // runs the commands instead of bubblewrap
 	Functions []string       `json:"functions,omitempty"` // names offered as @fn

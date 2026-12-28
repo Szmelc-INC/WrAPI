@@ -209,7 +209,7 @@ func (x *cli) mcpToolkit(root string, write bool) []mcp.Tool {
 			return nil, err
 		}
 		work.ReadOnly = !write
-		work.Sandbox = &agent.Sandbox{Net: mcpNet()}
+		work.Sandbox = &agent.Sandbox{Net: mcpNet(), NoCache: sandboxCacheOff()}
 		return work, nil
 	}
 	act := func(ctx context.Context, tool, arg, body string) (string, error) {

@@ -383,7 +383,7 @@ func (x *cli) mcpAgent(ctx context.Context, c mcp.Call, task, drv, dir string, s
 	defer work.Close()
 	work.ReadOnly = !write
 	if write {
-		box := &agent.Sandbox{Timeout: 2 * time.Minute}
+		box := &agent.Sandbox{Timeout: 2 * time.Minute, NoCache: sandboxCacheOff()}
 		if err := box.Check(ctx); err != nil {
 			return "", err
 		}
