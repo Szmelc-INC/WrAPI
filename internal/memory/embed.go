@@ -24,8 +24,8 @@ type Embedder interface {
 // EmbedOptions says where vectors come from.
 type EmbedOptions struct {
 	URL string // an OpenAI-compatible embeddings endpoint, or the root of an Ollama
-	// Ollama is where a local Ollama is looked for when URL is empty
-	// (OllamaAddress).
+	// Ollama is where a local Ollama is looked for when URL is empty; empty:
+	// OllamaCPUAddress, then OllamaAddress.
 	Ollama string
 	Key    string // the bearer token of URL
 	Model  string // the model; empty: WRAPI_EMBED_MODEL, or the first embedding model Ollama has
@@ -35,6 +35,15 @@ type EmbedOptions struct {
 
 // OllamaAddress is where a local Ollama is expected.
 const OllamaAddress = "http://127.0.0.1:11434"
+
+// OllamaCPUAddress is where a second, CPU-only Ollama for embeddings is
+// expected (szmelc-mem-embedder runs one). It goes first: an embedding model
+// loaded on the GPU evicts the big model there, and loading that one again
+// takes far longer than a small embedding does on the CPU.
+const OllamaCPUAddress = "http://127.0.0.1:11435"
+
+// localOllamas are the places to look, in order; tests put their own here.
+var localOllamas = []string{OllamaCPUAddress, OllamaAddress}
 
 // queryTimeout is how long a search waits for the vector of its query. An
 // Ollama busy with another model queues the call until that one is done, which
@@ -85,47 +94,57 @@ func NewEmbedder(o EmbedOptions) (Embedder, string) {
 		return &openAI{url: strings.TrimRight(o.URL, "/") + "/embeddings", key: o.Key, model: o.Model, client: client}, ""
 	}
 
-	// A local Ollama, when one is answering.
-	base := o.Ollama
-	if base == "" {
-		base = OllamaAddress
+	// A local Ollama that has the model: the first one that does. Calls stay
+	// with it: one that fails does not go on to the next, which would load the
+	// model on the GPU after all.
+	bases := localOllamas
+	if o.Ollama != "" {
+		bases = []string{o.Ollama}
 	}
-	probe := &http.Client{Timeout: 1500 * time.Millisecond}
-	tags, err := ollamaTags(base, probe)
-	if err != nil {
-		return nil, "no embedding endpoint: WRAPI_EMBED_URL is unset and Ollama does not answer on " + base
+	why := ""
+	for _, base := range bases {
+		tags, err := ollamaTags(base, &http.Client{Timeout: 1500 * time.Millisecond})
+		if err != nil {
+			continue
+		}
+		model, missing := embedModel(tags, o.Model)
+		if missing == "" {
+			return &ollama{base: base, model: model, client: client}, ""
+		}
+		why = missing
 	}
-	if o.Model == "" {
-		names := make([]string, 0, len(tags))
-		for name := range tags {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		// The first model whose name says it embeds, the best known names first.
-		for _, part := range []string{"embed", "bge", "nomic", "e5"} {
-			for _, name := range names {
-				if strings.Contains(name, part) {
-					o.Model = name
-					break
-				}
-			}
-			if o.Model != "" {
-				break
-			}
-		}
-		if o.Model == "" {
-			return nil, "Ollama has no embedding model: ollama pull nomic-embed-text, or set WRAPI_EMBED_MODEL"
-		}
+	if why == "" {
+		why = "no embedding endpoint: WRAPI_EMBED_URL is unset and Ollama does not answer on " + strings.Join(bases, " or ")
 	}
-	if !tags[o.Model] {
+	return nil, why
+}
+
+// embedModel is the model to embed with, of those an Ollama has: the one asked
+// for, or the first whose name says it embeds. Without one it says why.
+func embedModel(tags map[string]bool, want string) (model, why string) {
+	if want != "" {
 		// Not pulled: Ollama would pull it on the first call, which can
 		// take minutes; ask for it instead.
-		base := strings.SplitN(o.Model, ":", 2)[0]
-		if !tags[base] && !tags[base+":latest"] {
-			return nil, fmt.Sprintf("Ollama does not have %s: ollama pull %s, or set WRAPI_EMBED_MODEL", o.Model, o.Model)
+		base := strings.SplitN(want, ":", 2)[0]
+		if !tags[want] && !tags[base] && !tags[base+":latest"] {
+			return "", fmt.Sprintf("Ollama does not have %s: ollama pull %s, or set WRAPI_EMBED_MODEL", want, want)
+		}
+		return want, ""
+	}
+	names := make([]string, 0, len(tags))
+	for name := range tags {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	// The best known names first.
+	for _, part := range []string{"embed", "bge", "nomic", "e5"} {
+		for _, name := range names {
+			if strings.Contains(name, part) {
+				return name, ""
+			}
 		}
 	}
-	return &ollama{base: base, model: o.Model, client: client}, ""
+	return "", "Ollama has no embedding model: ollama pull nomic-embed-text, or set WRAPI_EMBED_MODEL"
 }
 
 type ollama struct {

@@ -74,7 +74,9 @@ func (s *Store) Search(query string, k int, tags ...string) ([]Result, error) {
 	keys := NewIndex(chunks).Search(query, depth)
 	var mean []Hit
 	s.MeaningOff, s.MeaningErr = "", nil
-	if s.Embed != nil {
+	// Without notes there is nothing to compare the query with, so no model is
+	// loaded for it.
+	if s.Embed != nil && len(chunks) > 0 {
 		if mean, err = s.byMeaning(chunks, query, depth); err != nil {
 			s.MeaningOff, s.MeaningErr = "the embedding model failed", err
 			if errors.Is(err, errQueryTimeout) {
