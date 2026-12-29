@@ -398,6 +398,10 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 		return err
 	}
 	err = failover(ctx, ids, func() bool { return began }, try)
+	if len(ids) == 1 && req.ephemeral && held == nil && !began && ctx.Err() == nil && errors.Is(err, engine.ErrWebResults) {
+		log.Printf("%s showed web results instead of an answer, asking it once more", ids[0])
+		err = try(ids[0])
+	}
 	if err != nil && !began && !continuing && ctx.Err() == nil && s.mayFallBack(req, ids, err) {
 		fb := s.opt.Fallback
 		log.Printf("every site declined the prompt, asking %s", fb)

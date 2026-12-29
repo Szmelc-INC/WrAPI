@@ -55,6 +55,32 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// Google AI Mode sometimes lists web results instead of answering.
+func TestGoogleDeclined(t *testing.T) {
+	r, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := r.Get("google-ai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const list = "#### Here are top web results for exploring this topic:\n\nGitHub·https://github.com"
+	for text, want := range map[string]bool{
+		list:                                 true,
+		"1 site\n\n" + list:                  true,
+		"10 sites\n\n" + list:                true,
+		"Here are the top web results for x": true,
+		"10 sites worth a visit:\n\n- a":     false,
+		"It printed this:\n\n" + list:        false,
+		"3":                                  false,
+	} {
+		if got := g.Declined.MatchString(text); got != want {
+			t.Errorf("%q: declined %t, want %t", text, got, want)
+		}
+	}
+}
+
 func TestAutoSpec(t *testing.T) {
 	spec := func(auto string) error {
 		_, err := Parse([]byte(`{"id":"x","label":"x","start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e","auto":` + auto + `}`))

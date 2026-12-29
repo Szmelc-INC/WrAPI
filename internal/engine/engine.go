@@ -51,6 +51,10 @@ var (
 	ErrUnavailable = errors.New("the AI is not available right now")
 	// ErrDeclined means the AI would not answer this prompt; the site is fine.
 	ErrDeclined = errors.New("the AI declined this prompt")
+	// ErrWebResults is the ErrDeclined of an answer that matches a driver's
+	// declined_re. Unlike a refusal it comes and goes: the same prompt in a
+	// new conversation is often answered.
+	ErrWebResults = fmt.Errorf("%w (it showed web results instead of an answer)", ErrDeclined)
 	// ErrChatFull means the site will not take more in this conversation;
 	// a new one may go on.
 	ErrChatFull = errors.New("the conversation is too long to go on")
