@@ -97,6 +97,7 @@ func commands() []command {
 		{gCloud, "upload", "FILE", "send a file to a free host (Litterbox, 0x0.st, tmpfiles, temp.sh, Catbox), print its public link: --host, --expire 1h | 3d …, --hosts", uploadCmd, nil, false},
 		{gCloud, "media", "VERB PROMPT…", "make a file with free tiers: image | video | music | speech PROMPT (-o FILE, --provider) | providers", mediaCmd, mediaVerbs, false},
 		{gCloud, "sms", "[VERB] …", "free receive-SMS numbers, read-only: numbers | inbox NUMBER | providers", smsCmd, smsVerbs, false},
+		{gCloud, "2nr", "[VERB] …", "your own 2nr / 2no account, private second numbers: login | numbers | inbox | send | calls | status | logout (see `wrapi 2nr --help`)", twonrCmd, twonrVerbs, false},
 
 		{gService, "daemon", "[VERB]", "run the server in the background: start | stop | status | logs | enable …", daemonCmd, daemonVerbs, false},
 		{gService, "serve", "", "run the HTTP server in the foreground", serveCmd, nil, false},
@@ -364,6 +365,9 @@ func (x *cli) help() {
 	}
 	if x.cmd.name == "mail" {
 		mailHelp(w)
+	}
+	if x.cmd.name == "2nr" {
+		twonrHelp(w)
 	}
 	if x.cmd.name == "agents" {
 		agentsHelp(w)

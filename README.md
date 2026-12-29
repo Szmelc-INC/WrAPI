@@ -67,6 +67,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 | `wrapi search …`   | the web through many engines at once: `QUERY`, `engines`, `fetch URL`, see [Tools](#tools-the-web-files-shell-functions-memory) |
 | `wrapi memory …`   | notes as Markdown, found by key words, meaning and SQL: `add`, `search`, `ls`, `show ID`, `rm ID`, `stats`, `sql`, `reindex`, `path`, see [Memory](#memory) |
 | `wrapi mail …`     | disposable e-mail: `new`, `inbox`, `read ID`, `wait-otp` (one-time codes, verification links), `ls`, `rm`, `providers`, see [Mail](#mail) |
+| `wrapi 2nr …`      | your own 2nr / 2no account: `login`, `numbers`, `inbox`, `send`, `calls`, `status`, `logout`, see [2nr / 2no](#2nr--2no) |
 | `wrapi prompt …`   | system, role, context, task and soul prompts: `list`, `show`, `compose`, `new`, `path`, `check`, `install` (the soul pack as `SOUL.md`, `MORALITY.md`, …), see [Prompts](#prompts) |
 | `wrapi fn …`       | functions, our own tools in any language that agents call as `@fn` and chains as `do: fn`: `list`, `show NAME`, `test NAME ARGS`, `new NAME`, `path`, `check`, see [Functions](#functions) |
 | `wrapi new` / `clear` / `sessions` / `rm ID` | manage conversations |
@@ -1163,6 +1164,39 @@ waits for a deliberate design. Hosts implement `filehost.Host`
 MCP: `wrapi_sms_numbers`, `wrapi_sms_inbox` (read-only) and, with write
 access and a project directory (not home, not `/`), `wrapi_upload` for a
 file inside that directory.
+
+### 2nr / 2no
+
+`wrapi 2nr` works with **your own** account of the Polish second-number app
+(Android "2nr premium", iOS "2no"): private numbers, texts, call log.
+
+```sh
+wrapi 2nr login you@example.com        # asks for the password; or: … < password-file
+wrapi 2nr login -with-token            # token of an open session, for accounts made with Google
+wrapi 2nr numbers                      # ID, NUMBER, NAME, UNTIL
+wrapi 2nr inbox                        # all numbers; or: inbox NUMBER PHONE
+wrapi 2nr calls                        # call log; or: calls NUMBER
+wrapi 2nr send -from 12 "+48 111 222 333" "text"   # asks first; -yes for scripts
+wrapi 2nr logout
+```
+
+**Unofficial, and not yet tried on the live service.** 2nr has no public
+API; the protocol was read from the Android app 2.1.18 (July 2025) and is
+tested only against a fake server. Its site answers plain clients with
+Cloudflare 403, so the API may refuse this one too: `wrapi` then says so and
+does not try to get around it. Using it may be against the service's terms.
+
+| Fact | Known from |
+|------|------------|
+| `POST https://api.2nr.xyz/…` with `{"id": N, "query": {…}}`; `GET /config` maps `N` to service and action | app code |
+| login: `auth/login` with e-mail, password, device id; the token comes in `Set-Cookie` and goes back as `Cookie: token=…; x-app-version=52` | app code |
+| "Sign in with Google" needs an ID token issued to the app itself, so it is not offered | app code |
+| recipient as nine digits without `+48`; `inbox` as one entry per conversation; date format | guess |
+
+`send` reaches a real person: it asks first (or takes `-yes`), sends once and
+never retries. The token is kept in `~/.local/state/wrapi/2nr.json` (0600),
+the password nowhere. These numbers are private, so they are not in
+`wrapi sms` and have no MCP tools.
 
 ## Media
 
