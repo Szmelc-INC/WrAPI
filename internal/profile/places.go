@@ -1,7 +1,10 @@
 package profile
 
 import (
+	"crypto/md5"
 	_ "embed"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -10,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // Firefox keeps history and bookmarks in one database, places.sqlite.
@@ -102,9 +106,10 @@ func urlHost(s string) string {
 }
 
 // bookmark is a node of Chromium's Bookmarks file. The browser fills in the
-// ids it needs that are missing here.
+// ids it needs that are missing here. A folder without children must say so
+// ([], not nil), or Chromium rejects the whole file.
 type bookmark struct {
-	Children []*bookmark `json:"children,omitempty"`
+	Children []*bookmark `json:"children,omitzero"`
 	Added    string      `json:"date_added"`
 	Modified string      `json:"date_modified,omitempty"`
 	ID       string      `json:"id"`
@@ -114,8 +119,32 @@ type bookmark struct {
 }
 
 type bookmarkFile struct {
-	Roots   map[string]*bookmark `json:"roots"`
-	Version int                  `json:"version"`
+	Checksum string               `json:"checksum"` // Chromium 143 rejects a file without one
+	Roots    map[string]*bookmark `json:"roots"`
+	Version  int                  `json:"version"`
+}
+
+// bookmarkRoots are the roots in the order of the checksum.
+var bookmarkRoots = []string{"bookmark_bar", "other", "synced"}
+
+// checksum is that of Chromium's BookmarkCodec.
+func (f bookmarkFile) checksum() string {
+	h := md5.New()
+	var add func(b *bookmark)
+	add = func(b *bookmark) {
+		h.Write([]byte(b.ID))
+		_ = binary.Write(h, binary.LittleEndian, utf16.Encode([]rune(b.Name)))
+		h.Write([]byte(b.Type + b.URL))
+		for _, c := range b.Children {
+			add(c)
+		}
+	}
+	for _, r := range bookmarkRoots {
+		if b := f.Roots[r]; b != nil {
+			add(b)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // firefoxBookmarks rebuilds the tree from Firefox's fixed roots down, which
@@ -142,7 +171,8 @@ func firefoxBookmarks(db, dst string, keep func(string) bool) error {
 	last := 0
 	id := func() string { last++; return strconv.Itoa(last) }
 	var walk func(parent string) []*bookmark
-	walk = func(parent string) (out []*bookmark) {
+	walk = func(parent string) []*bookmark {
+		out := []*bookmark{}
 		list := kids[parent]
 		delete(kids, parent) // a damaged database may hold a loop
 		for _, i := range list {
@@ -173,7 +203,7 @@ func firefoxBookmarks(db, dst string, keep func(string) bool) error {
 		{"other", "Other bookmarks", []string{"menu________", "unfiled_____"}},
 		{"synced", "Mobile bookmarks", []string{"mobile______"}},
 	} {
-		b := &bookmark{ID: id(), Type: "folder", Name: r.name, Added: "0"}
+		b := &bookmark{ID: id(), Type: "folder", Name: r.name, Added: "0", Children: []*bookmark{}}
 		for _, g := range r.from {
 			if at, ok := root[g]; ok {
 				b.Children = append(b.Children, walk(at)...)
@@ -181,6 +211,7 @@ func firefoxBookmarks(db, dst string, keep func(string) bool) error {
 		}
 		f.Roots[r.key] = b
 	}
+	f.Checksum = f.checksum()
 	j, err := json.MarshalIndent(f, "", "   ")
 	if err != nil {
 		return err

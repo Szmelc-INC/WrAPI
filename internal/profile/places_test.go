@@ -42,6 +42,9 @@ func placesOf(t *testing.T, o BrowserImport) (Transfer, map[string]string, []str
 		walk = func(path string, b *bookmark) {
 			for _, c := range b.Children {
 				if c.Type == "folder" {
+					if c.Children == nil {
+						t.Errorf("folder %q has no children key; Chromium would reject the file", c.Name)
+					}
 					marks = append(marks, path+"/"+c.Name+"/")
 				} else if !strings.Contains(c.URL, "mozilla") {
 					marks = append(marks, path+"/"+c.Name+" "+c.URL)
@@ -49,7 +52,10 @@ func placesOf(t *testing.T, o BrowserImport) (Transfer, map[string]string, []str
 				walk(path+"/"+c.Name, c)
 			}
 		}
-		for _, r := range []string{"bookmark_bar", "other", "synced"} {
+		for _, r := range bookmarkRoots {
+			if f.Roots[r].Children == nil {
+				t.Errorf("root %s has no children key", r)
+			}
 			walk(r, f.Roots[r])
 		}
 	}
@@ -86,6 +92,10 @@ func TestImportFirefoxPlaces(t *testing.T) {
 	}
 	if !reflect.DeepEqual(marks, wantMarks) || tr.Bookmarks != 5+4 { // 4 of Firefox's own
 		t.Errorf("%d bookmarks: %q", tr.Bookmarks, marks)
+	}
+	// The sum that Chromium 151 to 158 wrote for this very tree.
+	if b, _ := os.ReadFile(filepath.Join(tr.Target, "Default", "Bookmarks")); !strings.Contains(string(b), `"checksum": "78df245c54ed7ce77ba809cfaf03851e"`) {
+		t.Error("wrong bookmark checksum")
 	}
 	if fi, err := os.Stat(filepath.Join(tr.Target, "Default", "Bookmarks")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("Bookmarks: %v, %v", fi, err)

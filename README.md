@@ -1459,7 +1459,7 @@ wrapi profile import old thorium.zip --use  # a zipped profile of another browse
 wrapi profile import thorium ~/.config/thorium --cache   # or take one profile of another browser
 wrapi profile import brave ~/.config/BraveSoftware/Brave-Browser --from-profile "Profile 2"
 wrapi profile import g ~/.config/chromium --only cookies,passwords --domains google.com
-wrapi profile import ff ~/.mozilla/firefox  # cookies and passwords of a Firefox profile
+wrapi profile import ff ~/.mozilla/firefox  # cookies, passwords, history and bookmarks of a Firefox profile
 wrapi profile export work --to-browser ~/.config/chromium  # …and back, as profile "WrAPI-work"
 wrapi profile clean work                 # drop regenerable caches, keep logins
 wrapi profile rename|rm|path|current …
@@ -1539,8 +1539,8 @@ starts with the SHA-256 of its host, which the export adds or strips for an
 older or newer target. Needs `sqlite3`; keyring sources need `secret-tool`.
 
 **From Firefox** (and forks with the same files, such as LibreWolf or Zen),
-`import NAME DIR` takes cookies and saved passwords; the rest is kept in
-formats of its own and stays behind. DIR is the directory with `profiles.ini`
+`import NAME DIR` takes cookies, saved passwords, history and bookmarks; the
+rest is kept in formats of its own and stays behind. DIR is the directory with `profiles.ini`
 or one profile directory. The default is the profile the installed Firefox
 starts with; `--from-profile` takes a directory name (`ab12cd34.default`) or a
 display name. Firefox may be running. `--only` and `--domains` work as above.
@@ -1554,6 +1554,15 @@ display name. Firefox may be running. `--only` and `--domains` work as above.
 - Cookies of containers and partitioned (third-party) cookies are left out:
   they would replace the normal cookie of the same name. Firefox's own
   secrets, such as its Sync keys, are never copied.
+- History keeps every visit with its time, except downloads, frames, reloads
+  and pages that only redirected. Chromium itself forgets visits older than
+  90 days, so older ones disappear again while the profile is in use.
+- The bookmarks toolbar becomes the bookmarks bar; the bookmarks menu and
+  "Other Bookmarks" go to "Other bookmarks", mobile ones to "Mobile
+  bookmarks". Tags, keywords, separators, saved searches, `about:` pages and
+  site icons are left out.
+- `--domains` also picks history and bookmarks by site here, and drops the
+  folders that this empties.
 - Session cookies are not in Firefox's database, so sites that use only those
   ask for a login again.
 
