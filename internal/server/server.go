@@ -334,6 +334,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	})
 	for _, d := range drivers {
 		s.health.describe(d["id"].(string), d)
+		if spec, err := s.drivers.Get(d["id"].(string)); err == nil && spec.API != nil && spec.API.GPU {
+			d["min_reply_s"] = spec.DefaultTimeoutS() // clients send a timeout_s of their own
+		}
 		if d["id"] == s.opt.Fallback {
 			d["refusal_local"] = "quiet"
 			if gpugate.Read().Open {

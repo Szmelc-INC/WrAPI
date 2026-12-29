@@ -78,3 +78,38 @@ func TestDeclinedGoesLocal(t *testing.T) {
 		t.Fatal("rerouted although the server does not")
 	}
 }
+
+// A driver on the local GPU gets its own least time for a reply, whatever the
+// run asks for, also when it is the run's only driver; other sites do not.
+func TestMinReply(t *testing.T) {
+	ctx := context.Background()
+	timeout := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"wrapi":{"id":"a","default":true}},{"wrapi":{"id":"gpu","min_reply_s":600}}]}`)
+			return
+		}
+		if r.Method == "POST" {
+			var in struct {
+				TimeoutS int `json:"timeout_s"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			timeout = in.TimeoutS
+			fmt.Fprint(w, `{"answer":"x"}`)
+		}
+	}))
+	defer s.Close()
+	for _, c := range []struct {
+		spec  string
+		reply time.Duration
+		want  int
+	}{{"gpu", 2 * time.Minute, 600}, {"gpu", 20 * time.Minute, 1200}, {"a", 2 * time.Minute, 120}} {
+		m, err := (&Client{Addr: strings.TrimPrefix(s.URL, "http://")}).Converse(ctx, c.spec, "", t.TempDir(), c.reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Send(ctx, "x"); err != nil || timeout != c.want {
+			t.Errorf("%s asked for %v: sent %d s, want %d (%v)", c.spec, c.reply, timeout, c.want, err)
+		}
+	}
+}

@@ -540,13 +540,13 @@ func follows(d Driver, chars int) bool {
 	return (d.MaxPrompt <= 0 || chars <= d.MaxPrompt) && (d.Auto == nil || d.Auto.Follows(chars))
 }
 
-// localReply is the least time the local model gets for a reply: it may
-// first have to load.
+// localReply is the least time the local model gets for a reply from a server
+// that does not tell (Driver.MinReplyS): it may first have to load.
 const localReply = 5 * time.Minute
 
 func (m *Conversation) post(ctx context.Context, path, prompt string) (*Answer, error) {
 	var out Answer
-	timeout := m.Timeout
+	timeout := max(m.Timeout, time.Duration(m.drivers[m.at].MinReplyS)*time.Second)
 	if m.local != nil && m.Driver() == m.local.ID {
 		timeout = max(timeout, localReply)
 	}

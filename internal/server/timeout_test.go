@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -64,5 +66,31 @@ func TestTimeoutFor(t *testing.T) {
 	bare := &Server{opt: Options{Timeout: 90 * time.Second}}
 	if got := bare.timeoutFor(0, 60_000, "slow-site"); got != 360*time.Second {
 		t.Errorf("nil registry: got %v, want 360s", got)
+	}
+}
+
+// Clients that time replies themselves learn what a GPU driver needs.
+func TestModelsMinReply(t *testing.T) {
+	s := timeoutServer(t)
+	s.health = newHealth()
+	w := httptest.NewRecorder()
+	s.handleModels(w, httptest.NewRequest("GET", "/v1/models", nil))
+	var out struct {
+		Data []struct {
+			Wrapi struct {
+				ID        string `json:"id"`
+				MinReplyS int    `json:"min_reply_s"`
+			} `json:"wrapi"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, d := range out.Data {
+		got[d.Wrapi.ID] = d.Wrapi.MinReplyS
+	}
+	if got["gpu-plain"] != 600 || got["gpu-own"] != 200 || got["slow-site"] != 0 {
+		t.Errorf("min_reply_s: %v", got)
 	}
 }
