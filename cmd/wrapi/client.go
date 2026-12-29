@@ -34,11 +34,17 @@ func adminKey(addr string) string {
 	if k := os.Getenv("WRAPI_ADMIN_KEY"); k != "" {
 		return k
 	}
-	host, _, err := net.SplitHostPort(addr)
-	if ip := net.ParseIP(host); err != nil || host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+	if !thisMachine(addr) {
 		return ""
 	}
 	return admin.Read(stateDir())
+}
+
+// thisMachine reports whether addr is a loopback address.
+func thisMachine(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	ip := net.ParseIP(host)
+	return err == nil && (host == "localhost" || ip != nil && ip.IsLoopback())
 }
 
 func (x *cli) api() *client.Client {
@@ -718,6 +724,7 @@ func chatCmd(x *cli) error {
 	session := x.fs.String("session", "", "session `id` (default: the current one)")
 	drv := x.fs.String("driver", "", "`driver` (site) to use")
 	fresh := x.fs.Bool("new", false, "start a fresh session")
+	start := x.fs.Bool("start", true, "start the background service when no server answers on this machine")
 	pc := x.promptFlags()
 	attached := x.fileFlag()
 	if err := x.parse(); err != nil {
@@ -743,6 +750,9 @@ func chatCmd(x *cli) error {
 	var out struct {
 		Session string `json:"session"`
 		Driver  string `json:"driver"`
+	}
+	if *start && thisMachine(x.addr) {
+		x.ensureServer()
 	}
 	if err := x.post("/v1/sessions", map[string]any{"id": id, "driver": *drv}, &out); err != nil {
 		return err
