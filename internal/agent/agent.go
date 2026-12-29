@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -98,6 +99,7 @@ type State struct {
 	Notes   string   `json:"notes,omitempty"`
 	Log     []string `json:"log,omitempty"`     // actions carried out, the latest ones
 	Touched []string `json:"touched,omitempty"` // files written or edited
+	Reads   []Read   `json:"reads,omitempty"`   // longer texts shown, the latest ones
 	// Pending holds the results of the latest actions, for a hand-over.
 	Pending string `json:"pending,omitempty"`
 	Summary string `json:"summary,omitempty"` // once done
@@ -159,6 +161,10 @@ type Agent struct {
 	turns int // messages in the current conversation
 	size  int // characters of the current conversation
 	page  int // units a @read shows at most
+	// seen holds the longer texts that stand in the current conversation,
+	// by hash; unsaved is the size of those read since anything was saved.
+	seen    map[[sha256.Size]byte]shown
+	unsaved int
 	// unchecked: files changed since the last check or command; checkOff:
 	// the check does not work here; failedOnce: it failed in this run.
 	unchecked, checkOff, failedOnce bool
@@ -429,7 +435,7 @@ func (a *Agent) renew(ctx context.Context, why string) error {
 }
 
 // fresh marks the start of a new conversation.
-func (a *Agent) fresh() { a.turns, a.size = 0, 0 }
+func (a *Agent) fresh() { a.turns, a.size, a.seen, a.unsaved = 0, 0, nil, 0 }
 
 // tooLong says why the conversation should start over before prompt, or
 // "" while it can go on. A conversation is renewed only when it must: the
@@ -532,6 +538,7 @@ func (a *Agent) handover(why string) string {
 	if n := len(a.st.Log); n > 0 {
 		b.WriteString("ALREADY DONE: " + keepEnd(strings.Join(a.st.Log[max(0, n-40):], "; "), room/6) + "\n")
 	}
+	b.WriteString(a.readList(room / 12))
 	if len(a.st.Touched) > 0 {
 		b.WriteString("FILES CHANGED: " + Clip(strings.Join(a.st.Touched, ", "), room/12) + "\n")
 	}
@@ -542,7 +549,7 @@ func (a *Agent) handover(why string) string {
 	rest -= Units(listing)
 	end := "\nReply with your next action."
 	if a.st.Pending != "" {
-		end = "\nRESULTS OF YOUR LAST ACTIONS:\n" + Clip(a.st.Pending, max(rest-40, 100))
+		end = "\nRESULTS OF YOUR LAST ACTIONS:\n" + Clip(forNewChat(a.st.Pending), max(rest-40, 100))
 	}
 	return a.intro(a.st.Task, listing, more) + end
 }
@@ -570,7 +577,10 @@ func keepEnd(s string, n int) string {
 // carryOut runs the actions of one reply and builds the message with their
 // results. It stops at the first failure: later actions assumed success.
 func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (string, error) {
-	type result struct{ head, text string }
+	type result struct {
+		head, text string
+		act        Action
+	}
 	var results []result
 	note, failed := "", false
 	// Reads of one reply share the message that carries the results.
@@ -580,7 +590,7 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 			reads++
 		}
 	}
-	a.page = max((a.MaxPrompt-Units(nextAction)-300)/max(reads, 1)-150, 500)
+	a.page = max((a.MaxPrompt-Units(nextAction)-closing-200)/max(reads, 1)-150, 500)
 	for i, act := range actions {
 		if act.Tool == "done" {
 			note = "@done was ignored: look at the results first and send it alone. "
@@ -594,7 +604,7 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 		if act.Tool == "run" || act.Tool == "test" {
 			a.unchecked = false // whatever came of it, the model sees it
 		}
-		head := strings.TrimSpace("@" + act.Tool + " " + Clip(act.Arg, 200))
+		head := label(act)
 		if err != nil {
 			text = "FAILED: " + err.Error()
 			head += " FAILED"
@@ -606,7 +616,10 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 			a.st.Log = a.st.Log[n-keptLog:]
 		}
 		a.event(Event{Type: "result", Step: step, OK: err == nil, Text: text})
-		results = append(results, result{head, text})
+		results = append(results, result{head, text, act})
+		if err == nil && saves(act) {
+			a.unsaved = 0
+		}
 		if err != nil {
 			if rest := len(actions) - i - 1; rest > 0 {
 				note = fmt.Sprintf("The %d action(s) after the failed one were not carried out. ", rest)
@@ -623,20 +636,32 @@ func (a *Agent) carryOut(ctx context.Context, step int, actions []Action) (strin
 	}
 	if !failed {
 		if head, text, ok := a.checkEdits(ctx, step); ok {
-			results = append(results, result{head, text})
+			results = append(results, result{head, text, Action{Tool: "test"}})
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 	}
-	budget := a.MaxPrompt - Units(note+nextAction) - 100
+	budget := a.MaxPrompt - Units(note+nextAction) - closing
+	repeats := 0
 	var b strings.Builder
 	for i, r := range results {
 		// Short results leave their share to the later ones.
 		share := (budget - Units(b.String())) / (len(results) - i)
-		fmt.Fprintf(&b, "RESULT %s\n%s\n\n", r.head, Clip(r.text, max(share-Units(r.head)-60, 100)))
+		text := a.repeated(r.text)
+		if text != "" {
+			repeats++
+			a.event(Event{Type: "note", Step: step, OK: true, Text: "not sent again, it is in the chat: " + r.head})
+		} else {
+			text = Clip(r.text, max(share-Units(r.head)-60, 100))
+			a.show(step, r.act, r.text, text == r.text)
+			if n := Units(text); n >= bigText && !saves(r.act) {
+				a.unsaved += n
+			}
+		}
+		fmt.Fprintf(&b, "RESULT %s\n%s\n\n", r.head, text)
 	}
-	return b.String() + note + nextAction, nil
+	return b.String() + note + a.next(Units(b.String()), repeats == len(results)), nil
 }
 
 // do carries out one action: those on the directory through the
