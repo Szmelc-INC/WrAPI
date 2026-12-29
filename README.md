@@ -2033,6 +2033,8 @@ Probed against the live DOM (see `tools/probe*.mjs`):
 - Inline citations: `a.gQWhZ`; source cards: `li.Ioqnib`. Inside `.pFdXHe`
   the same link is a name in the sentence ("The capital is **Canberra**"): its
   text belongs to the answer
+- Suggested follow-ups: `span`s with `display: block`, one `[role="link"]`
+  in each and nothing else; they come out as a list
 - Encrypted `/goto?url=…` links are resolved to real URLs through the
   browser's request context (redirect-following)
 
