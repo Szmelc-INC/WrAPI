@@ -405,9 +405,9 @@ func (s *Server) ask(ctx context.Context, req request) (a *engine.Answer, sess *
 	if err != nil && !began && !continuing && ctx.Err() == nil && s.mayFallBack(req, ids, err) {
 		fb := s.opt.Fallback
 		log.Printf("every site declined the prompt, asking %s", fb)
-		if spec, gerr := s.drivers.Get(fb); gerr == nil && spec.TimeoutS > 0 {
+		if spec, gerr := s.drivers.Get(fb); gerr == nil && spec.DefaultTimeoutS() > 0 {
 			// A local model may first have to load.
-			req.timeout = max(req.timeout, time.Duration(spec.TimeoutS)*time.Second)
+			req.timeout = max(req.timeout, time.Duration(spec.DefaultTimeoutS())*time.Second)
 		}
 		if ferr := try(fb); ferr != nil {
 			err = fmt.Errorf("%w; the fallback %s failed too: %v", err, fb, ferr)

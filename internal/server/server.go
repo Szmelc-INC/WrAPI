@@ -183,10 +183,10 @@ func (s *Server) timeoutFor(seconds, promptLen int, driverIDs string) time.Durat
 	if s.drivers != nil {
 		for _, id := range strings.Split(driverIDs, ",") {
 			spec, err := s.drivers.Get(strings.TrimSpace(id))
-			if err != nil || spec.TimeoutS <= 0 {
+			if err != nil || spec.DefaultTimeoutS() <= 0 {
 				continue
 			}
-			if d := time.Duration(spec.TimeoutS) * time.Second; d > base {
+			if d := time.Duration(spec.DefaultTimeoutS()) * time.Second; d > base {
 				base = d
 			}
 		}

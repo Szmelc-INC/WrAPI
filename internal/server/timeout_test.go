@@ -18,6 +18,12 @@ func timeoutServer(t *testing.T) *Server {
 	if err := os.WriteFile(filepath.Join(dir, "slow.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	for name, extra := range map[string]string{"gpu-plain": "", "gpu-own": `"timeout_s":200,`} {
+		gpu := `{"id":"` + name + `","label":"GPU",` + extra + `"api":{"kind":"openai","url":"http://127.0.0.1:1/v1","home":"http://127.0.0.1:1","model":"m","gpu":true}}`
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(gpu), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	reg, err := driver.Load("", dir)
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +49,8 @@ func TestTimeoutFor(t *testing.T) {
 		{"stretch at 30k chars", 0, 30_000, "meta-ai", 240 * time.Second},
 		{"stretch at 60k chars (lumo size)", 0, 60_000, "meta-ai", 360 * time.Second},
 		{"stretch beats a smaller driver default", 0, 60_000, "slow-site", 360 * time.Second},
+		{"a GPU driver without its own waits for a model swap", 0, 12_000, "gpu-plain", driver.GPUTimeoutS * time.Second},
+		{"a GPU driver's own default wins", 0, 0, "gpu-own", 200 * time.Second},
 		{"unknown driver (auto/pool member) falls back", 0, 0, "auto", 90 * time.Second},
 	}
 	for _, c := range cases {
