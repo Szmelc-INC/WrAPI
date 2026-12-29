@@ -15,6 +15,9 @@ import "context"
 //     the recipient's carrier; most US carriers have shut theirs down.
 //   - Polish web gateways ("bramki SMS", Orange/Plus/Play): now behind
 //     subscriber logins and captchas; not usable anonymously.
+//
+// Texting from an account of one's own is package twonr, not a Sender: it
+// sends only what the user confirmed, once, from a private number.
 type Sender interface {
 	Name() string
 	About() string
