@@ -166,6 +166,9 @@ func parseAction(block []string) (Action, bool) {
 // write the file anew copy it along.
 func dropReminder(s string) string {
 	t := strings.TrimRight(s, " \t\n")
+	if i := closingLine.FindStringIndex(t); i != nil && (i[0] == 0 || t[i[0]-1] == '\n') {
+		return strings.TrimRight(t[:i[0]], " \t\n")
+	}
 	for _, r := range []string{nextAction, askAgain} {
 		if rest, ok := strings.CutSuffix(t, r); ok && (rest == "" || strings.HasSuffix(rest, "\n")) {
 			return strings.TrimRight(rest, " \t\n")

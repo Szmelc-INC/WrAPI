@@ -19,6 +19,9 @@ func TestWriteDropsReminder(t *testing.T) {
 	for _, c := range []struct{ body, want string }{
 		{"# A\n\ntext\n\n" + nextAction, "# A\n\ntext"},
 		{"# A\n" + askAgain + "\n", "# A"},
+		{"# A\n\n" + saveFirst + "and so on. " + nextAction, "# A"},
+		{"# A\n" + haveIt + "use it now. " + nextAction + "\n", "# A"},
+		{"say: " + saveFirst + nextAction, "say: " + saveFirst + nextAction},
 		{"say: " + nextAction, "say: " + nextAction},
 		{nextAction + "\nmore", nextAction + "\nmore"},
 		{"# A\n\n", "# A\n"},
