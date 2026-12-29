@@ -7,7 +7,7 @@ INSERT INTO moz_places VALUES(4,'https://www.mozilla.org/about/',NULL,'gro.alliz
 INSERT INTO moz_places VALUES(5,'http://127.0.0.1:28300/plain','T /plain zażółć','1.0.0.721.',1,0,0,20985,NULL,'FAr1_QUX3rPn',0,125508308755487,NULL,NULL,NULL,3,0,NULL,1);
 INSERT INTO moz_places VALUES(6,'http://127.0.0.1:28300/redir',NULL,'1.0.0.721.',1,1,0,20945,NULL,'gtzdpu0sCddY',0,125509561840285,NULL,NULL,NULL,3,0,NULL,1);
 INSERT INTO moz_places VALUES(7,'http://127.0.0.1:28300/target','T /target zażółć','1.0.0.721.',1,0,0,20985,NULL,'jaqcm3C6lLaP',0,125509227175219,NULL,NULL,NULL,3,0,NULL,1);
-INSERT INTO moz_places VALUES(8,'https://www.example.com/a?q=1',unistr('Zażółć "gęślą"\u0009jaźń'),'moc.elpmaxe.www.',3,0,1,1,NULL,'wsnb2G9ZYSvU',1,47358096104553,NULL,NULL,NULL,4,1,NULL,1);
+INSERT INTO moz_places VALUES(8,'https://www.example.com/a?q=1','Zażółć "gęślą"'||char(9)||'jaźń','moc.elpmaxe.www.',3,0,1,1,NULL,'wsnb2G9ZYSvU',1,47358096104553,NULL,NULL,NULL,4,1,NULL,1);
 INSERT INTO moz_places VALUES(9,'https://old.example.com/','Old','moc.elpmaxe.dlo.',1,0,0,-1,NULL,'faCOElAVoIuL',0,47356865431570,NULL,NULL,NULL,5,1,NULL,1);
 INSERT INTO moz_places VALUES(10,'https://shop.other.net/','Shop','ten.rehto.pohs.',1,0,0,1,NULL,'6hhe5-Q0950S',1,47356898279841,NULL,NULL,NULL,6,1,NULL,1);
 INSERT INTO moz_places VALUES(11,'https://dl.other.net/f.zip','f.zip','ten.rehto.ld.',0,0,0,-1,NULL,'8_lO_qf2pqHi',0,47359591892044,NULL,NULL,NULL,7,1,NULL,1);
