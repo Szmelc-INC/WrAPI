@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"wrapi/internal/driver"
+	"wrapi/internal/gpulease"
 	"wrapi/internal/profile"
 
 	pw "github.com/mxschmitt/playwright-go"
@@ -64,8 +65,9 @@ var (
 	// driver would hand it to (WRAPI -> szmelc-router -> WRAPI …).
 	ErrLoop = errors.New("refusing to loop between Szmelc routing layers")
 	// ErrGPUQuiet means a driver that runs on the local GPU was asked while
-	// the quiet gate is closed (a game runs, or do-not-disturb is on); see
-	// package gpugate. It says nothing about the site.
+	// the quiet gate is closed (a game runs, or do-not-disturb is on), or
+	// while another program kept the GPU; see the packages gpugate and
+	// gpulease. It says nothing about the site.
 	ErrGPUQuiet = errors.New("gpu quiet")
 	// ErrStopped is returned while the browser was stopped on purpose.
 	ErrStopped = errors.New("the browser is stopped (run `wrapi browser start`)")
@@ -153,21 +155,23 @@ type Engine struct {
 	// while the browser is launched, stopped or switched.
 	life sync.RWMutex
 
-	mu       sync.Mutex // guards everything below
-	pw       *pw.Playwright
-	ctx      pw.BrowserContext
-	alive    bool     // ctx is usable
-	stopped  bool     // stopped on purpose: do not relaunch on demand
-	display  *display // the private display in virtual mode
-	desk     desktop  // controls the window on the desktop; nil when nothing can
-	profile  string
-	dir      string
-	sessions map[string]*Session
-	shared   map[string]*tab          // driver id -> the one tab of a single_tab driver
-	apiSem   map[string]chan struct{} // driver id -> request slots of an api driver
-	apiNext  map[string]time.Time     // driver id -> when its next request may start
-	apiDown  map[string]time.Time     // driver id -> when its host could last not be reached
-	wrapper  WrapperFunc              // answers the drivers of kind "wrapper"; nil: none
+	mu         sync.Mutex // guards everything below
+	pw         *pw.Playwright
+	ctx        pw.BrowserContext
+	alive      bool     // ctx is usable
+	stopped    bool     // stopped on purpose: do not relaunch on demand
+	display    *display // the private display in virtual mode
+	desk       desktop  // controls the window on the desktop; nil when nothing can
+	profile    string
+	dir        string
+	sessions   map[string]*Session
+	shared     map[string]*tab            // driver id -> the one tab of a single_tab driver
+	apiSem     map[string]chan struct{}   // driver id -> request slots of an api driver
+	apiNext    map[string]time.Time       // driver id -> when its next request may start
+	apiDown    map[string]time.Time       // driver id -> when its host could last not be reached
+	gpuParked  map[string]*gpulease.Lease // model -> its lease on the local GPU between two requests
+	gpuKeepers sync.WaitGroup             // what lets go of them
+	wrapper    WrapperFunc                // answers the drivers of kind "wrapper"; nil: none
 
 	placeMu    sync.Mutex // serializes window placement, guards windowMode
 	windowMode string

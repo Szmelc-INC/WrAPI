@@ -21,7 +21,6 @@ import (
 	"unicode/utf8"
 
 	"wrapi/internal/driver"
-	"wrapi/internal/gpugate"
 	"wrapi/internal/refusal"
 )
 
@@ -126,8 +125,8 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	spec := s.spec
 	if spec.API.GPU {
 		// Nothing goes out while the GPU must stay quiet.
-		if g := gpugate.Read(); !g.Open {
-			return nil, fmt.Errorf("%s: %w (%s)", spec.ID, ErrGPUQuiet, g.Reason)
+		if err := quietGPU(spec); err != nil {
+			return nil, err
 		}
 	}
 	if err := s.tab.lock(ctx); err != nil {
@@ -186,6 +185,13 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	e.mu.Unlock()
 	if down {
 		return nil, fmt.Errorf("%s: %w: %w a moment ago", spec.Label, ErrUnavailable, errNoHost)
+	}
+	if spec.API.GPU {
+		done, err := e.gpuTurn(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
 	}
 	var text string
 	for attempt := 0; ; attempt++ {
