@@ -110,9 +110,15 @@ func TestSaveFirst(t *testing.T) {
 		reply("@note one.md:1 a fact"),
 		reply("@done\nok"),
 	}}
-	a := &Agent{Model: m, Work: readsWorkspace(t), MaxPrompt: 8000, Turns: -1, ChatChars: 7800, NoCheck: true}
+	a := &Agent{Model: m, Work: readsWorkspace(t), MaxPrompt: 8000, Turns: -1, NoCheck: true}
+	// Room for the intro and one and a half times the file: the file fits,
+	// a second message of its size would not.
+	a.ChatChars = Units(a.intro("x", "", "")) + Units(factFile("one.md", 50))*3/2 + 600
 	if _, err := a.Run(context.Background(), "x"); err != nil {
 		t.Fatal(err)
+	}
+	if m.restarts != 0 {
+		t.Errorf("%d restarts", m.restarts)
 	}
 	for i, want := range []bool{false, false, true, false} {
 		if got := strings.Contains(m.prompts[i], saveFirst); got != want {
