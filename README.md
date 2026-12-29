@@ -275,8 +275,14 @@ wrapi agent ps; wrapi agent log -f ID; wrapi agent stop ID; wrapi agent resume I
   chat is too long, when the model gets stuck, and after `-turns` messages
   if that is set (or the site's `max_turns`; no message limit otherwise).
   Chains renew a shared `chat:` by the same rules. The agent hands over: the task, its plan and notes, what was done,
-  the files it changed and the results of its last actions. A move to another
+  what it read before, the files it changed and the results of its last actions. A move to another
   site gets the same hand-over.
+- **No re-reading in circles.** A longer text (1000 characters or more) that
+  already stands whole in the chat is not sent again: the model is told in
+  which step it got it, and to use it if it asked for nothing else (a changed
+  file is shown again). When it has read a lot without saving anything, or the
+  chat is about to be renewed, it is asked to save first, with `@note` or in
+  the result file. After a hand-over it may read a text again, as that is gone.
 - **Plan and notes** (`@plan`, `@note`) are kept by the harness and go with
   every hand-over; you can read them in `.wrapi/agent/RUN/plan.md` and
   `notes.md` of the directory (in the run's state with `-read-only`; that
