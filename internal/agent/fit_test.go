@@ -80,7 +80,7 @@ func TestHandoverFits(t *testing.T) {
 			limit = 8000
 		}
 		a := &Agent{Work: w, MaxPrompt: limit, Open: func(context.Context, string) (Model, error) { return nil, nil }}
-		a.st = State{Task: strings.Repeat("Make the tests pass. ", 15), Plan: big, Notes: big, Pending: big + nextAction}
+		a.st = State{Reads: []Read{{What: "@read " + strings.Repeat("a/long/path", 300), Times: 2}}, Task: strings.Repeat("Make the tests pass. ", 15), Plan: big, Notes: big, Pending: big + nextAction}
 		for i := range 300 {
 			a.st.Log = append(a.st.Log, fmt.Sprintf("@edit file-%d.go OK", i))
 			a.touch(fmt.Sprintf("file-%d.go", i))

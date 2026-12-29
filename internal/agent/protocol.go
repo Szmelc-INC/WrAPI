@@ -166,6 +166,9 @@ func parseAction(block []string) (Action, bool) {
 // write the file anew copy it along.
 func dropReminder(s string) string {
 	t := strings.TrimRight(s, " \t\n")
+	if i := closingLine.FindStringIndex(t); i != nil && (i[0] == 0 || t[i[0]-1] == '\n') {
+		return strings.TrimRight(t[:i[0]], " \t\n")
+	}
 	for _, r := range []string{nextAction, askAgain} {
 		if rest, ok := strings.CutSuffix(t, r); ok && (rest == "" || strings.HasSuffix(rest, "\n")) {
 			return strings.TrimRight(rest, " \t\n")
@@ -269,7 +272,7 @@ You work on a directory through a script. You see and change it only through act
 	} else {
 		b.WriteString("```text\n@edit src/main.py\n<<<<\nx = 1\n====\nx = 2\n>>>>\n```\n")
 	}
-	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Every reply costs time: send all independent actions together, e.g. one @read block for each of several files or ranges. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks. Begin a long task with @plan and keep it current: the chat may be renewed, plan and notes are carried over.\n")
+	b.WriteString("Rules: paths are relative. Never invent results: after each reply the script sends the real ones. Every reply costs time: send all independent actions together, e.g. one @read block for each of several files or ranges. Send dependent actions in separate replies and @done alone. Read a file before editing it. Inside a body never write three backticks, they would end the block: write @@@ instead (@@@python … @@@), the script turns it into backticks. Begin a long task with @plan and keep it current: the chat may be renewed; plan, notes and files stay, what you only read is lost, so save what you need from it (@note or the result file) as you go.\n")
 	if listing != "" {
 		b.WriteString("The directory now:\n" + listing + "\n")
 	}
