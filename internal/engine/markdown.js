@@ -58,8 +58,8 @@ const md = (root, skip, plain) => {
     });
     return block(items.filter(Boolean).join('\n'));
   };
-  // Suggested follow-ups (Google AI Mode) are a list made of spans: siblings on
-  // lines of their own, each with one link by role and nothing else.
+  // Suggested follow-ups (Google AI Mode) are a list made of spans: each on a
+  // line of its own, with one link by role and nothing else.
   const choice = el => {
     if (!el || el.tagName !== 'SPAN' || hidden(el) || getComputedStyle(el).display !== 'block') return false;
     const links = el.querySelectorAll('[role="link"]');
@@ -139,8 +139,8 @@ const md = (root, skip, plain) => {
       }
     }
     if (choice(n)) {
-      const before = choice(n.previousElementSibling), after = choice(n.nextElementSibling);
-      if (before || after) return (before ? '\n- ' : '\n\n- ') + tidy(inline(n)).replace(/\s*\n\s*/g, ' ') + (after ? '' : '\n\n');
+      // A lone one too: while the answer streams in, the next may still come.
+      return (choice(n.previousElementSibling) ? '\n- ' : '\n\n- ') + tidy(inline(n)).replace(/\s*\n\s*/g, ' ') + (choice(n.nextElementSibling) ? '' : '\n\n');
     }
     const level = /^H[1-6]$/.test(tag) ? +tag[1] : n.getAttribute('role') === 'heading' ? Math.min(6, +n.getAttribute('aria-level') || 2) : 0;
     if (level) return block('#'.repeat(level) + ' ' + tidy(inline(n)).replace(/\s*\n\s*/g, ' '));

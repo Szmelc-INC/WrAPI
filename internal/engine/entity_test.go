@@ -19,7 +19,7 @@ import (
 // its script attributes: a linked name in the sentence and in a list, inside
 // wrappers without a box. The citation chips (a link outside .pFdXHe, the
 // .DHPVt button) and the flex row are added to it, as are the suggested
-// follow-ups of another answer and a lone one, which is no list.
+// follow-ups of another answer and a lone one, as seen while they stream in.
 const entityAnswer = `<div data-subtree="aimc"><div data-scope-id="turn"><div data-container-id="main-col"><div data-container-id="7" style="display:contents">
 <div class="n6owBd awi2gc"><span style="display:none" data-key="aimhl"></span><span data-subtree="aimfl">The capital of Australia is </span><div data-container-id="55555ba1" style="display: contents;"><div style="display: contents;"><span class="pFdXHe"><span class="APwqaf"><a class="gQWhZ" target="_blank" rel="noopener" href="https://visitcanberra.com.au/">Canberra</a></span></span></div></div>, which was officially founded and named on <mark class="b6AQX"><span class="iMqumd lrmywc"> [Highlight start] </span>March 12, <strong>1913</strong><span class="iMqumd lrmywc"> [Highlight end] </span></mark>.<a class="gQWhZ" href="/goto?url=x">Chip site</a><span class="DHPVt Wg1cdb notranslate"><span aria-hidden="true">&nbsp;</span><span>Chip</span></span></div>
 <ul><li><div style="display:contents"><span class="pFdXHe"><a class="gQWhZ" href="https://nodejs.org/en">Node.js</a></span></div> <strong>(46.4%).</strong> A runtime.</li></ul>
@@ -77,7 +77,7 @@ func TestInlineEntity(t *testing.T) {
 	want := "The capital of Australia is Canberra, which was officially founded and named on March 12, **1913**.\n\n" +
 		"- Node.js **(46.4%).** A runtime.\n\nleft\n\nright\n\n" +
 		"Would you like to know more about:\n\n- The **Debian Manifesto** and its core principles\n- **How the tower was constructed**\n" +
-		"- **Brendan Eich's** later work\n\nLet me know.\n\nAlone"
+		"- **Brendan Eich's** later work\n\nLet me know.\n\n- Alone"
 	if err != nil {
 		t.Fatal(err)
 	}
