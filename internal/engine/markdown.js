@@ -28,7 +28,9 @@ const md = (root, skip, plain) => {
   const wrap = (el, mark) => {
     const t = inline(el);
     const core = t.trim();
-    if (!core) return t;
+    // Punctuation alone, as the colon after a linked name, gains nothing from
+    // emphasis, and glued to a word its marks do not even render.
+    if (/^[\p{P}\s]*$/u.test(core)) return t;
     if (mark === '**' && core.includes(mark)) {
       // Bold inside bold is still just bold.
       const flat = core.split(mark).join('');
