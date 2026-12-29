@@ -71,7 +71,7 @@ func Providers() []Provider {
 		{
 			ID: "horde", Label: "AI Horde", Kinds: []Kind{Image}, Manual: true,
 			Limits: "no key, unlimited", Note: "volunteers' GPUs, anonymous jobs wait up to an hour; $AI_HORDE_API_KEY (free) gives priority",
-			make: horde("https://aihorde.net/api/v2", 10*time.Second),
+			make: horde("https://aihorde.net/api/v2", 10*time.Second, 10*time.Minute),
 		},
 	}
 }

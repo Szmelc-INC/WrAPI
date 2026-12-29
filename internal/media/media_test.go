@@ -235,14 +235,41 @@ func TestHorde(t *testing.T) {
 			fmt.Fprintf(w, `{"generations":[{"img":%q}]}`, base64.StdEncoding.EncodeToString([]byte(png)))
 		}
 	})
-	if b, err := horde(u, time.Millisecond)(context.Background(), Request{Prompt: "x"}); err != nil || string(b) != png || checks != 2 {
+	if b, err := horde(u, time.Millisecond, time.Minute)(context.Background(), Request{Prompt: "x"}); err != nil || string(b) != png || checks != 2 {
 		t.Fatalf("%q %v after %d checks", b, err, checks)
 	}
 	done = false
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := horde(u, time.Millisecond)(ctx, Request{Prompt: "x"}); !errors.Is(err, context.DeadlineExceeded) || !deleted {
+	if _, err := horde(u, time.Millisecond, time.Minute)(ctx, Request{Prompt: "x"}); !errors.Is(err, context.DeadlineExceeded) || !deleted {
 		t.Errorf("timeout: err=%v deleted=%v", err, deleted)
+	}
+}
+
+func TestHordeImpossible(t *testing.T) {
+	checks, back, deleted := 0, true, false
+	u := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "DELETE":
+			deleted = true
+			io.WriteString(w, "{}")
+		case r.URL.Path == "/generate/async":
+			io.WriteString(w, `{"id":"j1"}`)
+		case r.URL.Path == "/generate/check/j1":
+			checks++
+			fmt.Fprintf(w, `{"done":%v,"is_possible":%v}`, back && checks > 3, back && checks > 2)
+		case r.URL.Path == "/generate/status/j1":
+			fmt.Fprintf(w, `{"generations":[{"img":%q}]}`, base64.StdEncoding.EncodeToString([]byte(png)))
+		}
+	})
+	// A volunteer comes back within the grace period.
+	if b, err := horde(u, time.Millisecond, time.Minute)(context.Background(), Request{Prompt: "x"}); err != nil || string(b) != png || deleted {
+		t.Fatalf("%q %v deleted=%v", b, err, deleted)
+	}
+	// Nobody comes back: give up and cancel the job.
+	back = false
+	if _, err := horde(u, time.Millisecond, 20*time.Millisecond)(context.Background(), Request{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "no volunteer") || !deleted {
+		t.Errorf("err=%v deleted=%v", err, deleted)
 	}
 }
 

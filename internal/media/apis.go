@@ -142,8 +142,9 @@ func wav(pcm []byte, rate uint32) []byte {
 }
 
 // horde is the volunteer cluster AI Horde: submit, wait in the queue,
-// collect. The public anonymous key works, behind everybody else.
-func horde(base string, poll time.Duration) func(context.Context, Request) ([]byte, error) {
+// collect. The public anonymous key works, behind everybody else. Volunteers
+// come and go, so "impossible" counts only once it has lasted for grace.
+func horde(base string, poll, grace time.Duration) func(context.Context, Request) ([]byte, error) {
 	return func(ctx context.Context, r Request) ([]byte, error) {
 		head := map[string]string{"apikey": or(env("AI_HORDE_API_KEY"), "0000000000"), "Client-Agent": "wrapi:1:unknown"}
 		body := map[string]any{"prompt": r.Prompt, "r2": true, "params": map[string]any{
@@ -158,13 +159,17 @@ func horde(base string, poll time.Duration) func(context.Context, Request) ([]by
 			return nil, err
 		}
 		id := url.PathEscape(job.ID)
+		// Give the volunteers' time back.
+		drop := func() {
+			c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			_, _ = fetch(c, "DELETE", base+"/generate/status/"+id, head, nil)
+		}
+		var stuck time.Time // since when nobody can run it
 		for {
 			select {
 			case <-ctx.Done():
-				// Give the volunteers' time back.
-				c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-				defer cancel()
-				_, _ = fetch(c, "DELETE", base+"/generate/status/"+id, head, nil)
+				drop()
 				return nil, fmt.Errorf("still queued, canceled: %w", ctx.Err())
 			case <-time.After(poll):
 			}
@@ -178,10 +183,19 @@ func horde(base string, poll time.Duration) func(context.Context, Request) ([]by
 				}
 				return nil, err
 			}
-			if st.Faulted || st.IsPossible != nil && !*st.IsPossible {
-				return nil, errors.New("no volunteer can run this request")
+			if st.Faulted {
+				return nil, errors.New("the job failed on the volunteer's side")
 			}
 			if !st.Done {
+				switch {
+				case st.IsPossible == nil || *st.IsPossible:
+					stuck = time.Time{}
+				case stuck.IsZero():
+					stuck = time.Now()
+				case time.Since(stuck) >= grace:
+					drop()
+					return nil, fmt.Errorf("no volunteer could run this request for %s", grace)
+				}
 				continue
 			}
 			var out struct{ Generations []struct{ Img string } }
