@@ -43,6 +43,7 @@ type Entry struct {
 	Since   time.Time `json:"since"` // when it began to wait, or got the GPU
 	Turn    time.Time `json:"turn"`  // held: when the model got the GPU; later leases on it take this over
 	Holding bool      `json:"holding"`
+	Fixed   bool      `json:"fixed"` // held until its owner ends, whoever waits: a command that may itself ask for the model through another program
 }
 
 // Fits reports whether the lease and one on model go together.
@@ -92,16 +93,16 @@ type Lease struct {
 	done chan struct{}
 }
 
-// Acquire waits for the GPU for model ("" = for itself alone) until ctx ends,
-// then with a *BusyError.
-func Acquire(ctx context.Context, dir, model, owner string) (*Lease, error) {
+// Acquire waits for the GPU for want.Model until ctx ends, then with a
+// *BusyError. Of want it uses Model, Owner and Fixed.
+func Acquire(ctx context.Context, dir string, want Entry) (*Lease, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	l := &Lease{dir: dir, done: make(chan struct{}), Entry: Entry{
-		ID: fmt.Sprintf("%d-%s", os.Getpid(), hex.EncodeToString(b)), Model: model, Owner: owner, PID: os.Getpid(),
+		ID: fmt.Sprintf("%d-%s", os.Getpid(), hex.EncodeToString(b)), Model: want.Model, Owner: want.Owner, Fixed: want.Fixed, PID: os.Getpid(),
 	}}
 	var by []Entry
 	try := func() error {
@@ -148,10 +149,11 @@ func Acquire(ctx context.Context, dir, model, owner string) (*Lease, error) {
 
 // inTheWay lists the leases me has to wait for: those held on other models,
 // and those that waited longer for one, unless me joins a model whose turn is
-// not over. turn is when the turn me would join began.
+// not over or cannot end (to queue behind a waiter would then deadlock the
+// holder with its own requests). turn is when the turn me would join began.
 func inTheWay(me Entry, others []Entry, now time.Time) (by []Entry, turn time.Time) {
 	turn = now
-	joins := false
+	joins, fixed := false, false
 	for _, o := range others {
 		if !o.Holding {
 			continue
@@ -160,12 +162,12 @@ func inTheWay(me Entry, others []Entry, now time.Time) (by []Entry, turn time.Ti
 			by = append(by, o)
 			continue
 		}
-		joins = true
+		joins, fixed = true, fixed || o.Fixed
 		if o.Turn.Before(turn) {
 			turn = o.Turn
 		}
 	}
-	if len(by) > 0 || (joins && now.Sub(turn) < Slice) {
+	if len(by) > 0 || (joins && (fixed || now.Sub(turn) < Slice)) {
 		return by, turn
 	}
 	for _, o := range others {

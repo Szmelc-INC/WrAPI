@@ -13,7 +13,7 @@ func take(t *testing.T, dir, model string, wait time.Duration) (*Lease, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	return Acquire(ctx, dir, model, "test "+model)
+	return Acquire(ctx, dir, Entry{Model: model, Owner: "test " + model})
 }
 
 func must(t *testing.T, dir, model string) *Lease {
@@ -76,6 +76,8 @@ func TestTurns(t *testing.T) {
 	held := func(m string, turn time.Duration) Entry {
 		return Entry{ID: "h", Model: m, Holding: true, Since: at(time.Second), Turn: at(turn)}
 	}
+	fixed := held("a", time.Hour)
+	fixed.Fixed = true
 	waits := func(m string, d time.Duration) Entry { return Entry{ID: "w", Model: m, Since: at(d)} }
 	for name, c := range map[string]struct {
 		others []Entry
@@ -84,6 +86,7 @@ func TestTurns(t *testing.T) {
 		"nobody":                         {nil, true},
 		"own model, turn running":        {[]Entry{held("a", time.Minute), waits("b", time.Minute)}, true},
 		"own model, turn over":           {[]Entry{held("a", Slice), waits("b", time.Minute)}, false},
+		"own model, turn cannot end":     {[]Entry{fixed, waits("b", time.Minute)}, true},
 		"own model, over, nobody waits":  {[]Entry{held("a", time.Hour)}, true},
 		"own model, over, waiter is new": {[]Entry{held("a", time.Hour), waits("b", 0)}, true},
 		"nobody holds, other was first":  {[]Entry{waits("b", time.Minute)}, false},
@@ -95,6 +98,41 @@ func TestTurns(t *testing.T) {
 		if (len(by) == 0) != c.free {
 			t.Errorf("%s: in the way: %v", name, by)
 		}
+	}
+}
+
+// A command that holds a model asks for it through another program, while a
+// third one waits for its own: the command must not wait for itself.
+func TestFixedLeaseDoesNotBlockItsOwnRequests(t *testing.T) {
+	old := Slice
+	t.Cleanup(func() { Slice = old })
+	Slice = 0
+	dir := t.TempDir()
+	run, err := Acquire(context.Background(), dir, Entry{Model: "a", Owner: "run", Fixed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		l, err := take(t, dir, "b", 10*time.Second)
+		l.Release()
+		got <- err
+	}()
+	for end := time.Now().Add(5 * time.Second); len(List(dir)) < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("b never queued")
+		}
+	}
+	ask := must(t, dir, "a")
+	select {
+	case <-got:
+		t.Fatal("b got in beside a")
+	default:
+	}
+	ask.Release()
+	run.Release()
+	if err := <-got; err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -111,7 +111,7 @@ func TestGPUTurnEnds(t *testing.T) {
 // with an error that says who and leaves the driver alone.
 func TestGPUTaken(t *testing.T) {
 	e, o := gpuEngine(t, time.Minute, time.Minute), newFakeOllama(t)
-	l, err := gpulease.Acquire(context.Background(), gpulease.Dir(), "", "python ab.py")
+	l, err := gpulease.Acquire(context.Background(), gpulease.Dir(), gpulease.Entry{Owner: "python ab.py"})
 	if err != nil {
 		t.Fatal(err)
 	}

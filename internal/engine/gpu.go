@@ -38,7 +38,7 @@ func (e *Engine) gpuTurn(ctx context.Context, spec *driver.Spec) (done func(), e
 		wait, cancel = context.WithTimeout(ctx, time.Until(end)/2)
 		defer cancel()
 	}
-	l, err := gpulease.Acquire(wait, dir, spec.API.Model, "wrapi "+spec.ID)
+	l, err := gpulease.Acquire(wait, dir, gpulease.Entry{Model: spec.API.Model, Owner: "wrapi " + spec.ID})
 	var busy *gpulease.BusyError
 	switch {
 	case err != nil && ctx.Err() != nil:

@@ -1954,7 +1954,7 @@ The contract of an `openai` driver:
   (no cooldown, a list moves on, `wrapi agent` tries again within `--patience`).
   While another model is waited for, one model keeps the GPU for 4 min. Other
   programs take part with Agentic's `agentic gpu-gate run -- CMD`, which also
-  documents the files; add `--model M` when CMD asks for M through wrapi.
+  documents the files; add `--model M` when CMD asks for M (the driver's `api.model`) through wrapi.
 
 Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`,
 `drivers/ollama-*.json`): `ollama-uncensored`
