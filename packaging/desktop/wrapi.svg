@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>WrAPI</title>
+  <rect width="256" height="256" rx="32" fill="#105c5c"/>
+  <path d="M60 44h136a24 24 0 0 1 24 24v88a24 24 0 0 1-24 24h-76l-40 36v-36H60a24 24 0 0 1-24-24V68a24 24 0 0 1 24-24z" fill="#0b0b0b" stroke="#7fffd4" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M80 80l24 64 24-48 24 48 24-64" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

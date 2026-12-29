@@ -30,6 +30,11 @@
             install -d $out/lib/systemd/user
             substitute ${./packaging/wrapi.service} $out/lib/systemd/user/wrapi.service \
               --replace-fail /usr/bin/wrapi $out/bin/wrapi
+            install -Dm644 -t $out/share/applications ${self}/packaging/desktop/szmelc-wrapi.desktop
+            install -Dm644 -t $out/share/icons/hicolor/scalable/apps ${self}/packaging/desktop/wrapi.svg
+            for s in 256 128 64 32; do
+              install -Dm644 ${self}/packaging/desktop/wrapi-$s.png $out/share/icons/hicolor/''${s}x$s/apps/wrapi.png
+            done
             # Xvfb for the virtual mode, bubblewrap for `wrapi agent`, ssh for `wrapi cloud tunnel`.
             wrapProgram $out/bin/wrapi --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.xorg.xorgserver pkgs.bubblewrap pkgs.openssh pkgs.sqlite pkgs.libsecret ]}
             installShellCompletion --cmd wrapi \

@@ -1,6 +1,7 @@
 /wrapi
 /data/
 *.png
+!/packaging/desktop/*.png
 *.html
 !/internal/engine/companion/*.html
 /.claude/

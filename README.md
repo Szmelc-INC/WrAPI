@@ -21,8 +21,7 @@ prompt → WRAPI (127.0.0.1:8787) → Playwright → google.com/search?q=…&udm
 ## Quick start
 
 ```sh
-go build -o wrapi ./cmd/wrapi
-install -Dm755 wrapi ~/.local/bin/wrapi
+make install                                   # ~/.local: binary, icon, menu entry; DESKTOP=1 adds a desktop shortcut
 wrapi daemon start                             # background service; or: wrapi serve
 wrapi daemon enable                            # also start it on every login
 
@@ -1769,10 +1768,16 @@ time). In-REPL commands:
 
 - **Arch**: `makepkg -f` in `packaging/arch/` (builds from the GitHub
   repo, Go modules vendored in-tree; installs the binary, driver JSONs, shell
-  completions and a systemd user unit).
+  completions, a systemd user unit, the icon and the menu entry).
 - **Nix**: `nix build` with the provided `flake.nix` (`vendorHash = null`
   thanks to the vendored modules; `nix run` starts the server). Not
   build-verified on a Nix machine yet.
+- **From source**: `make install` puts the binary, the icon and the menu entry
+  below `~/.local` (`PREFIX=…` changes that).
+
+The menu entry opens `wrapi chat` in a terminal and starts the service first
+when it is not running. A desktop shortcut is opt-in: `make install DESKTOP=1`,
+or `make desktop-shortcut` later (also for the installed package).
 
 ## Drivers: adding any site/AI
 
