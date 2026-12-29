@@ -55,7 +55,7 @@ func jimmySession(t *testing.T, e *Engine, id, url string) *Session {
 		t.Fatal(err)
 	}
 	cp, api := *spec, *spec.API
-	api.URL = url
+	api.URL, api.MinIntervalMS = url, 0 // no pacing, see TestAPIPace
 	cp.API = &api
 	s := e.newSession(id, &cp)
 	e.mu.Lock()
@@ -180,6 +180,55 @@ func TestAPIErrors(t *testing.T) {
 	start := time.Now()
 	if _, err := e.Ask(context.Background(), jimmySession(t, e, "d", url), Fresh, "hi", 10*time.Second, nil); !errors.Is(err, ErrUnavailable) || time.Since(start) > 2*time.Second {
 		t.Fatalf("dead endpoint after %v: %v", time.Since(start), err)
+	}
+}
+
+// Requests of a driver with min_interval_ms start that far apart, over all its
+// sessions and retries too; a wait ends with its request.
+func TestAPIPace(t *testing.T) {
+	const gap = 150 * time.Millisecond
+	var mu sync.Mutex
+	var at []time.Time
+	js := newJimmyServer(t, func(n int, _ map[string]any) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		at = append(at, time.Now())
+		if len(at) == 1 {
+			return 503, "" // tried again, not before its turn
+		}
+		return 200, "ok"
+	})
+	e := newTestEngine(t)
+	errs := make(chan error, 3)
+	for _, id := range []string{"a", "b", "c"} {
+		s := jimmySession(t, e, id, js.URL)
+		s.spec.API.MinIntervalMS, s.spec.API.Concurrency = int(gap/time.Millisecond), 4
+		go func() {
+			_, err := e.Ask(context.Background(), s, Fresh, "hi", 10*time.Second, nil)
+			errs <- err
+		}()
+	}
+	for range 3 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(at) != 4 {
+		t.Fatalf("%d requests, want 4", len(at))
+	}
+	// The arrivals jitter a little; the whole span shows the pace.
+	if d := at[3].Sub(at[0]); d < 3*gap-gap/3 {
+		t.Errorf("4 requests within %v, want about %v", d, 3*gap)
+	}
+
+	s := jimmySession(t, e, "d", js.URL)
+	s.spec.API.MinIntervalMS = 60000
+	e.mu.Lock()
+	e.apiNext["jimmy"] = time.Now().Add(time.Minute)
+	e.mu.Unlock()
+	start := time.Now()
+	if _, err := e.Ask(context.Background(), s, Fresh, "hi", 100*time.Millisecond, nil); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Errorf("after %v: %v", time.Since(start), err)
 	}
 }
 

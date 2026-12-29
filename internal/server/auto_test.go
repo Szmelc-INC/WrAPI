@@ -131,7 +131,7 @@ func TestAutoOnBundledDrivers(t *testing.T) {
 		t.Errorf("code: %q", code)
 	}
 	// The rest of the pool is a last resort.
-	if ids, _ := s.order("auto,pool", 100, true); ids[len(ids)-1] != "bsc-alia" || len(ids) != 8 {
+	if ids, _ := s.order("auto,pool", 100, true); ids[len(ids)-1] != "bsc-alia" || len(ids) != 9 {
 		t.Errorf("%q", ids)
 	}
 	// Six at once go to six sites.

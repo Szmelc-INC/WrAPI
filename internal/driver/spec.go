@@ -86,6 +86,10 @@ type APISpec struct {
 	// Concurrency is how many requests may be out at once over all
 	// sessions of the driver (default 4): free APIs are shared.
 	Concurrency int `json:"concurrency,omitempty"`
+	// MinIntervalMS is the least time between the starts of two requests of
+	// the driver, retries and all sessions included (0: none), for APIs that
+	// limit or ban an address by its request rate.
+	MinIntervalMS int `json:"min_interval_ms,omitempty"`
 	// Headers go with every request (origin, referer, user agent).
 	Headers map[string]string `json:"headers,omitempty"`
 	// KeyEnv names the environment variable that holds the API key, never

@@ -88,6 +88,36 @@ func (e *Engine) apiSlot(ctx context.Context, spec *driver.Spec) (release func()
 	}
 }
 
+// apiPace waits until the driver may start its next request, see
+// APISpec.MinIntervalMS.
+func (e *Engine) apiPace(ctx context.Context, spec *driver.Spec) error {
+	gap := time.Duration(spec.API.MinIntervalMS) * time.Millisecond
+	if gap <= 0 {
+		return nil
+	}
+	for {
+		e.mu.Lock()
+		now := time.Now()
+		wait := e.apiNext[spec.ID].Sub(now)
+		if wait <= 0 {
+			if e.apiNext == nil {
+				e.apiNext = map[string]time.Time{}
+			}
+			e.apiNext[spec.ID] = now.Add(gap)
+			e.mu.Unlock()
+			return nil
+		}
+		e.mu.Unlock()
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return fmt.Errorf("waiting for the next %s request: %w", spec.ID, ctx.Err())
+		}
+	}
+}
+
 // askAPI is Ask for an API driver.
 func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, onDelta func(string)) (*Answer, error) {
 	spec := s.spec
@@ -147,6 +177,9 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	defer release()
 	var text string
 	for attempt := 0; ; attempt++ {
+		if err = e.apiPace(ctx, spec); err != nil {
+			break
+		}
 		var retry bool
 		text, retry, err = e.apiPost(ctx, spec, msgs, onDelta)
 		if err == nil || !retry || attempt == apiRetries || ctx.Err() != nil {

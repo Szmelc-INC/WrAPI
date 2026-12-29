@@ -319,6 +319,9 @@ func parseAPI(s *Spec) error {
 	if a.ContextTokens < 0 {
 		return errors.New("api.context_tokens must not be negative")
 	}
+	if a.MinIntervalMS < 0 {
+		return errors.New("api.min_interval_ms must not be negative")
+	}
 	// Half the window for one message, a quarter for what came before it
 	// and a quarter for the answer.
 	if s.Followup.MaxChars == 0 {
