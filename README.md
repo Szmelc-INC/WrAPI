@@ -1946,6 +1946,15 @@ The contract of an `openai` driver:
   and get 600 s per request unless they set `timeout_s` (`wrapi agent` gives
   them at least that per reply, whatever `--reply-timeout` says): Ollama holds one
   model, so a request may wait for another program's answer and a model swap.
+- **One GPU, one model**: two programs with two models would swap them on every
+  turn. Before each request to a `gpu` driver the server takes a lease on its
+  model in `$XDG_RUNTIME_DIR/gpu-lease/` and keeps it for 60 s after the answer.
+  Requests for the same model go together; one for another model waits, for up
+  to half of its timeout, then answers `503` "gpu quiet: the GPU is taken: …"
+  (no cooldown, a list moves on, `wrapi agent` tries again within `--patience`).
+  While another model is waited for, one model keeps the GPU for 4 min. Other
+  programs take part with Agentic's `agentic gpu-gate run -- CMD`, which also
+  documents the files; add `--model M` when CMD asks for M (the driver's `api.model`) through wrapi.
 
 Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`,
 `drivers/ollama-*.json`): `ollama-uncensored`
