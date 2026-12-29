@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -229,6 +230,48 @@ func TestAPIPace(t *testing.T) {
 	start := time.Now()
 	if _, err := e.Ask(context.Background(), s, Fresh, "hi", 100*time.Millisecond, nil); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
 		t.Errorf("after %v: %v", time.Since(start), err)
+	}
+}
+
+// Requests that queued behind one that could not reach the host fail with it
+// and send nothing; later ones try again.
+func TestAPIQueueBehindDeadHost(t *testing.T) {
+	var asked atomic.Int32
+	js := newJimmyServer(t, func(int, map[string]any) (int, string) {
+		asked.Add(1)
+		return 200, "ok"
+	})
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+	e := newTestEngine(t)
+	first, s := jimmySession(t, e, "first", deadURL), jimmySession(t, e, "s", js.URL)
+	release, err := e.apiSlot(context.Background(), s.spec) // jimmy has one slot
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := make(chan error, 1)
+	go func() {
+		_, err := e.Ask(context.Background(), s, Fresh, "hi", 10*time.Second, nil)
+		queued <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	// Another id has its own slot; its failure is booked under jimmy.
+	other := *first.spec
+	other.ID = "other"
+	first.spec = &other
+	if _, err := e.Ask(context.Background(), first, Fresh, "hi", 10*time.Second, nil); !errors.Is(err, errNoHost) {
+		t.Fatalf("dead host: %v", err)
+	}
+	e.mu.Lock()
+	e.apiDown["jimmy"] = e.apiDown["other"]
+	e.mu.Unlock()
+	release()
+	if err := <-queued; !errors.Is(err, ErrUnavailable) || asked.Load() != 0 {
+		t.Errorf("queued: %v, %d requests went out", err, asked.Load())
+	}
+	if _, err := e.Ask(context.Background(), s, Fresh, "hi", 10*time.Second, nil); err != nil {
+		t.Errorf("later: %v", err)
 	}
 }
 
