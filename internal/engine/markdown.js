@@ -58,6 +58,13 @@ const md = (root, skip, plain) => {
     });
     return block(items.filter(Boolean).join('\n'));
   };
+  // Suggested follow-ups (Google AI Mode) are a list made of spans: siblings on
+  // lines of their own, each with one link by role and nothing else.
+  const choice = el => {
+    if (!el || el.tagName !== 'SPAN' || hidden(el) || getComputedStyle(el).display !== 'block') return false;
+    const links = el.querySelectorAll('[role="link"]');
+    return links.length === 1 && links[0].textContent.trim() !== '' && links[0].textContent.trim() === el.textContent.trim();
+  };
   const table = el => {
     const rows = [...el.querySelectorAll('tr')].map(tr => [...tr.children].map(c => tidy(inline(c)).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')));
     if (!rows.length) return '';
@@ -130,6 +137,10 @@ const md = (root, skip, plain) => {
         const t = inline(n), href = n.getAttribute('href') || '', core = t.trim();
         return /^https?:/.test(href) && core && !href.startsWith(core) && !core.includes('\n') ? '[' + core + '](' + href + ')' : t;
       }
+    }
+    if (choice(n)) {
+      const before = choice(n.previousElementSibling), after = choice(n.nextElementSibling);
+      if (before || after) return (before ? '\n- ' : '\n\n- ') + tidy(inline(n)).replace(/\s*\n\s*/g, ' ') + (after ? '' : '\n\n');
     }
     const level = /^H[1-6]$/.test(tag) ? +tag[1] : n.getAttribute('role') === 'heading' ? Math.min(6, +n.getAttribute('aria-level') || 2) : 0;
     if (level) return block('#'.repeat(level) + ' ' + tidy(inline(n)).replace(/\s*\n\s*/g, ' '));
