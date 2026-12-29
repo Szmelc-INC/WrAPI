@@ -107,7 +107,7 @@ func urlHost(s string) string {
 
 // bookmark is a node of Chromium's Bookmarks file. The browser fills in the
 // ids it needs that are missing here. A folder without children must say so
-// ([], not nil), or Chromium rejects the whole file.
+// ([], not nil), or Chromium drops it.
 type bookmark struct {
 	Children []*bookmark `json:"children,omitzero"`
 	Added    string      `json:"date_added"`

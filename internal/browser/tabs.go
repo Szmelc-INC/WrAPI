@@ -113,7 +113,7 @@ var profileOps = []Op{
 		}},
 	{Area: "profiles", Verb: "import", About: "make a profile from an export, or from a profile of another browser: its directory, or a .zip or .tar.gz of it",
 		Args: []Arg{arg("name", "string!", "name of the new profile"), arg("source", "file!", "archive or directory, e.g. ~/.config/chromium or ~/.mozilla/firefox"), arg("from_profile", "string", `which profile of the browser (default "Default")`),
-			arg("only", "string", "kinds, comma-separated: "+strings.Join(profile.AllKinds, ", ")), arg("domains", "string", "only the cookies and passwords of these sites, comma-separated"), arg("cache", "boolean", "with the caches"), arg("force", "boolean", "replace the profile of that name; it is kept as a backup"), arg("use", "boolean", "switch to it")},
+			arg("only", "string", "kinds, comma-separated: "+strings.Join(profile.AllKinds, ", ")), arg("domains", "string", "only the cookies and passwords of these sites (from Firefox also history and bookmarks), comma-separated"), arg("cache", "boolean", "with the caches"), arg("force", "boolean", "replace the profile of that name; it is kept as a backup"), arg("use", "boolean", "switch to it")},
 		run: func(_ context.Context, env *Env, a Args) (any, error) {
 			kinds, err := profile.ParseKinds(a.Str("only"), a.Bool("cache"))
 			if err != nil {

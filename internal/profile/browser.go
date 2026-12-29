@@ -172,7 +172,7 @@ type BrowserImport struct {
 	Src         string          // user-data dir (has "Local State") or one profile dir inside it
 	FromProfile string          // profile directory inside Src ("" = "Default")
 	Kinds       map[string]bool // nil = DefaultKinds
-	Domains     []string        // keep only these sites' cookies, passwords and IndexedDB
+	Domains     []string        // keep only the data of these sites
 	Force       bool            // replace an existing WrAPI profile (kept as a backup)
 	Keyring     Keyring         // nil = SecretTool
 	KeyringApp  string          // "" = guessed from Src

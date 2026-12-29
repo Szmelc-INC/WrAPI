@@ -49,7 +49,7 @@ func profileCmd(x *cli) error {
 	use := x.fs.Bool("use", false, "new/link/copy/import: also select the profile")
 	from := x.fs.String("from-profile", "", "import: `profile` directory inside the source user-data dir (default \"Default\"; Firefox: directory or name, default the one it starts with)")
 	only := x.fs.String("only", "", "import/export to a browser: comma-separated `kinds` to copy (see Kinds above)")
-	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB (comma-separated)")
+	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB, from Firefox also history and bookmarks (comma-separated)")
 	keyApp := x.fs.String("keyring-app", "", "import: keyring `application` of the source's Safe Storage key (default: guessed, e.g. chromium, chrome, brave)")
 	primary := x.fs.String("primary-password-file", "", "import from Firefox: `file` with its primary password, if one is set (- = stdin)")
 	toBrowser := x.fs.String("to-browser", "", "export: the other browser's user-data `dir` (e.g. ~/.config/chromium)")

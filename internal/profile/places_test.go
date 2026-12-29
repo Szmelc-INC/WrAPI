@@ -43,7 +43,7 @@ func placesOf(t *testing.T, o BrowserImport) (Transfer, map[string]string, []str
 			for _, c := range b.Children {
 				if c.Type == "folder" {
 					if c.Children == nil {
-						t.Errorf("folder %q has no children key; Chromium would reject the file", c.Name)
+						t.Errorf("folder %q has no children key; Chromium would drop the folder", c.Name)
 					}
 					marks = append(marks, path+"/"+c.Name+"/")
 				} else if !strings.Contains(c.URL, "mozilla") {
