@@ -28,7 +28,7 @@ const (
 
 	repeatMark = "(exactly the text you got in step "
 	haveIt     = "You have all of this already: "
-	saveFirst  = "SAVE FIRST: this chat will be renewed "
+	saveFirst  = "SAVE FIRST: the texts above still stand in this chat, so do not read them again, use them now: "
 )
 
 // Read is a longer text the model was shown.
@@ -155,7 +155,7 @@ func (a *Agent) next(message int, onlyRepeats bool) string {
 	if !ending && a.unsaved < limit/3 {
 		return nextAction
 	}
-	return saveFirst + "and the texts you read will be gone; only files, notes and the plan stay. Before you read on, " + how + ". " + nextAction
+	return saveFirst + how + ". This chat will be renewed later; then only files, notes and the plan stay. " + nextAction
 }
 
 // readList is the part of a hand-over that says what was read before.
