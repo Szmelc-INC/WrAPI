@@ -10,6 +10,10 @@ import (
 	pw "github.com/mxschmitt/playwright-go"
 )
 
+// DriverNotice ends the log line that announces the download of the driver.
+// Playwright itself only announces the browsers.
+const DriverNotice = "downloading the Playwright driver"
+
 // install downloads what Playwright still lacks: its driver, then the
 // browsers. One process does it at a time: the driver is written in place,
 // so a second WrAPI on a first run would find it half there and fail
@@ -20,6 +24,9 @@ func install(run *pw.RunOptions) error {
 		return fmt.Errorf("playwright: %w", err)
 	}
 	defer lockDriver(run.DriverDirectory)()
+	if _, err := os.Stat(filepath.Join(run.DriverDirectory, "package", "cli.js")); os.IsNotExist(err) && os.Getenv("PLAYWRIGHT_CLI_PATH") == "" {
+		fmt.Fprintln(os.Stderr, "wrapi: "+DriverNotice)
+	}
 	if err := pw.Install(run); err != nil {
 		return fmt.Errorf("playwright install: %w", err)
 	}

@@ -114,9 +114,12 @@ func (x *cli) launch(verb string) error {
 	if out, err := systemctl(verb, unitName); err != nil {
 		return fmt.Errorf("systemctl %s: %s", verb, firstLine(out, err))
 	}
-	// The first start may download Chromium.
-	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+	// The first start downloads Chromium.
+	st := newStartup(x.json)
+	defer st.line.done()
+	for ; !st.stalled(time.Now()); time.Sleep(300 * time.Millisecond) {
 		if x.reachable() {
+			st.line.done()
 			var h struct {
 				PID     int    `json:"pid"`
 				Profile string `json:"profile"`
@@ -133,6 +136,7 @@ func (x *cli) launch(verb string) error {
 			log, _ := exec.Command("journalctl", "--user", "-u", unitName, "-n", "8", "--no-pager", "-o", "cat").Output()
 			return fmt.Errorf("the service does not come up (`wrapi daemon stop` ends the retries):\n%s", bytes.TrimSpace(log))
 		}
+		st.update(startLog(), time.Now())
 	}
 	return errors.New("the service started but does not answer (see `wrapi daemon logs`)")
 }

@@ -90,7 +90,9 @@ nohup setsid wrapi serve >> ~/.local/state/wrapi/serve.log 2>&1 &
 ```
 
 The first start downloads a Chromium build for Playwright (over 100 MB)
-unless a browser is configured; give it a few minutes.
+unless a browser is configured; give it a few minutes. `wrapi start`, and
+`wrapi chat` when it starts the service, say so on stderr and show the
+progress on a terminal; `wrapi daemon logs -f` has the details.
 
 ## 5. Connect yourself
 
