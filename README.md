@@ -2030,7 +2030,9 @@ Probed against the live DOM (see `tools/probe*.mjs`):
   `[data-scope-id="turn"]` (when markers exist; the engine falls back to
   text-growth detection otherwise)
 - Answer body: `[data-container-id="main-col"]`
-- Inline citations: `a.gQWhZ`; source cards: `li.Ioqnib`
+- Inline citations: `a.gQWhZ`; source cards: `li.Ioqnib`. Inside `.pFdXHe`
+  the same link is a name in the sentence ("The capital is **Canberra**"): its
+  text belongs to the answer
 - Encrypted `/goto?url=…` links are resolved to real URLs through the
   browser's request context (redirect-following)
 
