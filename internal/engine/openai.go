@@ -147,7 +147,7 @@ func openaiPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta 
 		}
 		var op *net.OpError
 		if errors.As(err, &op) && op.Op == "dial" {
-			return "", false, fmt.Errorf("%s: %w: %v", spec.Label, ErrUnavailable, err)
+			return "", false, fmt.Errorf("%s: %w: %w: %v", spec.Label, ErrUnavailable, errNoHost, err)
 		}
 		return "", true, fmt.Errorf("%s: %w: %v", spec.Label, ErrUnavailable, err)
 	}

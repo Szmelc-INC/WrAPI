@@ -176,6 +176,9 @@ func TestContextTokens(t *testing.T) {
 	if _, err := parse(`,"context_tokens":-1`, ""); err == nil {
 		t.Error("a negative context_tokens passed")
 	}
+	if _, err := parse(`,"min_interval_ms":-1`, ""); err == nil {
+		t.Error("a negative min_interval_ms passed")
+	}
 	r, err := Load("")
 	if err != nil {
 		t.Fatal(err)

@@ -63,6 +63,9 @@ func clientFor(a *driver.APISpec) *http.Client {
 	return apiClient
 }
 
+// errNoHost marks a request that never reached the host of the API.
+var errNoHost = errors.New("the host could not be reached")
+
 // errNoPage answers requests that need a browser page of an API driver.
 func errNoPage(s *Session) error {
 	return fmt.Errorf("%s talks to an API and has no page: %w", s.spec.ID, ErrConflict)
@@ -85,6 +88,36 @@ func (e *Engine) apiSlot(ctx context.Context, spec *driver.Spec) (release func()
 		return func() { <-sem }, nil
 	case <-ctx.Done():
 		return nil, fmt.Errorf("waiting for a free %s request slot: %w", spec.ID, ctx.Err())
+	}
+}
+
+// apiPace waits until the driver may start its next request, see
+// APISpec.MinIntervalMS.
+func (e *Engine) apiPace(ctx context.Context, spec *driver.Spec) error {
+	gap := time.Duration(spec.API.MinIntervalMS) * time.Millisecond
+	if gap <= 0 {
+		return nil
+	}
+	for {
+		e.mu.Lock()
+		now := time.Now()
+		wait := e.apiNext[spec.ID].Sub(now)
+		if wait <= 0 {
+			if e.apiNext == nil {
+				e.apiNext = map[string]time.Time{}
+			}
+			e.apiNext[spec.ID] = now.Add(gap)
+			e.mu.Unlock()
+			return nil
+		}
+		e.mu.Unlock()
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return fmt.Errorf("waiting for the next %s request: %w", spec.ID, ctx.Err())
+		}
 	}
 }
 
@@ -140,13 +173,25 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 		return nil, fmt.Errorf("%s: %w: the request already went through %s", spec.ID, ErrLoop, l)
 	}
 
+	queued := time.Now()
 	release, err := e.apiSlot(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	// The request before this one found the host dead: do not wait for the
+	// same timeout again, one after the other.
+	e.mu.Lock()
+	down := e.apiDown[spec.ID].After(queued)
+	e.mu.Unlock()
+	if down {
+		return nil, fmt.Errorf("%s: %w: %w a moment ago", spec.Label, ErrUnavailable, errNoHost)
+	}
 	var text string
 	for attempt := 0; ; attempt++ {
+		if err = e.apiPace(ctx, spec); err != nil {
+			break
+		}
 		var retry bool
 		text, retry, err = e.apiPost(ctx, spec, msgs, onDelta)
 		if err == nil || !retry || attempt == apiRetries || ctx.Err() != nil {
@@ -158,6 +203,14 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 		}
 	}
 	if err != nil {
+		if errors.Is(err, errNoHost) {
+			e.mu.Lock()
+			if e.apiDown == nil {
+				e.apiDown = map[string]time.Time{}
+			}
+			e.apiDown[spec.ID] = time.Now()
+			e.mu.Unlock()
+		}
 		return nil, err
 	}
 	if text == "" {
@@ -250,7 +303,7 @@ func jimmyPost(ctx context.Context, spec *driver.Spec, msgs []Message, onDelta f
 		var op *net.OpError
 		if errors.As(err, &op) && op.Op == "dial" {
 			// Not reachable at all: trying again at once will not help.
-			return "", false, fmt.Errorf("%s: %w: %v", spec.Label, ErrUnavailable, err)
+			return "", false, fmt.Errorf("%s: %w: %w: %v", spec.Label, ErrUnavailable, errNoHost, err)
 		}
 		return "", true, fmt.Errorf("%s: %w: %v", spec.Label, ErrUnavailable, err)
 	}

@@ -7,17 +7,15 @@
     "home": "https://chatjimmy.ai/",
     "model": "llama3.1-8B",
     "top_k": 8,
-    "concurrency": 4,
+    "concurrency": 1,
+    "min_interval_ms": 4000,
+    "context_tokens": 6144,
     "headers": {
       "Origin": "https://chatjimmy.ai",
       "Referer": "https://chatjimmy.ai/",
       "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     }
   },
-  "followup": {
-    "max_chars": 12000
-  },
-  "max_context": 16000,
   "max_turns": 12,
   "cleanup": {}
 }

@@ -27,7 +27,7 @@ const PoolID = "pool"
 const DefaultFallback = "ollama-uncensored"
 
 // DefaultPool are the sites `pool` tries when none are configured.
-const DefaultPool = "google-ai,chatgpt,mercury,lumo,ecosia,deepai"
+const DefaultPool = "google-ai,chatgpt,mercury,lumo,ecosia,deepai,jimmy"
 
 // coolingError means that every candidate is cooling down, or over the daily
 // cap that "auto" keeps to.

@@ -873,14 +873,14 @@ limits and logins belong to its accounts. The older
 by the current profile and not written any more.
 
 The pool is the setting `pool` (default
-`google-ai,chatgpt,mercury,lumo,ecosia,deepai`). Every site in it may get to
+`google-ai,chatgpt,mercury,lumo,ecosia,deepai,jimmy`). Every site in it may get to
 see what you send. Models of a [szmelc-router](#szmelc-router-and-silkrouter)
 can be members too: `pool=google-ai,chatgpt,router/fast`.
 
-`jimmy` is not in the default pool until it has been checked live. Name it in a
-list (`--driver jimmy,mercury`) or add it to the setting: when the site cannot
-be reached, or a prompt is longer than its 12,000 characters, the next one
-answers.
+`jimmy` is in the default pool and has not been checked live yet: when the site
+cannot be reached, or a prompt is longer than its 9,216 characters, another
+site answers. Its requests start at least 4 seconds apart, since the
+site is reported to take about 20 a minute from one address.
 
 ### Refusals: the local model
 
@@ -1858,7 +1858,7 @@ How the pieces map to behaviour:
 | `declined_re` | matches answers in which the AI declined this one prompt (web results instead of an answer) → the next site of the list, no cooldown; a one-shot query with a single site asks it once more in a new conversation; HTTP 502 if none is left. The first 100 bytes of an answer are held back while streaming, to tell |
 | `tts` | read-aloud support for `wrapi tts` and `POST /v1/audio/speech`: `button` (the read-aloud control, last visible match), `menu` (clicked first when the control sits in a menu), `capture` (`mediasource`: the bytes the page appends to a MediaSource; `response`: the body of the network response matching `url_re`, any `audio/*` one when empty), `mime` (content type when the site sends none), `prompt` (makes the AI repeat `{text}`), `max_chars`. See [Read aloud](docs/read-aloud.md) |
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
-| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), and for `openai` also `key_env`, `params`, `no_stream`, `layer`, `gpu` (a model on the local GPU, asked only while the quiet gate is open); `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
+| `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), `min_interval_ms` (least time between the starts of two requests, retries included, default 0), and for `openai` also `key_env`, `params`, `no_stream`, `layer`, `gpu` (a model on the local GPU, asked only while the quiet gate is open); `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
 
 `state_js` and `extract_js` can call `md(element, skipSelector, plainLinkSelector)`, which renders
 an answer element as Markdown. Ordinary chat pages need no more than
@@ -1878,8 +1878,8 @@ browser, and it answers in about a second. `api.kind` is the wire protocol:
 
 | kind | protocol | fields |
 |---|---|---|
-| `jimmy` | chatjimmy.ai: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block | `url`, `model`, `system_prompt`, `top_k`, `headers`, `concurrency` |
-| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `no_stream`, `layer`, `gpu`, `context_tokens` |
+| `jimmy` | chatjimmy.ai: POST `{messages, chatOptions}`, plain text back with a trailing `<\|stats\|>` block | `url`, `model`, `system_prompt`, `top_k`, `headers`, `concurrency`, `min_interval_ms`, `context_tokens` |
+| `openai` | any OpenAI-compatible API: POST `url/chat/completions`, `stream` when the client streams (server-sent events), a whole JSON answer otherwise | `url` (the base, `…/v1`), `model`, `key_env`, `system_prompt`, `params`, `headers`, `concurrency`, `min_interval_ms`, `no_stream`, `layer`, `gpu`, `context_tokens` |
 
 ```json
 {"id": "groq-api", "label": "Groq API",
@@ -1986,7 +1986,7 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 | `venice` | [Venice AI](https://venice.ai/chat) | a few messages a day; conversations survive a restart |
 | `longcat` | [LongCat](https://longcat.chat) | Chinese service (Meituan); a few messages at a time |
 | `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one is reported as not available, ask again after some minutes |
-| `jimmy` | [Jimmy](https://chatjimmy.ai) | Llama 3.1 8B over its plain HTTP API, no browser: very fast, small model, about 4k tokens of context; conversations survive a restart; `auto` does not pick it; not checked live yet (this host's IP is dropped by the site) |
+| `jimmy` | [Jimmy](https://chatjimmy.ai) | Llama 3.1 8B over its plain HTTP API, no browser: very fast, small model, about 6k tokens of context, a request every 4 s at most; conversations survive a restart; `auto` does not pick it; not checked live yet (connections time out from this host, and from other hosts in Germany) |
 
 Every fresh question starts a new conversation there. The other conversations
 end with their tab (browser restart): `say` then starts over, a follow-up
