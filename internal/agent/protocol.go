@@ -129,6 +129,9 @@ func parseAction(block []string) (Action, bool) {
 			inner = diffFence
 		}
 		a.Body = inner.ReplaceAllString(strings.Join(block[1:], "\n"), "$1```$2")
+		if a.Tool == "write" {
+			a.Body = dropReminder(a.Body)
+		}
 		switch {
 		case a.Body == "" && inline[a.Tool]:
 			a.Body, a.Arg = m[2], ""
@@ -156,6 +159,19 @@ func parseAction(block []string) (Action, bool) {
 		a.Arg = firstLine(strings.Join(block[1:], "\n"))
 	}
 	return a, true
+}
+
+// dropReminder cuts the reminder that ends our messages off the end of a
+// text. It follows the contents of a file that was read, and models that
+// write the file anew copy it along.
+func dropReminder(s string) string {
+	t := strings.TrimRight(s, " \t\n")
+	for _, r := range []string{nextAction, askAgain} {
+		if rest, ok := strings.CutSuffix(t, r); ok && (rest == "" || strings.HasSuffix(rest, "\n")) {
+			return strings.TrimRight(rest, " \t\n")
+		}
+	}
+	return s
 }
 
 // Markers of an edit body.

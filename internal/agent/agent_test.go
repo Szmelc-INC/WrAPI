@@ -13,6 +13,23 @@ import (
 	"wrapi/internal/refusal"
 )
 
+// Seen live: a model read a file, and wrote it back with the reminder that
+// had followed its contents in our message.
+func TestWriteDropsReminder(t *testing.T) {
+	for _, c := range []struct{ body, want string }{
+		{"# A\n\ntext\n\n" + nextAction, "# A\n\ntext"},
+		{"# A\n" + askAgain + "\n", "# A"},
+		{"say: " + nextAction, "say: " + nextAction},
+		{nextAction + "\nmore", nextAction + "\nmore"},
+		{"# A\n\n", "# A\n"},
+	} {
+		got, cut := parse("```text\n@write a.md\n" + c.body + "\n```")
+		if cut || len(got) != 1 || strings.TrimRight(got[0].Body, "\n") != strings.TrimRight(c.want, "\n") {
+			t.Errorf("%q: %+v %v", c.body, got, cut)
+		}
+	}
+}
+
 func TestParse(t *testing.T) {
 	const f = "```"
 	for _, c := range []struct {
