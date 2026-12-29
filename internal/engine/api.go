@@ -173,9 +173,12 @@ func (e *Engine) askAPI(ctx context.Context, s *Session, mode, prompt string, on
 	if chatFull(spec, mode, text) {
 		return nil, fmt.Errorf("%s: %w: %s", spec.Label, ErrChatFull, text)
 	}
+	if re := spec.Declined; re != nil && re.MatchString(text) {
+		return nil, fmt.Errorf("%s: %w", spec.Label, ErrWebResults)
+	}
 	// A refusal that already streamed to the client is its answer: it
 	// cannot be taken back to be asked elsewhere.
-	if re := spec.Declined; re != nil && re.MatchString(text) || onDelta == nil && e.refused(text) {
+	if onDelta == nil && e.refused(text) {
 		return nil, fmt.Errorf("%s: %w", spec.Label, ErrDeclined)
 	}
 	s.mu.Lock()

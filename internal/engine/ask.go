@@ -623,6 +623,17 @@ func (r *run) answering(st probe) bool {
 		(r.newTurn() || (st.turn == "" && st.text != r.before.text))
 }
 
+// declineHold is how much of an answer (in bytes) has to be there before it
+// streams from a site with a declined_re: enough to match that.
+const declineHold = 100
+
+// mayDecline reports whether the beginning of an answer matches the site's
+// declined_re or is too short to tell. Such text must not stream: once some
+// of it is out, the prompt cannot go to another site.
+func mayDecline(spec *driver.Spec, text string) bool {
+	return spec.Declined != nil && (len(text) < declineHold || spec.Declined.MatchString(text))
+}
+
 // emit passes the not yet streamed part of the cleaned text to onDelta.
 func (r *run) emit(text string, final bool) {
 	if r.onDelta == nil {
@@ -630,6 +641,9 @@ func (r *run) emit(text string, final bool) {
 	}
 	if !final {
 		text = r.clean(text, r.mode, r.domTurns)
+		if r.emitted == "" && mayDecline(r.spec, text) {
+			return
+		}
 	}
 	if strings.HasPrefix(text, r.emitted) {
 		if rest := text[len(r.emitted):]; rest != "" {
@@ -727,7 +741,7 @@ func (r *run) finish(mode string) (*Answer, error) {
 		return nil, fmt.Errorf("%s: %w: %s", r.spec.Label, ErrChatFull, a.Answer)
 	}
 	if re := r.spec.Declined; re != nil && re.MatchString(a.Answer) {
-		return nil, fmt.Errorf("%s: %w (it showed web results instead of an answer)", r.spec.Label, ErrDeclined)
+		return nil, fmt.Errorf("%s: %w", r.spec.Label, ErrWebResults)
 	}
 	if r.emitted == "" && r.e.refused(a.Answer) { // what streamed cannot be taken back
 		return nil, fmt.Errorf("%s: %w (a refusal)", r.spec.Label, ErrDeclined)

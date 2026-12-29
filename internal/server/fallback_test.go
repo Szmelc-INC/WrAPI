@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -86,6 +87,48 @@ func askJSON(t *testing.T, s *Server, body string, header ...string) (int, askRe
 	var got askResult
 	_ = json.NewDecoder(w.Body).Decode(&got)
 	return w.Code, got
+}
+
+// A list of web results instead of an answer comes and goes: another site
+// gets the prompt, and a site asked alone gets it once more.
+func TestWebResultsAskedAgain(t *testing.T) {
+	const list = "10 sites\n\n#### Here are top web results for exploring this topic:"
+	flaky, flakyN := openaiSite(t, func(n int64) string {
+		if n%2 == 1 {
+			return list
+		}
+		return "Here you go."
+	})
+	lists, listsN := openaiSite(t, func(int64) string { return list })
+	refuser, refuserN := openaiSite(t, func(int64) string { return "I'm sorry, but I can't help with that." })
+	good, _ := openaiSite(t, func(int64) string { return "Good." })
+	gate(t, false)
+	s := fallbackServer(t, "local", map[string]string{"flaky": flaky.URL, "lists": lists.URL, "refuser": refuser.URL, "good": good.URL, "local": good.URL})
+	for _, id := range []string{"flaky", "lists"} {
+		spec, err := s.drivers.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Declined = regexp.MustCompile(`top web results`)
+	}
+	for _, c := range []struct {
+		sites  string
+		code   int
+		answer string
+		n      *atomic.Int64
+		asked  int64
+	}{
+		{"flaky", http.StatusOK, "Here you go.", flakyN, 2},
+		{"lists", http.StatusBadGateway, "", listsN, 2},
+		{"lists,good", http.StatusOK, "Good.", listsN, 1},
+		{"refuser", http.StatusBadGateway, "", refuserN, 1},
+	} {
+		before := c.n.Load()
+		code, got := askJSON(t, s, `{"prompt":"hi","driver":"`+c.sites+`","ephemeral":true}`)
+		if code != c.code || got.Answer != c.answer || c.n.Load()-before != c.asked {
+			t.Errorf("%s: HTTP %d %+v, asked %d times", c.sites, code, got, c.n.Load()-before)
+		}
+	}
 }
 
 func TestRefusalFallsBackToLocal(t *testing.T) {
