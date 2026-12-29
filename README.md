@@ -1218,8 +1218,8 @@ wrapi media providers                  # who makes what, limits, which keys are 
 | `pollinations` | image | - | 1 image every 45 s per network; watermark | yes, 1 to 3 s |
 | `hf-edge-tts` | speech | - | none published | yes, 11 s |
 | `hf-musicgen` | music | - | none published | yes, 145 s (CPU) |
-| `hf-flux`, `hf-ltx`, `hf-qwen-tts` | image, video, speech | - | ZeroGPU, anonymous: 2 GPU min/day and a few runs, shared | the Spaces answered the same calls by hand; anonymous runs ended after 3 |
-| `horde` | image | - | none, but anonymous jobs wait up to an hour | accepts jobs, no picture seen yet |
+| `hf-flux`, `hf-ltx`, `hf-qwen-tts` | image, video, speech | - | ZeroGPU, anonymous: 2 GPU min/day and a few runs, shared | yes, 2026-12-29: 12 s, 29 s (1.9 s clip, little motion), 10 s, all three on one day's allowance |
+| `horde` | image | - | none, but anonymous jobs wait up to an hour | yes, 2026-12-29: 512x512 after 20 min, a weak match for the prompt |
 
 `auto` (the default) tries them top to bottom, skips the ZeroGPU ones after
 the first that says the allowance is used up, and never picks `horde`: name
