@@ -202,6 +202,19 @@ func Parse(b []byte) (*Spec, error) {
 			return nil, errors.New("auto.loud_cap needs limit_selector")
 		}
 	}
+	for _, h := range s.StayOn {
+		if !hostRE.MatchString(h) {
+			return nil, fmt.Errorf("stay_on: %q is not a lower-case host name", h)
+		}
+	}
+	if len(s.StayOn) > 0 {
+		if s.API != nil {
+			return nil, errors.New("stay_on needs a web page, not an api driver")
+		}
+		if !OnHosts(s.Start.URL, s.StayOn) {
+			return nil, errors.New("stay_on must cover the host of start.url")
+		}
+	}
 	if s.TTS != nil {
 		if err := parseTTS(&s); err != nil {
 			return nil, err
@@ -284,6 +297,9 @@ func (r *Registry) Default() *Spec {
 	defer r.mu.RUnlock()
 	return r.byID[r.defaultID]
 }
+
+// hostRE matches the entries of stay_on: a bare host, no scheme, port or path.
+var hostRE = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*$`)
 
 // keyEnvRE matches api.key_env: environment variable names, never a key.
 var keyEnvRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\|[A-Za-z_][A-Za-z0-9_]*)*$`)

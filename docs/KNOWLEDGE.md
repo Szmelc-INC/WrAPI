@@ -57,7 +57,7 @@ Session browser state (`wrapi-sessions.json`, profiles, cookies) is private and 
 
 | Branch | Where | Content | Verdict |
 |---|---|---|---|
-| `worktree-tier1-drivers` (pushed) | `.claude/worktrees/tier1-drivers` | WIP agnaistic driver; ad redirects hijack the tab | finish or drop (T-0175) |
+| `worktree-tier1-drivers` (pushed) | `.claude/worktrees/tier1-drivers` | agnaistic driver | in `main`, finished with `stay_on` (T-0175); branch and worktree can go (T-0174) |
 | `worktree-prompts-library` (local only) | `.claude/worktrees/prompts-library` | one commit (an older `TODO.md`) and 25 uncommitted files from the first prompt-library attempt | superseded: prompts, `wrapi prompt`, `fit_test.go` are in `main` via `prompts-library-2`. Keep a patch before removal (T-0174) |
 
 ## 5. Lessons
@@ -104,7 +104,7 @@ Still open: a fresh lumo guest lasts ~20 long prompts (T-0133), slow sites vs th
 |---|---|
 | Tag and release lag | closed: v0.20.3, v0.21.0, v0.22.0 tagged on main |
 | Merged worktrees and branches, old binaries and backups, `/tmp` test dirs, duplicate drafts (needs Sernik's OK) | T-0174 |
-| Agnaistic WIP driver | T-0175 |
+| Agnaistic WIP driver | closed: live, `stay_on` aborts redirects of ads (T-0175) |
 | Codex skills and plugin cache out of sync | T-0176 |
 | Go tests leave `/tmp/Test*` dirs | T-0177 |
 | `verify` chain returns only corrections (benchmark recommendation) | T-0178 |

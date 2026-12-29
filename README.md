@@ -1828,6 +1828,7 @@ How the pieces map to behaviour:
 | `start.strategy` | `url` = search-style site (prompt in URL); `input` = open page, click `open_selector`, type the prompt (chat sites like WhatsApp) |
 | `start.reload` | load `url` for every fresh conversation (sites that start a new one there); without it the open chat is used as it is |
 | `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
+| `stay_on` | hosts (with their subdomains) the tab may open, for sites whose ads redirect the whole tab; navigations elsewhere are aborted and the chat stays (default: any host) |
 | `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
 | `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
 | `max_turns` | messages a conversation takes before its answers get worse; agents and chains begin a new one after this many (default: no message limit) |
@@ -1986,6 +1987,7 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 | `venice` | [Venice AI](https://venice.ai/chat) | a few messages a day; conversations survive a restart |
 | `longcat` | [LongCat](https://longcat.chat) | Chinese service (Meituan); a few messages at a time |
 | `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one is reported as not available, ask again after some minutes |
+| `agnaistic` | [Agnaistic](https://agnai.chat) | role-play front end with a small model: slips into character, gets easy sums wrong; its ads may not redirect the tab (`stay_on`); neither `pool` nor `auto` picks it |
 | `jimmy` | [Jimmy](https://chatjimmy.ai) | Llama 3.1 8B over its plain HTTP API, no browser: very fast, small model, about 6k tokens of context, a request every 4 s at most; conversations survive a restart; `auto` does not pick it; not checked live yet (connections time out from this host, and from other hosts in Germany) |
 
 Every fresh question starts a new conversation there. The other conversations
