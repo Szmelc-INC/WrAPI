@@ -208,7 +208,15 @@ func (x *cli) fnList(l *functions.Library) error {
 	for _, b := range bad {
 		fmt.Fprintln(os.Stderr, paint(cErr, "broken:"), b.Err)
 	}
+	noteStrays(l)
 	return nil
+}
+
+// noteStrays names the files that are no functions because of their name.
+func noteStrays(l *functions.Library) {
+	for _, s := range l.Strays() {
+		fmt.Fprintln(os.Stderr, paint(cDim, "ignored:"), s)
+	}
 }
 
 func (x *cli) fnCheck(l *functions.Library) error {
@@ -245,6 +253,7 @@ func (x *cli) fnCheck(l *functions.Library) error {
 		}
 	} else {
 		table(os.Stdout, []string{"NAME", "STATE", "SOURCE"}, rows)
+		noteStrays(l)
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d function(s) will not run", failed)

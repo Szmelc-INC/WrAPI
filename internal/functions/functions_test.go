@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +152,31 @@ func TestLibrary(t *testing.T) {
 	}
 	if _, err := l.Get("../x"); !errors.Is(err, ErrUnknown) {
 		t.Error(err)
+	}
+}
+
+func TestStrays(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"reverse", "rev.sh", "README.md", ".hidden", "ok.md", "ok.py"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("---\nabout: x\n---\n```sh\necho hi\n```\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &Library{Sources: []Source{Dir(dir), Dir(filepath.Join(dir, "absent")), Builtin()}}
+	var got []string
+	for _, s := range l.Strays() {
+		got = append(got, s.File)
+	}
+	if strings.Join(got, " ") != "rev.sh reverse" {
+		t.Errorf("%q", got)
+	}
+	for _, n := range []string{"reverse", "rev"} {
+		if _, err := l.Get(n); !errors.Is(err, ErrUnknown) || !strings.Contains(err.Error(), n+".md") {
+			t.Error(err)
+		}
+	}
+	if list, bad := l.List(); len(bad) > 0 || list[len(list)-1].Name != "ok" {
+		t.Errorf("%v %v", list, bad)
 	}
 }
 

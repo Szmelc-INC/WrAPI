@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -646,7 +647,41 @@ func (l *Library) Get(name string) (*Function, error) {
 		}
 		return f, err
 	}
+	for _, s := range l.Strays() {
+		if s.Name == name {
+			return nil, fmt.Errorf("%w %q: %s", ErrUnknown, name, s)
+		}
+	}
 	return nil, fmt.Errorf("%w %q (see wrapi fn list)", ErrUnknown, name)
+}
+
+// Stray is a file next to the functions that is none, such as a plain script.
+type Stray struct{ Name, File, Source string }
+
+func (s Stray) String() string {
+	return fmt.Sprintf("%s is not a function: functions are Markdown files, %s.md (wrapi fn new NAME writes one to begin with)",
+		filepath.Join(s.Source, s.File), s.Name)
+}
+
+// Strays returns the files of the sources that look like functions but lack
+// the extension .md, so that they are not passed over in silence.
+func (l *Library) Strays() []Stray {
+	var out []Stray
+	for _, src := range l.Sources {
+		entries, _ := fs.ReadDir(src.FS, ".")
+		for _, e := range entries {
+			ext := path.Ext(e.Name())
+			name := strings.TrimSuffix(e.Name(), ext)
+			if e.IsDir() || ext == ".md" || !Valid(name) {
+				continue
+			}
+			if _, err := fs.Stat(src.FS, name+".md"); err == nil {
+				continue // a helper of that function, or its source
+			}
+			out = append(out, Stray{name, e.Name(), src.Label})
+		}
+	}
+	return out
 }
 
 // Pick returns the functions of a list of names ("a,b").

@@ -56,7 +56,7 @@ takes to make it?" If yes, delegate. If no, do it yourself.
 | the same change tried by several sites | `wrapi agent -driver race:a,b` (each on a copy; the first to finish is applied, `wrapi agent undo ID` takes it back) or `each:a,b`, then review and `wrapi agent apply ID` |
 | several turns with one helper | `wrapi_say` with a `session` name, `wrapi_forget` after |
 | a repeatable pipeline: draft → critique → fix, research → summarize, loops | chains (skill `chains`) |
-| a question about files too large for one message (logs, docs, PDFs, a directory) | `wrapi digest FILE… -q "…"` through Bash: read part by part over the pool, answers merged; `-join` for a task per part |
+| a question about files too large for one message (logs, docs, PDFs, a directory) | `wrapi digest FILE… -q "…"` through Bash: read part by part over the pool, answers merged; `-join` for a task per part. Large ones take minutes: run it in the background; after a cut the same command goes on from the parts already answered |
 | work on files: read, edit, run tests in a sandbox | `wrapi agent` through Bash, below |
 
 Without the MCP tools use the CLI through Bash: `wrapi ask -driver auto "…"`,
@@ -79,6 +79,13 @@ Use `-read-only` for analysis, `-steps N` and `-timeout` to bound it.
 status: `0` done, `3` limit reached or stopped, `4` the model broke the
 protocol. Give it a copy or a branch for risky work, and review `git diff`
 afterwards like a pull request from a stranger.
+
+Your own function is a Markdown file `NAME.md`, never a plain script: a head
+(`about`, `args`, `timeout`) and one fenced block whose language picks the
+program; arguments arrive as `ARG_<NAME>`. `wrapi fn new NAME -C DIR` writes
+one to begin with into `DIR/.wrapi/functions` (without `-C`: for all
+projects), `wrapi fn test NAME key=value` runs it. An agent finds only those
+of its own `-C` directory and the user's.
 
 Long jobs: `wrapi agent start -C "$PWD" -steps 0 "TASK"` runs it as a service
 without limits, saved after every step; it renews its chat with a hand-over

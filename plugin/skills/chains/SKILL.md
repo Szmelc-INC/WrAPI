@@ -126,6 +126,27 @@ list, put a line of text before it.
   pool`); `optional: yes` where a gap is
   bearable.
 
+- Let the AI read and a command count: web AIs are weak at arithmetic.
+  Commands cannot contain `{{references}}`, so `save` the value and read the
+  file (run it with `-C DIR -write`):
+
+```markdown
+## find
+
+- save: found.txt
+- expect: matches [0-9]
+
+List every integer in the text below, one per line, nothing else.
+
+{{text}}
+
+## sum
+
+- do: run
+
+grep -oE -- '-?[0-9]+' found.txt | paste -sd+ - | bc
+```
+
 ## Mind
 
 - Everything a step sends goes to the site of its driver. Do not run chains

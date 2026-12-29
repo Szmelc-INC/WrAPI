@@ -153,7 +153,7 @@ func main() {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		name, args = args[0], args[1:]
 	} else if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "-help") {
-		name = "help"
+		name, args = "help", nil
 	}
 	if a, ok := aliases[name]; ok {
 		name = a
