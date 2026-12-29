@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,6 +19,12 @@ func timeoutServer(t *testing.T) *Server {
 	body := `{"id":"slow-site","label":"Slow","timeout_s":150,"start":{"url":"u","wait_selector":"w"},"state_js":"s","extract_js":"e"}`
 	if err := os.WriteFile(filepath.Join(dir, "slow.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	for name, extra := range map[string]string{"gpu-plain": "", "gpu-own": `"timeout_s":200,`} {
+		gpu := `{"id":"` + name + `","label":"GPU",` + extra + `"api":{"kind":"openai","url":"http://127.0.0.1:1/v1","home":"http://127.0.0.1:1","model":"m","gpu":true}}`
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(gpu), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	reg, err := driver.Load("", dir)
 	if err != nil {
@@ -43,6 +51,8 @@ func TestTimeoutFor(t *testing.T) {
 		{"stretch at 30k chars", 0, 30_000, "meta-ai", 240 * time.Second},
 		{"stretch at 60k chars (lumo size)", 0, 60_000, "meta-ai", 360 * time.Second},
 		{"stretch beats a smaller driver default", 0, 60_000, "slow-site", 360 * time.Second},
+		{"a GPU driver without its own waits for a model swap", 0, 12_000, "gpu-plain", driver.GPUTimeoutS * time.Second},
+		{"a GPU driver's own default wins", 0, 0, "gpu-own", 200 * time.Second},
 		{"unknown driver (auto/pool member) falls back", 0, 0, "auto", 90 * time.Second},
 	}
 	for _, c := range cases {
@@ -56,5 +66,31 @@ func TestTimeoutFor(t *testing.T) {
 	bare := &Server{opt: Options{Timeout: 90 * time.Second}}
 	if got := bare.timeoutFor(0, 60_000, "slow-site"); got != 360*time.Second {
 		t.Errorf("nil registry: got %v, want 360s", got)
+	}
+}
+
+// Clients that time replies themselves learn what a GPU driver needs.
+func TestModelsMinReply(t *testing.T) {
+	s := timeoutServer(t)
+	s.health = newHealth()
+	w := httptest.NewRecorder()
+	s.handleModels(w, httptest.NewRequest("GET", "/v1/models", nil))
+	var out struct {
+		Data []struct {
+			Wrapi struct {
+				ID        string `json:"id"`
+				MinReplyS int    `json:"min_reply_s"`
+			} `json:"wrapi"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, d := range out.Data {
+		got[d.Wrapi.ID] = d.Wrapi.MinReplyS
+	}
+	if got["gpu-plain"] != 600 || got["gpu-own"] != 200 || got["slow-site"] != 0 {
+		t.Errorf("min_reply_s: %v", got)
 	}
 }

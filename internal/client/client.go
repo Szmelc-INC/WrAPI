@@ -188,6 +188,9 @@ type Driver struct {
 	// RefusalLocal marks the driver that gets what others decline: "open",
 	// or "quiet" while the GPU must stay quiet.
 	RefusalLocal string `json:"refusal_local,omitempty"`
+	// MinReplyS is the least time a reply gets, in seconds: a model on the
+	// local GPU may first wait for another one and then load.
+	MinReplyS int `json:"min_reply_s,omitempty"`
 
 	// What "auto" goes by, see driver.AutoSpec.
 	Auto     *driver.AutoSpec    `json:"auto,omitempty"`      // nil: never chosen

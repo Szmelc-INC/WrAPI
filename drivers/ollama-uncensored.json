@@ -1,7 +1,7 @@
 {
   "id": "ollama-uncensored",
   "label": "Ollama Qwen3.8 27B Uncensored (local GPU)",
-  "timeout_s": 300,
+  "timeout_s": 600,
   "api": {
     "kind": "openai",
     "url": "${OLLAMA_URL:-http://127.0.0.1:11434}/v1",

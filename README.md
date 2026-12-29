@@ -1942,7 +1942,10 @@ The contract of an `openai` driver:
   a Steam game runs or notifications are paused. Closed, the driver answers
   `503` "gpu quiet" and sends nothing; that does not cool it down, and a list
   moves on. No file means open, a file that cannot be read means closed. Such
-  drivers always stream from the API (a cold model takes a while to load).
+  drivers always stream from the API (a cold model takes a while to load)
+  and get 600 s per request unless they set `timeout_s` (`wrapi agent` gives
+  them at least that per reply, whatever `--reply-timeout` says): Ollama holds one
+  model, so a request may wait for another program's answer and a model swap.
 
 Bundled API drivers (`drivers/*-api.json`, `drivers/szmelc-router.json`,
 `drivers/ollama-*.json`): `ollama-uncensored`

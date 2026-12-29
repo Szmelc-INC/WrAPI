@@ -183,10 +183,10 @@ func (s *Server) timeoutFor(seconds, promptLen int, driverIDs string) time.Durat
 	if s.drivers != nil {
 		for _, id := range strings.Split(driverIDs, ",") {
 			spec, err := s.drivers.Get(strings.TrimSpace(id))
-			if err != nil || spec.TimeoutS <= 0 {
+			if err != nil || spec.DefaultTimeoutS() <= 0 {
 				continue
 			}
-			if d := time.Duration(spec.TimeoutS) * time.Second; d > base {
+			if d := time.Duration(spec.DefaultTimeoutS()) * time.Second; d > base {
 				base = d
 			}
 		}
@@ -334,6 +334,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	})
 	for _, d := range drivers {
 		s.health.describe(d["id"].(string), d)
+		if spec, err := s.drivers.Get(d["id"].(string)); err == nil && spec.API != nil && spec.API.GPU {
+			d["min_reply_s"] = spec.DefaultTimeoutS() // clients send a timeout_s of their own
+		}
 		if d["id"] == s.opt.Fallback {
 			d["refusal_local"] = "quiet"
 			if gpugate.Read().Open {

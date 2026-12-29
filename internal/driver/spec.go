@@ -217,6 +217,7 @@ type Spec struct {
 	// TimeoutS is this driver's default request timeout in seconds (0: the
 	// server default). Slow sites set it so a request without timeout_s is
 	// not cut at the server-wide default while the answer is still coming.
+	// Without it a GPU driver gets GPUTimeoutS: see DefaultTimeoutS.
 	TimeoutS int `json:"timeout_s,omitempty"`
 	// GuardJS (() => bool) must confirm that the AI conversation is the open
 	// one before anything is typed or sent.
@@ -245,4 +246,19 @@ type Spec struct {
 	Cleanup       CleanupSpec `json:"cleanup"`
 	ResolveGoto   bool        `json:"resolve_goto_links,omitempty"` // decrypt /goto?url= links
 	StreamMinText int         `json:"stream_min_text,omitempty"`    // min chars before stream starts (default 50)
+}
+
+// GPUTimeoutS is the default request timeout of a driver on the local GPU, in
+// seconds. Ollama holds one model at a time, so an ask may first wait for the
+// answer another program is generating (2m40s seen), then for its own model to
+// load, and only then for its own answer.
+const GPUTimeoutS = 600
+
+// DefaultTimeoutS is the driver's default request timeout in seconds:
+// timeout_s, else GPUTimeoutS for a local GPU model, else 0 (the server's).
+func (s *Spec) DefaultTimeoutS() int {
+	if s.TimeoutS <= 0 && s.API != nil && s.API.GPU {
+		return GPUTimeoutS
+	}
+	return s.TimeoutS
 }
