@@ -1828,6 +1828,7 @@ How the pieces map to behaviour:
 | `start.strategy` | `url` = search-style site (prompt in URL); `input` = open page, click `open_selector`, type the prompt (chat sites like WhatsApp) |
 | `start.reload` | load `url` for every fresh conversation (sites that start a new one there); without it the open chat is used as it is |
 | `guard_js` | `() => bool`: must confirm the AI chat is the open one before anything is typed or sent |
+| `stay_on` | hosts (with their subdomains) the tab may open, for sites whose ads redirect the whole tab; navigations elsewhere are aborted and the chat stays (default: any host) |
 | `followup.max_chars` | longest message the composer takes; longer ones are refused (HTTP 413) instead of being cut |
 | `opener` | short first message `wrapi agent` sends on sites that answer a long one with search results |
 | `max_turns` | messages a conversation takes before its answers get worse; agents and chains begin a new one after this many (default: no message limit) |

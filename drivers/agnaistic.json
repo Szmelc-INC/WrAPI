@@ -3,6 +3,7 @@
   "label": "Agnaistic (Robot)",
   "max_context": 20000,
   "guard_js": "() => location.hostname === 'agnai.chat'",
+  "stay_on": ["agnai.chat"],
   "start": {
     "strategy": "input",
     "url": "https://agnai.chat/chats/create",

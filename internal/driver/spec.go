@@ -221,6 +221,9 @@ type Spec struct {
 	// GuardJS (() => bool) must confirm that the AI conversation is the open
 	// one before anything is typed or sent.
 	GuardJS string `json:"guard_js,omitempty"`
+	// StayOn are the only hosts (with their subdomains) the tab may open, for
+	// sites whose ads redirect the whole tab; empty: any.
+	StayOn []string `json:"stay_on,omitempty"`
 	// SingleTab makes all sessions share one tab, for sites that allow only
 	// one at a time.
 	SingleTab bool `json:"single_tab,omitempty"`

@@ -66,6 +66,12 @@ func (e *Engine) useTab(ctx context.Context, s *Session, fn func(p *run) error) 
 		if err != nil {
 			return fmt.Errorf("opening page: %w", err)
 		}
+		if len(s.spec.StayOn) > 0 {
+			if err := stayOn(page, s.spec.StayOn); err != nil {
+				_ = page.Close()
+				return fmt.Errorf("preparing the page: %w", err)
+			}
+		}
 		s.tab.page = page
 	}
 	if page := s.tab.page; !s.spec.SingleTab {
