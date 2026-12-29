@@ -12,7 +12,7 @@ hits under both are one item.
 | What | Where | State (2026-12-27) |
 |---|---|---|
 | Main checkout | `~/Projects-5/WRAPI` (`Szmelc-INC/WrAPI`, public) | **the one development clone**: branches and worktrees start here, `main` is only fast-forwarded |
-| Version | `packaging/arch/PKGBUILD`, `flake.nix`, `plugin/.claude-plugin/plugin.json` | 0.22.0; last tag/release v0.22.0 |
+| Version | `packaging/arch/PKGBUILD`, `flake.nix`, `plugin/.claude-plugin/plugin.json` | 0.23.0; last tag/release v0.23.0 |
 | Plan | `TODO.md` | §1–6 done (prompts, history, endless agent, big inputs, auto routing, functions); §7 code tools open |
 | Research notes (local only) | `FREE-AGENTS.md` (ignored), `FREE-CLOUD.md` | December 2026 directories of free web AIs and free cloud tiers; source of the driver and `cloud providers` lists |
 | Checkout leftovers | `.zsh_history`, `serve1.pid` (stale) in the repo root | now in `.gitignore` so a `git add -A` cannot publish them |
@@ -113,7 +113,7 @@ From a session of a local model learning WRAPI by itself (12-26, T-0249):
 
 | Leftover | Task |
 |---|---|
-| Tag and release lag | closed: v0.20.3, v0.21.0, v0.22.0 tagged on main |
+| Tag and release lag | closed: v0.20.3, v0.21.0, v0.22.0, v0.23.0 tagged on main |
 | Merged worktrees and branches, old binaries and backups, `/tmp` test dirs, duplicate drafts (needs Sernik's OK) | T-0174 |
 | Agnaistic WIP driver | closed: live, `stay_on` aborts redirects of ads (T-0175) |
 | Codex skills and plugin cache out of sync | T-0176 |
