@@ -56,7 +56,7 @@ commands take `--json`; `--no-color` or `NO_COLOR` disables colors.
 |--------------------|-------------|
 | `wrapi say "…"`    | ask in the **current conversation** (`-driver X` keeps one running conversation per site; `-` reads stdin) |
 | `wrapi ask "…"`    | one-shot query without context; its tab is closed afterwards (`-sources` adds URLs; `-driver each` or `race` asks [several sites at once](#several-sites-at-once-each-and-race)) |
-| `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`, `-f FILE`) |
+| `wrapi chat`       | interactive chat over one conversation (`-driver X`, `-new`, `-f FILE`); starts the service when it is not running (`-start=false`: does not) |
 | `wrapi tts "…" [-o FILE] [-driver ID]` | read text aloud with a site's read-aloud button and save the audio (mp3 by default; the format follows `-o`'s extension or `-format`), see [Read aloud](docs/read-aloud.md) |
 | `wrapi speak "…"` (or stdin) | speak text out loud: `tts`, then play it with pw-play, paplay, mpv or ffplay (`-max-chars N`, `-player`, `-o FILE`); `hooks/read-aloud.sh` is an opt-in Claude Code Stop hook built on it, see [Read aloud](docs/read-aloud.md) |
 | `wrapi digest FILE… -q "…"` | answer a question about files of any size, read part by part over the pool, see [Big inputs](#big-inputs) |

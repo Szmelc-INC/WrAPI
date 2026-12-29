@@ -98,21 +98,26 @@ func mcpRoot(flag, env, dir string) string {
 	return root
 }
 
-// ensureServer starts the background service when no server answers. Its
-// output must stay off stdout, which belongs to the protocol.
+// startServer runs `wrapi start`, which waits until the server answers. Its
+// output must stay off stdout, which belongs to the protocol of `wrapi mcp`.
+var startServer = func(addr string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, "start")
+	cmd.Env = append(os.Environ(), "WRAPI_ADDR="+addr)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	return cmd.Run()
+}
+
+// ensureServer starts the background service when no server answers.
 func (x *cli) ensureServer() {
 	if x.reachable() {
 		return
 	}
-	exe, err := os.Executable()
-	if err == nil {
-		cmd := exec.Command(exe, "start")
-		cmd.Env = append(os.Environ(), "WRAPI_ADDR="+x.addr)
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		err = cmd.Run()
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "wrapi mcp: starting the server:", err)
+	if err := startServer(x.addr); err != nil {
+		fmt.Fprintf(os.Stderr, "wrapi %s: starting the server: %v\n", x.cmd.name, err)
 	}
 }
 
