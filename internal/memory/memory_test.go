@@ -493,6 +493,81 @@ func (s *Store) List2(t *testing.T) []Note {
 	return notes
 }
 
+// The CPU-only Ollama goes before the one on the GPU, which is asked for
+// vectors only when the first is down or lacks the model.
+func TestNewEmbedderPrefersCPU(t *testing.T) {
+	serve := func(models string, asked, embeds *int) string {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*asked++
+			if r.URL.Path == "/api/tags" {
+				fmt.Fprint(w, `{"models":[`+models+`]}`)
+				return
+			}
+			*embeds++
+			fmt.Fprint(w, `{"embeddings":[[0.1,0.2]]}`)
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+	const down, embed, chat = "http://127.0.0.1:1", `{"name":"qwen3-embedding:0.6b"}`, `{"name":"qwen3:4b"}`
+	old := localOllamas
+	t.Cleanup(func() { localOllamas = old })
+	for _, env := range []string{"WRAPI_EMBED_URL", "WRAPI_EMBED_MODEL", "WRAPI_EMBED_KEY"} {
+		t.Setenv(env, "")
+	}
+	for _, c := range []struct {
+		name, cpu, model string
+		cpuDown, onCPU   bool
+	}{
+		{name: "both have it", cpu: embed, onCPU: true},
+		{name: "the CPU one is down", cpuDown: true},
+		{name: "the CPU one has no embedding model", cpu: chat},
+		{name: "the CPU one lacks the named model", cpu: chat, model: "qwen3-embedding:0.6b"},
+	} {
+		var cpuAsked, cpuEmbeds, gpuAsked, gpuEmbeds int
+		cpu, gpu := serve(c.cpu, &cpuAsked, &cpuEmbeds), serve(embed, &gpuAsked, &gpuEmbeds)
+		if c.cpuDown {
+			cpu = down
+		}
+		localOllamas = []string{cpu, gpu}
+		e, why := NewEmbedder(EmbedOptions{Model: c.model})
+		if e == nil {
+			t.Errorf("%s: %s", c.name, why)
+			continue
+		}
+		if _, err := e.Embed(context.Background(), []string{"x"}); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if c.onCPU && (cpuEmbeds != 1 || gpuAsked != 0) || !c.onCPU && (cpuEmbeds != 0 || gpuEmbeds != 1) {
+			t.Errorf("%s: %d calls on the CPU, %d on the GPU (asked %d times)", c.name, cpuEmbeds, gpuEmbeds, gpuAsked)
+		}
+		// An address asked for is the only one looked at.
+		cpuAsked = 0
+		if e, _ := NewEmbedder(EmbedOptions{Ollama: gpu}); e == nil || cpuAsked != 0 {
+			t.Errorf("%s: the address asked for: %v, the other one asked %d times", c.name, e, cpuAsked)
+		}
+	}
+	// The reason of one that answers says more than that the other is down.
+	var n int
+	localOllamas = []string{serve(chat, &n, &n), down}
+	if e, why := NewEmbedder(EmbedOptions{}); e != nil || !strings.Contains(why, "no embedding model") {
+		t.Errorf("no model anywhere: %v %q", e, why)
+	}
+	localOllamas = []string{down, "http://127.0.0.1:2"}
+	if e, why := NewEmbedder(EmbedOptions{}); e != nil || !strings.Contains(why, down+" or http://127.0.0.1:2") {
+		t.Errorf("both down: %v %q", e, why)
+	}
+}
+
+// A search of an empty store loads no model.
+func TestSearchEmptyStoreEmbedsNothing(t *testing.T) {
+	embed := carEmbedder()
+	s := &Store{Dir: t.TempDir(), NoSQL: true, Embed: embed}
+	if got, err := s.Search("car", 5); err != nil || len(got) != 0 || embed.calls != 0 || s.MeaningOff != "" {
+		t.Errorf("%+v %v, %d calls, %q", got, err, embed.calls, s.MeaningOff)
+	}
+}
+
 func TestNewEmbedder(t *testing.T) {
 	var seen []struct {
 		path, auth, model string
