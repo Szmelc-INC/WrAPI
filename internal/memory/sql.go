@@ -43,10 +43,12 @@ func (s *Store) SQLPath() string {
 	return filepath.Join(s.Dir, IndexFile)
 }
 
-// sqlite runs the sqlite3 command with input on its standard input: with
-// no init file and not interactive, so that only the script given runs.
+// sqlite runs the sqlite3 command with input on its standard input: not
+// interactive and with an empty init file in place of ~/.sqliterc, so that
+// only the script given runs. (-noinit says the same, but older versions do
+// not know it.)
 func (s *Store) sqlite(input string, args ...string) ([]byte, error) {
-	cmd := exec.Command(s.sql, append([]string{"-batch", "-noinit"}, args...)...)
+	cmd := exec.Command(s.sql, append([]string{"-batch", "-init", os.DevNull}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut

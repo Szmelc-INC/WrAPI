@@ -265,8 +265,8 @@ func Start(cfg Config) (*Engine, error) {
 		NoInstallShell:      cfg.WindowMode != ModeHeadless,
 		SkipInstallBrowsers: cfg.Browser != "",
 	}
-	if err := pw.Install(run); err != nil {
-		return nil, fmt.Errorf("playwright install: %w", err)
+	if err := install(run); err != nil {
+		return nil, err
 	}
 	e := &Engine{
 		cfg: cfg, drivers: registry, windowMode: cfg.WindowMode,
