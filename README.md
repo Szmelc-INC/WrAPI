@@ -1987,6 +1987,7 @@ Without an account, as a guest (checked live in December 2026, from Germany):
 | `venice` | [Venice AI](https://venice.ai/chat) | a few messages a day; conversations survive a restart |
 | `longcat` | [LongCat](https://longcat.chat) | Chinese service (Meituan); a few messages at a time |
 | `bsc-alia` | [BSC ALIA](https://bsc-lt-bsc-llm-agents-demo.hf.space) | open 9B model on a Hugging Face Space; a sleeping one is reported as not available, ask again after some minutes |
+| `agnaistic` | [Agnaistic](https://agnai.chat) | role-play front end with a small model: slips into character, gets easy sums wrong; its ads may not redirect the tab (`stay_on`); neither `pool` nor `auto` picks it |
 | `jimmy` | [Jimmy](https://chatjimmy.ai) | Llama 3.1 8B over its plain HTTP API, no browser: very fast, small model, about 6k tokens of context, a request every 4 s at most; conversations survive a restart; `auto` does not pick it; not checked live yet (connections time out from this host, and from other hosts in Germany) |
 
 Every fresh question starts a new conversation there. The other conversations
