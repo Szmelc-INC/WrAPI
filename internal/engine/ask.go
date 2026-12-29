@@ -27,7 +27,7 @@ const (
 	Followup = "followup"
 )
 
-// markdownJS defines md(element, skipSelector) for driver scripts.
+// markdownJS defines md(element, skipSelector, plainLinkSelector) for driver scripts.
 //
 //go:embed markdown.js
 var markdownJS string
