@@ -40,7 +40,7 @@ CREATE INDEX stats_origin ON stats(origin_domain);
 )
 
 // firefoxFiles mark a Firefox profile directory.
-var firefoxFiles = []string{"cookies.sqlite", "key4.db", "logins.json", "logins.db"}
+var firefoxFiles = []string{"cookies.sqlite", "key4.db", "logins.json", "logins.db", "places.sqlite"}
 
 func isFirefoxProfile(dir string) bool {
 	for _, f := range firefoxFiles {
@@ -57,9 +57,9 @@ func IsFirefox(src string) bool {
 	return present(filepath.Join(src, "profiles.ini")) || isFirefoxProfile(src)
 }
 
-// importFirefox fills tmp with the cookies and passwords of one Firefox
-// profile. The two browsers share no file format, so nothing is copied:
-// both databases are written anew.
+// importFirefox fills tmp with the cookies, passwords, history and bookmarks
+// of one Firefox profile. The two browsers share no file format, so nothing
+// is copied: every file is written anew.
 func (s *Store) importFirefox(tmp string, o BrowserImport, kinds map[string]bool, t *Transfer) error {
 	var err error
 	if t.Source, err = firefoxProfile(o.Src, o.FromProfile); err != nil {
@@ -68,14 +68,15 @@ func (s *Store) importFirefox(tmp string, o BrowserImport, kinds map[string]bool
 	have := map[string]bool{}
 	var skipped []string
 	for _, k := range sortedKinds(kinds) {
-		if k == KindCookies || k == KindPasswords {
+		switch k {
+		case KindCookies, KindPasswords, KindHistory, KindBookmarks:
 			have[k] = true
-		} else {
+		default:
 			skipped = append(skipped, k)
 		}
 	}
 	if len(have) == 0 {
-		return errors.New("from Firefox only cookies and passwords can be imported")
+		return errors.New("from Firefox only cookies, passwords, history and bookmarks can be imported")
 	}
 	if len(skipped) > 0 {
 		warnOnce(t, "Firefox keeps these in formats of its own, left out: "+strings.Join(skipped, ", "))
@@ -97,6 +98,11 @@ func (s *Store) importFirefox(tmp string, o BrowserImport, kinds map[string]bool
 	if have[KindPasswords] {
 		if err := firefoxPasswords(t.Source, work, filepath.Join(out, "Login Data"), o.PrimaryPassword, keep, t); err != nil {
 			return fmt.Errorf("passwords: %w", err)
+		}
+	}
+	if have[KindHistory] || have[KindBookmarks] {
+		if err := firefoxPlaces(t.Source, work, out, have, keep, t); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -246,12 +252,11 @@ func workCopy(src, work, name string, t *Transfer) (path string, ok bool, err er
 	if w != "" {
 		t.Warnings = append(t.Warnings, w)
 	}
-	if name != "key4.db" {
-		kind := KindPasswords
-		if name == "cookies.sqlite" {
-			kind = KindCookies
-		}
-		t.Bytes[kind] += fi.Size()
+	switch name {
+	case "cookies.sqlite":
+		t.Bytes[KindCookies] += fi.Size()
+	case "logins.db":
+		t.Bytes[KindPasswords] += fi.Size()
 	}
 	return path, true, nil
 }

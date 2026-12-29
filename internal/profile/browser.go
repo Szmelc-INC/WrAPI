@@ -157,6 +157,8 @@ type Transfer struct {
 	Kinds     []string         `json:"kinds"`             // kinds copied
 	Cookies   int              `json:"cookies"`           // cookies in the result
 	Passwords int              `json:"passwords"`         // saved passwords in the result
+	Pages     int              `json:"history_pages"`     // pages in the history of the result
+	Bookmarks int              `json:"bookmarks"`         // bookmarks in the result
 	Origins   int              `json:"storage_origins"`   // IndexedDB origins in the result
 	Recrypted int              `json:"recrypted"`         // values re-encrypted for the target
 	Lost      int              `json:"undecryptable"`     // values left as they were: key unavailable
@@ -170,7 +172,7 @@ type BrowserImport struct {
 	Src         string          // user-data dir (has "Local State") or one profile dir inside it
 	FromProfile string          // profile directory inside Src ("" = "Default")
 	Kinds       map[string]bool // nil = DefaultKinds
-	Domains     []string        // keep only these sites' cookies, passwords and IndexedDB
+	Domains     []string        // keep only the data of these sites
 	Force       bool            // replace an existing WrAPI profile (kept as a backup)
 	Keyring     Keyring         // nil = SecretTool
 	KeyringApp  string          // "" = guessed from Src
@@ -183,7 +185,7 @@ type BrowserImport struct {
 // Chromium-family browser, which may be running. Only that profile is read:
 // other profiles of the source and their entries in its "Local State" are
 // never copied. v11 (keyring) values are re-encrypted for WrAPI's store.
-// From a Firefox profile it takes cookies and passwords.
+// From a Firefox profile it takes cookies, passwords, history and bookmarks.
 func (s *Store) ImportBrowser(name string, o BrowserImport) (t Transfer, err error) {
 	t.Name, t.Bytes = name, map[string]int64{}
 	if _, err := sqliteBin(); err != nil {
@@ -547,6 +549,7 @@ func finishDBs(dir string, keep func(string) bool, c *osCrypt, wantVersion int, 
 			t.Passwords += countRows(db, "logins")
 		}
 	}
+	countPlaces(dir, t)
 	if ents, err := os.ReadDir(filepath.Join(dir, "IndexedDB")); err == nil {
 		for _, e := range ents {
 			if strings.HasSuffix(e.Name(), ".leveldb") {

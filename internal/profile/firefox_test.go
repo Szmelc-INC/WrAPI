@@ -201,9 +201,9 @@ func TestImportFirefoxCookies(t *testing.T) {
 	if present(filepath.Join(tr.Target, "Default", "Login Data")) || len(tr.Kinds) != 1 {
 		t.Error("imported a kind that was not asked for")
 	}
-	kinds, _ = ParseKinds("history", false)
+	kinds, _ = ParseKinds("settings", false)
 	if _, err = s.ImportBrowser("no", BrowserImport{Src: src, Kinds: kinds}); err == nil {
-		t.Error("history alone accepted")
+		t.Error("settings alone accepted")
 	}
 }
 

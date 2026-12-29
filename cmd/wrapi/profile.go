@@ -30,7 +30,7 @@ func profileHelp(w io.Writer) {
 		{"export [NAME]", "write NAME to a .zip, or .tar.gz by the name of -o FILE (--cache, --force)"},
 		{"export NAME --to-browser DIR", "copy NAME into another Chromium-family browser as a new profile (--to-profile X)"},
 		{"import NAME SRC", "create NAME from an export, or from one profile of Chromium/Thorium/Brave/Chrome: its user-data dir or a .zip or .tar.gz of it (--from-profile X)"},
-		{"import NAME ~/.mozilla/firefox", "create NAME with the cookies and passwords of a Firefox profile"},
+		{"import NAME ~/.mozilla/firefox", "create NAME with the cookies, passwords, history and bookmarks of a Firefox profile"},
 		{"clean [NAME]", "delete regenerable caches, keep logins and site data"},
 		{"path [NAME]", "print the profile directory"},
 	} {
@@ -49,7 +49,7 @@ func profileCmd(x *cli) error {
 	use := x.fs.Bool("use", false, "new/link/copy/import: also select the profile")
 	from := x.fs.String("from-profile", "", "import: `profile` directory inside the source user-data dir (default \"Default\"; Firefox: directory or name, default the one it starts with)")
 	only := x.fs.String("only", "", "import/export to a browser: comma-separated `kinds` to copy (see Kinds above)")
-	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB (comma-separated)")
+	domains := x.fs.String("domains", "", "import: keep only these `sites`' cookies, passwords and IndexedDB, from Firefox also history and bookmarks (comma-separated)")
 	keyApp := x.fs.String("keyring-app", "", "import: keyring `application` of the source's Safe Storage key (default: guessed, e.g. chromium, chrome, brave)")
 	primary := x.fs.String("primary-password-file", "", "import from Firefox: `file` with its primary password, if one is set (- = stdin)")
 	toBrowser := x.fs.String("to-browser", "", "export: the other browser's user-data `dir` (e.g. ~/.config/chromium)")
@@ -380,7 +380,7 @@ func (x *cli) transferDone(t profile.Transfer) error {
 		account = "not signed in"
 	}
 	fmt.Printf("%s  %s\n", paint(cAccB, t.Target), paint(cDim, "from "+t.Source))
-	fmt.Printf("  %d cookies, %d passwords, %d IndexedDB origins; account: %s\n", t.Cookies, t.Passwords, t.Origins, account)
+	fmt.Printf("  %d cookies, %d passwords, %d history pages, %d bookmarks, %d IndexedDB origins; account: %s\n", t.Cookies, t.Passwords, t.Pages, t.Bookmarks, t.Origins, account)
 	fmt.Printf("  copied %s: %s\n", humanBytes(total), strings.Join(parts, ", "))
 	if t.Recrypted > 0 || t.Lost > 0 {
 		fmt.Printf("  re-encrypted %d values, %d could not be decrypted (key unavailable)\n", t.Recrypted, t.Lost)
