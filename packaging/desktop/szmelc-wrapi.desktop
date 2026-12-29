@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=WrAPI
+GenericName=AI chat
+Comment=Chat with web AIs in the terminal; starts the WrAPI service when needed
+Exec=sh -c "wrapi chat 2>/dev/null || { wrapi start && wrapi chat; } || { echo; echo 'Press Enter to close'; read _; }"
+TryExec=wrapi
+Icon=wrapi
+Terminal=true
+Categories=Network;Chat;ConsoleOnly;X-Szmelc;
+Keywords=szmelc;ai;chat;llm;
+StartupNotify=false

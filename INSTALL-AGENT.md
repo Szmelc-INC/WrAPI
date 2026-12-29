@@ -23,8 +23,8 @@ Version 0.11.1 or newer: go to step 4.
 
 Pick one.
 
-**From source** (any Linux; needs git and Go, at least the version in
-`go.mod`). Check first with `command -v git go && go version`; if one is
+**From source** (any Linux; needs git, make and Go, at least the version in
+`go.mod`). Check first with `command -v git go make && go version`; if one is
 missing, ask the user to install it with their package manager.
 
 ```sh
@@ -35,15 +35,19 @@ else
   git clone --depth 1 https://github.com/Szmelc-INC/WrAPI ~/.local/src/WrAPI
 fi
 cd ~/.local/src/WrAPI
-go build -mod=vendor -ldflags "-X main.version=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)" -o ~/.local/bin/wrapi ./cmd/wrapi
+make install        # without make: go build -mod=vendor -o ~/.local/bin/wrapi ./cmd/wrapi
 ```
+
+This also installs an icon and a menu entry that opens the chat. Ask the user
+whether they want a shortcut on the desktop too; only with a yes:
+`make desktop-shortcut`.
 
 Make sure `~/.local/bin` is on the `PATH` (`command -v wrapi`); if not, add
 it in the user's shell profile.
 
 **Arch Linux** (with the user's consent, installs a package):
-`git clone https://github.com/Szmelc-INC/WrAPI && cd WrAPI && makepkg -si`.
-It also installs the completions and the systemd unit.
+`git clone https://github.com/Szmelc-INC/WrAPI && cd WrAPI/packaging/arch && makepkg -si`.
+It also installs the completions, the systemd unit, the icon and the menu entry.
 
 **Nix**: `nix profile install github:Szmelc-INC/WrAPI`.
 
