@@ -1,7 +1,7 @@
-// md(root, skip): renders an answer element as Markdown. `skip` is an
-// optional selector of elements to leave out. Available to every driver
-// script.
-const md = (root, skip) => {
+// md(root, skip, plain): renders an answer element as Markdown. `skip` is an
+// optional selector of elements to leave out, `plain` one of links to keep as
+// their text alone. Available to every driver script.
+const md = (root, skip, plain) => {
   const BLOCK = new Set(['DIV', 'P', 'SECTION', 'ARTICLE', 'UL', 'OL', 'LI', 'PRE', 'TABLE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'FIGURE']);
   const DROP = new Set(['SCRIPT', 'STYLE', 'SVG', 'BUTTON', 'TEMPLATE', 'NOSCRIPT', 'VIDEO', 'AUDIO', 'INPUT', 'TEXTAREA']);
   // An underlined word that opens an explanation (Google AI Mode) is a button
@@ -36,6 +36,16 @@ const md = (root, skip) => {
     }
     if (core.includes('\n')) return t;
     return t.replace(core, () => mark + core + mark);
+  };
+  // Whether an element starts a line of its own. One with display: contents has
+  // no box: what is in it flows with the text around, unless that is a flex or
+  // grid container, which makes a block of every item.
+  const boxed = el => {
+    const d = getComputedStyle(el).display;
+    if (d !== 'contents') return d !== 'inline';
+    let p = el.parentElement;
+    while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
+    return !!p && /flex|grid/.test(getComputedStyle(p).display);
   };
   const block = t => '\n\n' + t.replace(/^\n+|\s+$/g, '') + '\n\n';
   let lang = '';
@@ -116,13 +126,14 @@ const md = (root, skip) => {
       case 'BLOCKQUOTE': return block(tidy(inline(n)).split('\n').map(l => '> ' + l).join('\n'));
       case 'IMG': return n.matches('.emoji, [data-emoji]') ? n.alt || '' : '';
       case 'A': {
+        if (plain && n.matches(plain)) return inline(n);
         const t = inline(n), href = n.getAttribute('href') || '', core = t.trim();
         return /^https?:/.test(href) && core && !href.startsWith(core) && !core.includes('\n') ? '[' + core + '](' + href + ')' : t;
       }
     }
     const level = /^H[1-6]$/.test(tag) ? +tag[1] : n.getAttribute('role') === 'heading' ? Math.min(6, +n.getAttribute('aria-level') || 2) : 0;
     if (level) return block('#'.repeat(level) + ' ' + tidy(inline(n)).replace(/\s*\n\s*/g, ' '));
-    return BLOCK.has(tag) && getComputedStyle(n).display !== 'inline' ? block(inline(n)) : inline(n);
+    return BLOCK.has(tag) && boxed(n) ? block(inline(n)) : inline(n);
   };
   // Collapse blank lines outside code fences.
   const tidy = t => {

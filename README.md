@@ -1817,7 +1817,7 @@ How the pieces map to behaviour:
 | `login_url`, `login_hint` | `wrapi login <id>` opens the page and prints the hint |
 | `api` | talk to a plain HTTP chat API instead of a page: no browser, and `start`, the selectors and the scripts are left out. `kind` is the wire protocol, see [API drivers](#api-drivers); fields `url`, `home` (the URL answers report), `model`, `system_prompt`, `headers`, `concurrency` (requests out at once over all its conversations, default 4), and for `openai` also `key_env`, `params`, `no_stream`, `layer`, `gpu` (a model on the local GPU, asked only while the quiet gate is open); `top_k` is `jimmy`'s. The engine keeps each conversation and sends all of it with every prompt; it survives a restart. See `drivers/jimmy.json`, `drivers/groq-api.json` |
 
-`state_js` and `extract_js` can call `md(element, skipSelector)`, which renders
+`state_js` and `extract_js` can call `md(element, skipSelector, plainLinkSelector)`, which renders
 an answer element as Markdown. Ordinary chat pages need no more than
 `() => chat({user, ai, skip, busy, done, sources})` for both: selectors of the
 user's messages, of the answers, of what to leave out of them, of what is
@@ -2030,7 +2030,9 @@ Probed against the live DOM (see `tools/probe*.mjs`):
   `[data-scope-id="turn"]` (when markers exist; the engine falls back to
   text-growth detection otherwise)
 - Answer body: `[data-container-id="main-col"]`
-- Inline citations: `a.gQWhZ`; source cards: `li.Ioqnib`
+- Inline citations: `a.gQWhZ`; source cards: `li.Ioqnib`. Inside `.pFdXHe`
+  the same link is a name in the sentence ("The capital is **Canberra**"): its
+  text belongs to the answer
 - Encrypted `/goto?url=…` links are resolved to real URLs through the
   browser's request context (redirect-following)
 
