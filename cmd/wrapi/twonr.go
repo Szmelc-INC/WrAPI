@@ -42,9 +42,9 @@ func twonrHelp(w io.Writer) {
 	fmt.Fprintf(w, "%s unofficial, read from the Android app 2.1.18 and not yet tried on the live service.\n", paint(cDim, "state:  "))
 }
 
-// readSecret reads one line: from a terminal without showing it, or from
+// askSecret reads one line: from a terminal without showing it, or from
 // a pipe.
-func readSecret(prompt string) (string, error) {
+func askSecret(prompt string) (string, error) {
 	if isTerminal(os.Stdin) {
 		stty := func(arg string) error {
 			c := exec.Command("stty", arg)
@@ -221,7 +221,7 @@ func twonrLogin(ctx context.Context, x *cli, c *twonr.Client, s twonr.Session, w
 		s.Device = twonr.NewDevice()
 	}
 	if withToken {
-		token, err := readSecret("2nr session token: ")
+		token, err := askSecret("2nr session token: ")
 		if err != nil {
 			return err
 		}
@@ -233,7 +233,7 @@ func twonrLogin(ctx context.Context, x *cli, c *twonr.Client, s twonr.Session, w
 			return err
 		}
 	} else {
-		password, err := readSecret("2nr password for " + email + ": ")
+		password, err := askSecret("2nr password for " + email + ": ")
 		if err != nil {
 			return err
 		}
