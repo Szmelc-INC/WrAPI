@@ -352,7 +352,8 @@ wrapi agent -fn calc,now "How many seconds until the new year?"
   project's and the built-in ones (`wrapi fn path`).
 - **Languages:** the language of the block picks the program: `sh`, `bash`,
   `js` (node), `python`, `lua`, `ruby`, `perl`, `awk`, or a `#!` line.
-  `wrapi fn check` tells which ones are missing.
+  `wrapi fn check` tells which ones are missing, and names files that are
+  ignored because they are not `NAME.md` (a plain script is no function).
 - **Arguments** (`string`, `number`, `integer`, `boolean`, `object`,
   `array`) are checked against the head and arrive as a JSON object on stdin
   and as `ARG_<NAME>` variables, **never inside the code**: what the model

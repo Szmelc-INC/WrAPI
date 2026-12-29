@@ -98,6 +98,17 @@ From the autopilot runs (12-25/26): lumo needed submit retries (T-0080), empty-a
 detection while polling (T-0132); each `wrapi serve` now keeps its health ledger in its own profile (T-0135).
 Still open: a fresh lumo guest lasts ~20 long prompts (T-0133), slow sites vs the 90 s default timeout (T-0134).
 
+From a session of a local model learning WRAPI by itself (12-26, T-0249):
+- What is passed over in silence costs the most: a plain script in
+  `functions/` was ignored without a word, and the model needed some 40 calls
+  (`strings`, `strace`, a daemon restart) to find `NAME.md` in the source.
+  Unknown names now say what was found and what was expected.
+- Text we add after the contents of a file gets copied into files: ecosia
+  wrote our closing reminder into 3 of 3 files it rewrote. `@write` cuts it.
+- A `wrapi digest` of 1.2 MB outlasts the 5 minutes of a harness's shell
+  tool. The parts are kept, so the same command goes on; start it in the
+  background.
+
 ## 6. Leftovers → tasks
 
 | Leftover | Task |
